@@ -92,6 +92,9 @@
     defesoLote: "",
     defesoLoteEscolhido: false,
     defesoAba: "pescadores",
+    defesoAgenda: null,
+    defesoAgendaLote: "",
+    whatsapp: null,
     defesoSelecionados: {},
   };
 
@@ -2493,6 +2496,13 @@
     if (!requireLogin("defeso")) return;
     if (!state.lotes) api("load_lotes");
     api("list_pedidos", "");
+    if (state.defesoAba === "agenda") {
+      setPage(`${defesoMenuHtml()}<div id="agenda-panel"></div>`);
+      bindDefesoMenu();
+      paintDefesoAgenda();
+      api("load_defeso_agenda", JSON.stringify({ lote: state.defesoAgendaLote || "" }));
+      return;
+    }
     if (state.defesoAba === "notificacoes") {
       setPage(`${defesoMenuHtml()}<div id="pedidos-panel"></div>`);
       bindDefesoMenu();
@@ -2780,6 +2790,7 @@
             </div>
             <div class="card-actions">
               ${state.podeSolicitar ? `<button type="button" class="btn btn-outline-dark btn-sm" data-pedir-defeso="${esc(chave)}">📨 Pedir entrada no seguro</button>` : ""}
+              ${x.tem_ficha && state.podeEscrever ? `<button type="button" class="btn btn-outline-dark btn-sm" data-avisar-defeso="${esc(chave)}" title="Abre o WhatsApp do pescador com o aviso de entrada e as datas das parcelas">📲 Avisar</button>` : ""}
               <button type="button" class="btn btn-primary btn-sm" data-defeso-open="${esc(x.person_id || "")}" data-cpf="${esc(x.cpf || "")}" data-ficha="${esc(x.ficha_id || "")}">Abrir ficha</button>
             </div>
           </div>
@@ -2802,6 +2813,10 @@
       const n = Object.keys(state.defesoSelecionados).length;
       const btn = $("#defeso-por-lote");
       if (btn) btn.textContent = n ? `⇢ Colocar ${n} selecionado(s) no lote` : "⇢ Colocar selecionados no lote";
+    }));
+    list.querySelectorAll("[data-avisar-defeso]").forEach((b) => b.addEventListener("click", () => {
+      const x = porChave(b.dataset.avisarDefeso);
+      if (x) avisarEntradaDefeso({ person_id: x.person_id, cpf: x.cpf, nome: x.nome_display || x.nome, lote: state.defesoLote || "" });
     }));
     list.querySelectorAll("[data-pedir-defeso]").forEach((b) => b.addEventListener("click", () => {
       const x = porChave(b.dataset.pedirDefeso);
@@ -2845,11 +2860,13 @@
 
   function defesoMenuHtml() {
     const n = pedidosPendentes("defeso");
-    const aba = state.defesoAba === "notificacoes" ? "notificacoes" : "pescadores";
+    const aba = ["notificacoes", "agenda"].includes(state.defesoAba) ? state.defesoAba : "pescadores";
+    const semana = state.defesoAgenda ? state.defesoAgenda.semana : 0;
     return `
       <div class="sub-menu" role="tablist">
         <button type="button" class="sub-menu-item ${aba === "pescadores" ? "active" : ""}" data-defeso-aba="pescadores">Pescadores</button>
         <button type="button" class="sub-menu-item ${aba === "notificacoes" ? "active" : ""}" data-defeso-aba="notificacoes">Notificações${n ? ` <span class="notif-badge">${n}</span>` : ""}</button>
+        <button type="button" class="sub-menu-item ${aba === "agenda" ? "active" : ""}" data-defeso-aba="agenda">📅 Parcelas${semana ? ` <span class="notif-badge">${semana}</span>` : ""}</button>
       </div>`;
   }
 
@@ -2913,6 +2930,7 @@
               ${decidir && p.status === "pendente" ? `
                 <button type="button" class="btn btn-primary btn-sm" data-ped-id="${esc(p.id)}" data-ped-st="feito">✓ Feito</button>
                 <button type="button" class="btn btn-outline-dark btn-sm" data-ped-id="${esc(p.id)}" data-ped-st="recusado">✕ Recusar</button>` : ""}
+              ${p.tipo === "defeso" && p.status === "feito" && state.podeEscrever ? `<button type="button" class="btn btn-primary btn-sm" data-ped-avisar="${esc(p.id)}">📲 Avisar no WhatsApp</button>` : ""}
               ${decidir && p.status !== "pendente" ? `<button type="button" class="btn btn-outline-dark btn-sm" data-ped-id="${esc(p.id)}" data-ped-st="pendente">↺ Reabrir</button>` : ""}
             </div>
           </div>
@@ -2923,6 +2941,10 @@
     }));
     $("#ped-refresh")?.addEventListener("click", () => api("list_pedidos", ""));
     $("#ped-novo")?.addEventListener("click", () => openPedidoModal(tipo, null));
+    box.querySelectorAll("[data-ped-avisar]").forEach((b) => b.addEventListener("click", () => {
+      const p = todos.find((x) => x.id === b.dataset.pedAvisar);
+      if (p) avisarEntradaDefeso(p);
+    }));
     box.querySelectorAll("[data-ped-id]").forEach((b) => b.addEventListener("click", async () => {
       const st = b.dataset.pedSt;
       let obs;
@@ -2936,6 +2958,260 @@
       await callApi("decidir_pedido", JSON.stringify(payload));
     }));
   }
+
+  // ---- WhatsApp manual: o programa abre a conversa com o texto, você aperta Enviar ----
+
+  function copiarTexto(texto) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = texto;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let okCopia = false;
+      try { okCopia = document.execCommand("copy"); } catch (_e) { okCopia = false; }
+      ta.remove();
+      return okCopia;
+    };
+    if (!texto) return Promise.resolve(false);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texto).then(() => true, () => fallback());
+    }
+    return Promise.resolve(fallback());
+  }
+
+  async function whatsappConfig() {
+    if (state.whatsapp) return state.whatsapp;
+    try {
+      const r = await api("get_whatsapp_config");
+      if (r && r.ok) state.whatsapp = { modo: r.modo, modos: r.modos || [], contato: r.contato || "" };
+    } catch (_e) { /* usa o padrão */ }
+    return state.whatsapp || { modo: "web", modos: [{ id: "web", label: "WhatsApp Web (navegador)" }, { id: "app", label: "Aplicativo WhatsApp do computador" }] };
+  }
+
+  async function whatsappAbrir(dados) {
+    await copiarTexto(dados.texto || "");
+    const r = await callApi("abrir_whatsapp", JSON.stringify(dados));
+    if (!r || !r.ok) return null;
+    toast(r.com_texto
+      ? "WhatsApp aberto com a mensagem pronta. Confira e aperte Enviar."
+      : "Mensagem longa: ela já está copiada. Na conversa, aperte Ctrl+V e depois Enviar.", 7000);
+    if (r.salvou_telefone) toast("Telefone salvo no cadastro do REAP.", 4000);
+    return r;
+  }
+
+  async function openWhatsAppModal(o) {
+    const cfg = await whatsappConfig();
+    const telOriginal = String(o.telefone || "").trim();
+    const podeSalvar = !!o.person_id && state.podeEscrever;
+    const backdrop = createModal(`
+      <div class="modal-head">${esc(o.titulo || "Avisar no WhatsApp")}</div>
+      <div class="modal-body wa-body">
+        <p class="wa-para">Para: <strong>${esc(o.nome || "pescador")}</strong></p>
+        <label for="wa-tel">WhatsApp do pescador</label>
+        <input id="wa-tel" value="${esc(telOriginal)}" placeholder="(74) 99999-0000" />
+        <p class="lote-help" id="wa-tel-fonte">${telOriginal
+          ? `Número puxado do ${esc(o.telefone_fonte || "cadastro")}.`
+          : "Sem telefone no cadastro. Digite o número do pescador."}</p>
+        ${podeSalvar ? `<label class="pacote-check" id="wa-salvar-wrap" style="${telOriginal ? "display:none" : ""}">
+          <input type="checkbox" id="wa-salvar" ${telOriginal ? "" : "checked"} /> Salvar este número no cadastro do REAP (Abrir REAP)
+        </label>` : ""}
+        ${o.extraHtml || ""}
+        <label for="wa-texto">Mensagem (pode editar antes de abrir)</label>
+        <textarea id="wa-texto" class="wa-texto" rows="12">${esc(o.texto || "")}</textarea>
+        <label for="wa-modo">Abrir no</label>
+        <select id="wa-modo">${(cfg.modos || []).map((m) => `<option value="${esc(m.id)}" ${m.id === cfg.modo ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+        <p class="lote-help">O WhatsApp do sindicato precisa estar conectado neste computador. O programa só abre a conversa com o texto: quem envia é você.</p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline-dark" data-modal-close="">Fechar</button>
+        <button type="button" class="btn btn-outline-dark" id="wa-copiar">Copiar texto</button>
+        <button type="button" class="btn btn-primary" id="wa-abrir">📲 Abrir no WhatsApp</button>
+      </div>`, "modal-wide");
+    const q = (sel) => backdrop.querySelector(sel);
+    const ctl = {
+      backdrop,
+      setTexto(t) { const el = q("#wa-texto"); if (el) el.value = t || ""; },
+      getTexto() { return (q("#wa-texto")?.value || "").trim(); },
+      getTelefone() { return (q("#wa-tel")?.value || "").trim(); },
+    };
+    q("#wa-tel")?.addEventListener("input", () => {
+      const mudou = ctl.getTelefone() !== telOriginal;
+      const wrap = q("#wa-salvar-wrap");
+      if (wrap) wrap.style.display = mudou ? "" : "none";
+      const cb = q("#wa-salvar");
+      if (cb && mudou && !telOriginal) cb.checked = true;
+    });
+    q("#wa-modo")?.addEventListener("change", async (e) => {
+      const r = await callApi("set_whatsapp_modo", e.target.value);
+      if (r && r.ok && state.whatsapp) state.whatsapp.modo = r.modo;
+    });
+    q("#wa-copiar")?.addEventListener("click", async () => {
+      toast((await copiarTexto(ctl.getTexto())) ? "Mensagem copiada." : "Não foi possível copiar.");
+    });
+    q("#wa-abrir")?.addEventListener("click", async () => {
+      const texto = ctl.getTexto();
+      if (!ctl.getTelefone()) { toast("Digite o WhatsApp do pescador."); return; }
+      if (!texto) { toast("A mensagem está vazia."); return; }
+      const btn = q("#wa-abrir");
+      if (btn) btn.disabled = true;
+      const mudou = ctl.getTelefone() !== telOriginal;
+      const r = await whatsappAbrir({
+        telefone: ctl.getTelefone(),
+        texto,
+        person_id: o.person_id || "",
+        nome: o.nome || "",
+        origem: o.origem || "",
+        salvar_telefone: !!(mudou && q("#wa-salvar")?.checked),
+      });
+      if (btn) btn.disabled = false;
+      if (r && typeof o.onEnviado === "function") o.onEnviado(r);
+      if (r && o.fecharAoAbrir !== false) backdrop._close(true);
+    });
+    if (typeof o.onExtra === "function") o.onExtra(ctl);
+    return ctl;
+  }
+
+  async function avisarEntradaDefeso(ref) {
+    const r = await callApi("whatsapp_entrada_defeso", JSON.stringify({
+      person_id: ref.person_id || "", cpf: ref.cpf || "", nome: ref.nome || "", lote: ref.lote || "",
+    }));
+    if (!r || !r.ok) return;
+    openWhatsAppModal({
+      titulo: "Avisar entrada no seguro-defeso",
+      nome: r.nome || ref.nome,
+      person_id: r.person_id,
+      telefone: r.telefone,
+      telefone_fonte: r.telefone_fonte,
+      texto: r.texto,
+      origem: `entrada Defeso${ref.lote ? " " + ref.lote : ""}`,
+      extraHtml: (r.parcelas || []).length
+        ? `<p class="lote-help">As ${r.parcelas.length} data(s) de parcela da ficha já estão na mensagem.</p>`
+        : `<p class="lote-help">A ficha ainda não tem datas de parcela. Preencha na ficha do Defeso para elas irem na mensagem.</p>`,
+    });
+  }
+
+  function avisarEmSequencia(itens, titulo) {
+    const comTel = itens.filter((x) => x.telefone_ok);
+    const semTel = itens.length - comTel.length;
+    if (!comTel.length) { toast("Ninguém desta lista tem WhatsApp no cadastro."); return; }
+    let i = 0;
+    const backdrop = createModal(`
+      <div class="modal-head">${esc(titulo)}</div>
+      <div class="modal-body">
+        <p class="lote-help">Abre um pescador de cada vez. Em cada conversa aperte Enviar no WhatsApp e volte aqui para o próximo.${semTel ? ` ${semTel} sem telefone ficam de fora.` : ""}</p>
+        <div id="wa-seq"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline-dark" data-modal-close="">Parar</button>
+        <button type="button" class="btn btn-outline-dark" id="wa-seq-pular">Pular</button>
+        <button type="button" class="btn btn-primary" id="wa-seq-abrir">📲 Abrir</button>
+      </div>`);
+    const pinta = () => {
+      const box = backdrop.querySelector("#wa-seq");
+      if (i >= comTel.length) {
+        box.innerHTML = `<p><strong>Pronto!</strong> ${comTel.length} conversa(s) abertas.</p>`;
+        backdrop.querySelector("#wa-seq-abrir").disabled = true;
+        backdrop.querySelector("#wa-seq-pular").disabled = true;
+        return;
+      }
+      const x = comTel[i];
+      box.innerHTML = `
+        <p class="wa-para">${i + 1} de ${comTel.length}: <strong>${esc(x.nome)}</strong> · ${esc(x.telefone)}</p>
+        <p class="card-cpf">${esc(x.numero)}ª parcela em ${esc(x.data_br)}${x.lote ? ` · ${esc(x.lote)}` : ""}</p>`;
+    };
+    backdrop.querySelector("#wa-seq-pular").addEventListener("click", () => { i += 1; pinta(); });
+    backdrop.querySelector("#wa-seq-abrir").addEventListener("click", async () => {
+      const x = comTel[i];
+      if (!x) return;
+      const r = await whatsappAbrir({
+        telefone: x.telefone, texto: x.mensagem, person_id: x.person_id, nome: x.nome,
+        origem: `parcela ${x.numero} (${x.data_br})`,
+      });
+      if (r) { i += 1; pinta(); }
+    });
+    pinta();
+  }
+
+  function paintDefesoAgenda() {
+    const box = $("#agenda-panel");
+    if (!box) return;
+    const ag = state.defesoAgenda;
+    const lotes = (state.lotes?.defeso || []).map((x) => x.nome);
+    const loteSel = state.defesoAgendaLote ?? "";
+    const head = `
+      <div>
+        <span class="page-title">Agenda das parcelas</span>
+        <span class="page-meta">${ag ? `${ag.semana} parcela(s) esta semana` : "Carregando…"}</span>
+        <p class="page-sub">Datas das parcelas que estão nas fichas do Defeso. Clique em «📲 Avisar» para abrir o WhatsApp do pescador com o lembrete pronto.</p>
+      </div>
+      <div class="lote-bar">
+        <label class="filter-wrap">Lote
+          <select id="agenda-lote">
+            <option value="" ${loteSel ? "" : "selected"}>Todos os lotes</option>
+            ${lotes.map((n) => `<option value="${esc(n)}" ${n === loteSel ? "selected" : ""}>${esc(n)}</option>`).join("")}
+          </select>
+        </label>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="agenda-refresh">↻ Atualizar</button>
+        <span class="lote-help">${ag ? `${ag.itens.length} parcela(s) de ${ag.fichas} ficha(s), de 30 dias atrás em diante.` : ""}</span>
+      </div>`;
+    if (!ag) { box.innerHTML = `${head}<div class="empty-msg">Carregando agenda…</div>`; }
+    else if (!ag.itens.length) {
+      box.innerHTML = `${head}<div class="empty-msg">Nenhuma parcela com data nas fichas${loteSel ? ` do ${esc(loteSel)}` : ""}. Preencha as datas das parcelas na ficha do Defeso.</div>`;
+    } else {
+      box.innerHTML = head + ag.grupos.filter((g) => g.total).map((g) => {
+        const itens = ag.itens.filter((x) => x.grupo === g.id);
+        return `
+          <div class="agenda-grupo agenda-${esc(g.id)}">
+            <div class="agenda-grupo-head">
+              <strong>${esc(g.label)}</strong> <span class="page-meta">${g.total} parcela(s)</span>
+              ${g.id !== "atrasadas" && itens.some((x) => x.telefone_ok) ? `<button type="button" class="btn btn-outline-dark btn-sm" data-agenda-seq="${esc(g.id)}">📲 Avisar todos (um por um)</button>` : ""}
+            </div>
+            ${itens.map((x) => `
+              <div class="card agenda-item">
+                <div class="card-head">
+                  <div class="agenda-data">${esc(x.data_br.slice(0, 5))}<small>${esc(x.data_br.slice(6))}</small></div>
+                  <div class="card-info">
+                    <p class="card-name">${esc(x.nome)} <span class="lote-chip">${esc(x.numero)}ª parcela</span>${x.lote ? ` <span class="lote-chip">${esc(x.lote)}</span>` : ""}</p>
+                    <p class="card-cpf">CPF ${esc(x.cpf)} · ${x.telefone_ok ? esc(x.telefone) : "<span class=\"wa-sem-tel\">sem WhatsApp no cadastro</span>"}</p>
+                  </div>
+                  <div class="card-actions">
+                    <button type="button" class="btn btn-primary btn-sm" data-agenda-avisar="${esc(x.ficha_id)}|${esc(x.numero)}">📲 Avisar</button>
+                  </div>
+                </div>
+              </div>`).join("")}
+          </div>`;
+      }).join("");
+    }
+    $("#agenda-lote")?.addEventListener("change", (e) => {
+      state.defesoAgendaLote = e.target.value || "";
+      state.defesoAgenda = null;
+      paintDefesoAgenda();
+      api("load_defeso_agenda", JSON.stringify({ lote: state.defesoAgendaLote }));
+    });
+    $("#agenda-refresh")?.addEventListener("click", () => api("load_defeso_agenda", JSON.stringify({ lote: state.defesoAgendaLote || "" })));
+    box.querySelectorAll("[data-agenda-avisar]").forEach((b) => b.addEventListener("click", () => {
+      const [fid, n] = b.dataset.agendaAvisar.split("|");
+      const x = (ag?.itens || []).find((it) => it.ficha_id === fid && String(it.numero) === n);
+      if (!x) return;
+      if (x.telefone_ok) {
+        whatsappAbrir({ telefone: x.telefone, texto: x.mensagem, person_id: x.person_id, nome: x.nome, origem: `parcela ${x.numero} (${x.data_br})` });
+      } else {
+        openWhatsAppModal({
+          titulo: "Lembrete de parcela", nome: x.nome, person_id: x.person_id,
+          telefone: "", texto: x.mensagem, origem: `parcela ${x.numero} (${x.data_br})`,
+          onEnviado: () => api("load_defeso_agenda", JSON.stringify({ lote: state.defesoAgendaLote || "" })),
+        });
+      }
+    }));
+    box.querySelectorAll("[data-agenda-seq]").forEach((b) => b.addEventListener("click", () => {
+      const g = (ag?.grupos || []).find((x) => x.id === b.dataset.agendaSeq);
+      avisarEmSequencia((ag?.itens || []).filter((x) => x.grupo === b.dataset.agendaSeq), `Avisar parcelas — ${g ? g.label : ""}`);
+    }));
+  }
+
+  window.sinapescWhatsApp = { abrir: whatsappAbrir, modal: openWhatsAppModal, copiar: copiarTexto };
 
   function opcoesLote(tipo) {
     const l = state.lotes || {};
@@ -4744,6 +5020,18 @@
           : ac === "recusado" ? "Pedido recusado."
           : "Pedido reaberto.");
         api("list_pedidos", "");
+        const ped = r.data?.pedido;
+        if (ac === "feito" && ped && ped.tipo === "defeso" && state.podeEscrever) avisarEntradaDefeso(ped);
+      } else if (!sessionExpired(r.error)) toast(r.error, 6000);
+    });
+    AppEvents.on("defeso_agenda", (r) => {
+      if (r.ok) {
+        state.defesoAgenda = r.data;
+        if (state.screen === "defeso" && state.defesoAba === "agenda") {
+          paintDefesoAgenda();
+          const menu = document.querySelector(".sub-menu");
+          if (menu) { menu.outerHTML = defesoMenuHtml(); bindDefesoMenu(); }
+        }
       } else if (!sessionExpired(r.error)) toast(r.error, 6000);
     });
     AppEvents.on("lotes", (r) => {

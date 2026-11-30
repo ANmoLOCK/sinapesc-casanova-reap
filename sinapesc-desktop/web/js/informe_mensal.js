@@ -373,6 +373,12 @@
                 <span class="im-card-titulo">Abrir</span>
                 <span class="im-card-sub">caixa do sócio</span>
               </button>
+              <button type="button" class="im-card-acao im-card-whats" data-im-whats="${esc(s.id)}"
+                ${semMes ? "disabled" : ""}
+                title="${semMes ? "Gere ao menos um mês antes de enviar" : "Mandar o REAP feito para o WhatsApp do pescador"}">
+                <span class="im-card-titulo">📲 Enviar</span>
+                <span class="im-card-sub">${semMes ? "sem meses" : "WhatsApp"}</span>
+              </button>
               <button type="button" class="im-card-acao im-card-tabela" data-im-tabela="${esc(s.id)}"
                 ${semMes ? "disabled" : ""}
                 title="${semMes ? "Gere ao menos um mês antes de abrir a tabela" : "Tabela HTML só deste sócio — meses preenchidos"}">
@@ -387,6 +393,13 @@
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         openSocio(el.dataset.imOpen || el.closest("tr")?.dataset.imOpen);
+      });
+    });
+    tbody.querySelectorAll("[data-im-whats]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const s = socioById(btn.dataset.imWhats);
+        if (s) abrirEnvio(s, "todos");
       });
     });
     tbody.querySelectorAll("[data-im-tabela]").forEach((btn) => {
@@ -756,12 +769,16 @@
         <tfoot><tr><td></td><td>Total do mês</td><td class="im-num">${r.peso_mes}</td><td></td></tr></tfoot>
       </table>
       <div class="im-det-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="im-whats-mes" ${dis} title="Abre o WhatsApp do pescador com o REAP deste mês detalhado">📲 Enviar este mês</button>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="im-whats-meses" ${dis}>📲 Escolher meses…</button>
         <button type="button" class="btn btn-outline-dark btn-sm" id="im-copiar" ${dis}>Copiar texto</button>
         <button type="button" class="btn btn-outline-dark btn-sm" id="im-editar" ${dis}>Editar</button>
         <button type="button" class="btn btn-outline-dark btn-sm" id="im-regerar" ${dis}>${S.busy ? "Gerando…" : "Regerar"}</button>
         <button type="button" class="btn btn-outline-dark btn-sm im-btn-danger" id="im-excluir" ${dis}>Excluir mês</button>
       </div>`;
     el.querySelector("#im-copiar")?.addEventListener("click", () => copiar((s.textos || {})[m] || ""));
+    el.querySelector("#im-whats-mes")?.addEventListener("click", () => enviarMesDireto(s, m));
+    el.querySelector("#im-whats-meses")?.addEventListener("click", () => abrirEnvio(s, [m]));
     el.querySelector("#im-editar")?.addEventListener("click", () => {
       S.edit = {
         dias: r.dias,
@@ -939,6 +956,96 @@
     } else fallback();
   }
 
+  // ------------------------------------------------- WhatsApp para o pescador
+
+  function wa() {
+    return window.sinapescWhatsApp;
+  }
+
+  function pedirTexto(s, meses, detalhado) {
+    return api("whatsapp_informe", JSON.stringify({ person_id: s.id, ano: S.ano, meses, detalhado }));
+  }
+
+  /** Um clique: se o pescador tem WhatsApp no cadastro, abre direto a conversa com o mês. */
+  async function enviarMesDireto(s, m) {
+    if (!wa()) return;
+    let r;
+    try { r = await pedirTexto(s, [m], true); } catch (e) { toast(String(e)); return; }
+    if (!r || r.ok === false) { failed(r, "Não foi possível montar a mensagem."); return; }
+    if (r.telefone) {
+      wa().abrir({ telefone: r.telefone, texto: r.texto, person_id: s.id, nome: r.nome, origem: `Informe ${titulo(m)}/${S.ano}` });
+      return;
+    }
+    abrirEnvio(s, [m], r);
+  }
+
+  async function abrirEnvio(s, mesesIniciais, pronto) {
+    if (!wa()) return;
+    let r = pronto;
+    if (!r) {
+      try { r = await pedirTexto(s, mesesIniciais, true); } catch (e) { toast(String(e)); return; }
+    }
+    if (!r || r.ok === false) { failed(r, "Não foi possível montar a mensagem."); return; }
+    const feitos = r.meses_feitos || [];
+    const marcados = new Set(r.meses || []);
+    const extraHtml = `
+      <label>Meses que vão na mensagem</label>
+      <div class="im-wa-meses">
+        ${feitos.map((m) => `<label class="pacote-check"><input type="checkbox" class="im-wa-mes" value="${esc(m)}" ${marcados.has(m) ? "checked" : ""}/> ${esc(titulo(m))}</label>`).join("")}
+      </div>
+      <div class="btn-row im-wa-acoes">
+        <button type="button" class="btn btn-ghost btn-sm" id="im-wa-todos">Ano completo (${feitos.length})</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="im-wa-nenhum">Limpar</button>
+        <label class="pacote-check"><input type="checkbox" id="im-wa-det" checked /> Detalhado (peixes, kg e valor)</label>
+        <button type="button" class="btn btn-outline-dark btn-sm" id="im-wa-pdf" title="Gera o PDF dos meses marcados e abre a pasta: arraste o arquivo para a conversa">📄 PDF para anexar</button>
+      </div>`;
+    wa().modal({
+      titulo: `Enviar REAP ${S.ano} para o pescador`,
+      nome: r.nome || s.nome,
+      person_id: s.id,
+      telefone: r.telefone,
+      telefone_fonte: r.telefone_fonte,
+      texto: r.texto,
+      origem: `Informe ${S.ano}`,
+      extraHtml,
+      onEnviado: (res) => { if (res && res.salvou_telefone) load(S.ano); },
+      onExtra: (ctl) => {
+        const b = ctl.backdrop;
+        const escolhidos = () => Array.from(b.querySelectorAll(".im-wa-mes:checked")).map((x) => x.value);
+        let seq = 0;
+        const atualizar = async () => {
+          const meses = escolhidos();
+          if (!meses.length) { ctl.setTexto(""); return; }
+          const meu = ++seq;
+          try {
+            const r2 = await pedirTexto(s, meses, b.querySelector("#im-wa-det")?.checked !== false);
+            if (meu !== seq) return;
+            if (r2 && r2.ok !== false) ctl.setTexto(r2.texto);
+            else failed(r2, "Não foi possível montar a mensagem.");
+          } catch (e) { toast(String(e)); }
+        };
+        b.querySelectorAll(".im-wa-mes").forEach((cb) => cb.addEventListener("change", atualizar));
+        b.querySelector("#im-wa-det")?.addEventListener("change", atualizar);
+        b.querySelector("#im-wa-todos")?.addEventListener("click", () => {
+          b.querySelectorAll(".im-wa-mes").forEach((cb) => { cb.checked = true; });
+          atualizar();
+        });
+        b.querySelector("#im-wa-nenhum")?.addEventListener("click", () => {
+          b.querySelectorAll(".im-wa-mes").forEach((cb) => { cb.checked = false; });
+          atualizar();
+        });
+        b.querySelector("#im-wa-pdf")?.addEventListener("click", () => {
+          const meses = escolhidos();
+          if (!meses.length) { toast("Marque pelo menos um mês."); return; }
+          toast("Gerando PDF…", 2000);
+          api("pdf_informe_pescador", JSON.stringify({ person_id: s.id, ano: S.ano, meses })).then((x) => {
+            if (x && x.ok === false) failed(x, "Falha ao gerar o PDF.");
+          }).catch((e) => toast(String(e)));
+        });
+      },
+    });
+  }
+
   // -------------------------------------------------------------- auditoria
 
   const ACAO_LABEL = {
@@ -948,6 +1055,7 @@
     excluir_informe: "Excluiu",
     abrir_tabela_informe: "Abriu tabela",
     abrir_tabela_socio: "Tabela sócio",
+    pdf_pescador: "PDF pescador",
     config_especies_informe: "Peixes",
     cadastrar_peixe_informe: "Peixe cadastrado",
     precificar_informe: "Precificou",
@@ -1071,6 +1179,14 @@
           5200
         );
       }
+    });
+    window.AppEvents.on("informe_pdf_pescador", (r) => {
+      if (!r.ok) {
+        failed(r, "Falha ao gerar o PDF.");
+        return;
+      }
+      const d = r.data || {};
+      toast(`PDF de ${d.nome || "pescador"} (${d.meses || 0} mês(es)) salvo. A pasta abriu com o arquivo marcado: arraste para a conversa do WhatsApp.`, 8000);
     });
     window.AppEvents.on("informe_tabela_socio", (r) => {
       S.busy = false;

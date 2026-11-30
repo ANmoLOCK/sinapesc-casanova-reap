@@ -373,3 +373,7 @@ body.screen-informe .tab-bar { display: none; }
   .im-meses-grid { grid-template-columns: repeat(3, 1fr); }
   .im-det-grid { grid-template-columns: repeat(2, 1fr); }
 }
+.im-card-whats { border-color: #8FD19E; background: #F1FBF3; }
+.im-card-whats .im-card-titulo { color: #128C3E; }
+.im-wa-meses { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 4px; }
+.im-wa-acoes { align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }

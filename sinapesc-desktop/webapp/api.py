@@ -137,6 +137,24 @@ def _html_wrapper_pdf(pdf: Path) -> Path:
     return dest
 
 
+def _log_erro_silencioso(onde: str, exc: BaseException) -> None:
+    try:
+        from webapp.launcher import registrar_erro
+
+        registrar_erro(f"Falha em {onde}", repr(exc))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _mostrar_na_pasta(path: Path) -> None:
+    """Abre o Explorador com o arquivo marcado (fácil de arrastar para o WhatsApp)."""
+    p = Path(path).resolve()
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", str(p)], close_fds=True)
+        return
+    webbrowser.open(p.parent.as_uri())
+
+
 def _abrir_no_navegador(path: Path) -> None:
     """Abre PDF/HTML no navegador (Edge/Chrome). Nunca depende do Acrobat."""
     p = Path(path).resolve()
@@ -3552,17 +3570,282 @@ class SinapescApi:
 
         def work():
             self._revalidar_sessao()
-            from controle.emitir_dec import gerar_pdf, normalize_fonte as fonte_dec
+            from controle.emitir_dec import gerar_pdf, normalize_fonte as fonte_dec, normalize_tamanho
 
             fonte = fonte_dec(fonte_arg)
-            path = gerar_pdf(data, fonte_id=fonte)
+            tamanho = normalize_tamanho(data.get("tamanho"))
+            path = gerar_pdf(data, fonte_id=fonte, tamanho=tamanho)
             try:
                 _abrir_no_navegador(path)
             except OSError as exc:
                 raise ValueError(f"Não foi possível abrir a declaração: {exc}") from exc
-            return {"path": str(path), "fonte": fonte}
+            return {"path": str(path), "fonte": fonte, "tamanho": tamanho}
 
         return self._run_async("emitir_dec", work, "Gerando declarações…")
+
+    # ---- WhatsApp manual (o operador aperta Enviar) ------------------------
+
+    def _whatsapp_contato(self) -> str:
+        from controle.whatsapp import contato_dos_atalhos
+
+        return contato_dos_atalhos(load_config().get("defeso_atalhos_telefones"))
+
+    def get_whatsapp_config(self) -> Dict[str, Any]:
+        from controle import whatsapp as wa
+
+        cfg = load_config()
+        return ok(
+            modo=wa.normalizar_modo(cfg.get("whatsapp_modo")),
+            modos=[{"id": m, "label": wa.MODO_LABEL[m]} for m in wa.MODOS],
+            contato=self._whatsapp_contato(),
+        )
+
+    def set_whatsapp_modo(self, modo: Any = "") -> Dict[str, Any]:
+        from controle import whatsapp as wa
+
+        cfg = load_config()
+        cfg["whatsapp_modo"] = wa.normalizar_modo(modo)
+        save_config(cfg)
+        return ok(modo=cfg["whatsapp_modo"])
+
+    def _telefone_pescador(self, person_id: str = "", cpf: str = "") -> tuple:
+        """REAP (Abrir REAP) → Informe Mensal → telefone REAP da ficha Defeso."""
+        from controle.whatsapp import normalizar_telefone
+
+        pid = str(person_id or "").strip()
+        cpf_d = only_digits(cpf)
+        svc = self._ensure_service()
+        pessoa = None
+        for p in svc.get_all_pessoas():
+            if (pid and p.id == pid) or (not pid and cpf_d and only_digits(p.cpf) == cpf_d):
+                pessoa = p
+                break
+        if pessoa is not None:
+            pid = pessoa.id
+            cpf_d = cpf_d or only_digits(pessoa.cpf)
+            if normalizar_telefone(getattr(pessoa, "telefone", "")):
+                return pessoa.telefone, "cadastro do REAP", pessoa
+        if pid:
+            try:
+                for r in self._ensure_informe().listar(None):
+                    if r.person_id == pid and normalizar_telefone(r.telefone):
+                        return r.telefone, "Informe Mensal", pessoa
+            except Exception:  # noqa: BLE001
+                pass
+        if cpf_d:
+            try:
+                f = self._ensure_defeso().por_cpf(cpf_d)
+                if f is not None and normalizar_telefone(f.telefone_reap):
+                    return f.telefone_reap, "ficha do Defeso", pessoa
+            except Exception:  # noqa: BLE001
+                pass
+        return "", "", pessoa
+
+    def abrir_whatsapp(self, payload: Any = None) -> Dict[str, Any]:
+        """Abre a conversa do pescador com o texto pronto. Quem envia é o operador."""
+        from controle import whatsapp as wa
+
+        data = self._payload_dict(payload)
+        telefone = str(data.get("telefone") or "").strip()
+        texto = str(data.get("texto") or "").strip()
+        if not self._logged_in:
+            return err("Faça login para enviar mensagens.")
+        try:
+            link = wa.link_whatsapp(telefone, texto, load_config().get("whatsapp_modo"))
+        except ValueError as exc:
+            return err(str(exc))
+        com_texto = wa.link_cabe(link)
+        if not com_texto:
+            link = wa.link_whatsapp(telefone, "", load_config().get("whatsapp_modo"))
+        try:
+            if link.startswith("whatsapp://") and os.name == "nt":
+                os.startfile(link)  # type: ignore[attr-defined]
+            else:
+                webbrowser.open(link)
+        except OSError as exc:
+            return err(f"Não foi possível abrir o WhatsApp: {exc}")
+
+        person_id = str(data.get("person_id") or "").strip()
+        nome = str(data.get("nome") or "").strip()
+        origem = str(data.get("origem") or "whatsapp").strip()[:40]
+        salvar = bool(data.get("salvar_telefone")) and bool(person_id) and self._pode_escrever
+
+        def registrar():
+            try:
+                svc = self._ensure_service()
+                svc.actor = self._admin_user
+                if salvar:
+                    svc.update_pessoa_telefone(person_id, wa.telefone_legivel(telefone))
+                svc._registrar_auditoria(
+                    "whatsapp",
+                    f"abriu WhatsApp para {nome or 'pescador'} ({wa.telefone_legivel(telefone)}) — {origem}",
+                    person_id=person_id,
+                    nome=nome,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("abrir_whatsapp", exc)
+
+        threading.Thread(target=registrar, daemon=True).start()
+        return ok(com_texto=com_texto, telefone=wa.telefone_legivel(telefone), salvou_telefone=salvar)
+
+    def whatsapp_entrada_defeso(self, payload: Any = None) -> Dict[str, Any]:
+        """Mensagem «sua entrada no seguro foi feita» com as datas das parcelas da ficha."""
+        from controle.defeso import parse_parcelas
+        from controle.lotes import lotes_efetivos
+        from controle import whatsapp as wa
+
+        data = self._payload_dict(payload)
+        try:
+            self._revalidar_sessao()
+            tel, fonte, pessoa = self._telefone_pescador(data.get("person_id"), data.get("cpf"))
+            cpf = only_digits(data.get("cpf") or (pessoa.cpf if pessoa else ""))
+            ficha = self._ensure_defeso().por_cpf(cpf) if len(cpf) == 11 else None
+        except (ValueError, SheetsConfigError) as exc:
+            return err(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não foi possível ler as planilhas: {exc}")
+        nome = format_nome((pessoa.nome if pessoa else "") or (ficha.nome if ficha else "") or str(data.get("nome") or ""))
+        lote = str(data.get("lote") or "").strip()
+        if not lote and ficha is not None:
+            lote = lotes_efetivos(ficha.lotes)[-1]
+        parcelas = parse_parcelas(ficha.parcelas_recebidas) if ficha else []
+        texto = wa.mensagem_entrada_defeso(nome=nome, lote=lote, parcelas=parcelas, contato=self._whatsapp_contato())
+        return ok(
+            nome=nome,
+            person_id=pessoa.id if pessoa else str(data.get("person_id") or ""),
+            telefone=wa.telefone_legivel(tel),
+            telefone_fonte=fonte,
+            texto=texto,
+            parcelas=[p for p in parcelas if str(p or "").strip()],
+            tem_ficha=ficha is not None,
+        )
+
+    def load_defeso_agenda(self, payload: Any = None) -> Dict[str, Any]:
+        """Agenda das parcelas (datas da ficha Defeso) com a mensagem de cada uma pronta."""
+        from controle.defeso import parse_parcelas
+        from controle.lotes import lotes_efetivos
+        from controle import whatsapp as wa
+
+        data = self._payload_dict(payload)
+        lote = str(data.get("lote") or "").strip()
+
+        def work():
+            svc = self._ensure_service()
+            pessoas = svc.get_all_pessoas()
+            por_id = {p.id: p for p in pessoas}
+            por_cpf = {only_digits(p.cpf): p for p in pessoas if only_digits(p.cpf)}
+            contato = self._whatsapp_contato()
+            fichas = []
+            for f in self._ensure_defeso().listar():
+                lotes_f = lotes_efetivos(f.lotes)
+                if lote and lote not in lotes_f:
+                    continue
+                p = por_id.get(f.person_id) or por_cpf.get(only_digits(f.cpf))
+                tel = (getattr(p, "telefone", "") if p else "") or ""
+                if not wa.normalizar_telefone(tel):
+                    tel = f.telefone_reap or ""
+                fichas.append(
+                    {
+                        "person_id": p.id if p else f.person_id,
+                        "ficha_id": f.id,
+                        "nome": format_nome((p.nome if p else "") or f.nome),
+                        "cpf": format_cpf(f.cpf),
+                        "telefone": wa.telefone_legivel(tel),
+                        "lote": lote or lotes_f[-1],
+                        "parcelas": parse_parcelas(f.parcelas_recebidas),
+                    }
+                )
+            agenda = wa.montar_agenda(fichas)
+            for item in agenda["itens"]:
+                item["mensagem"] = wa.mensagem_parcela(
+                    nome=item["nome"], numero=item["numero"], data=item["data_br"], lote=item["lote"], contato=contato
+                )
+            agenda["lote"] = lote
+            agenda["fichas"] = len(fichas)
+            return agenda
+
+        return self._run_async("defeso_agenda", work, "Montando agenda das parcelas…")
+
+    def _meses_informe_escolhidos(self, pid: str, ano: int, meses_raw: Any) -> tuple:
+        inf = self._ensure_informe()
+        salvos = inf.meses_do_socio(pid, ano)
+        feitos = [m for m in im.MESES_PESCA if m in salvos and salvos[m].houve_pesca]
+        if isinstance(meses_raw, str) and meses_raw.strip().lower() in ("", "todos", "todos_meses"):
+            escolhidos = feitos
+        else:
+            lista = meses_raw if isinstance(meses_raw, (list, tuple)) else str(meses_raw or "").split(",")
+            pedidos = {im.normalizar_mes(m) for m in lista if str(m or "").strip()}
+            escolhidos = [m for m in feitos if m in pedidos]
+        return [salvos[m].to_dict() for m in escolhidos], feitos
+
+    def whatsapp_informe(self, payload: Any = None) -> Dict[str, Any]:
+        """Texto detalhado do REAP (meses escolhidos ou o ano todo) para o pescador."""
+        from controle import whatsapp as wa
+
+        data = self._payload_dict(payload)
+        pid = str(data.get("person_id") or "").strip()
+        ano = _informe_ano(data.get("ano"))
+        if not pid:
+            return err("Sócio não informado.")
+        try:
+            self._revalidar_sessao()
+            meses, feitos = self._meses_informe_escolhidos(pid, ano, data.get("meses"))
+            tel, fonte, pessoa = self._telefone_pescador(pid)
+        except (ValueError, SheetsConfigError) as exc:
+            return err(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não foi possível ler as planilhas: {exc}")
+        nome = format_nome(pessoa.nome if pessoa else "")
+        if not feitos:
+            return err(f"{nome or 'Este sócio'} ainda não tem mês gerado em {ano}.")
+        texto = ""
+        if meses:
+            texto = wa.mensagem_informe(
+                nome=nome, ano=ano, meses=meses, contato=self._whatsapp_contato(),
+                detalhado=data.get("detalhado", True) is not False,
+            )
+        return ok(
+            person_id=pid,
+            nome=nome,
+            cpf=format_cpf(pessoa.cpf) if pessoa else "",
+            ano=ano,
+            telefone=wa.telefone_legivel(tel),
+            telefone_fonte=fonte,
+            meses_feitos=feitos,
+            meses=[m["mes"] for m in meses],
+            texto=texto,
+        )
+
+    def pdf_informe_pescador(self, payload: Any = None) -> Dict[str, Any]:
+        """PDF dos meses escolhidos para anexar no WhatsApp; abre a pasta com o arquivo marcado."""
+        from controle.informe_pdf import gerar_pdf_pescador
+
+        data = self._payload_dict(payload)
+        pid = str(data.get("person_id") or "").strip()
+        ano = _informe_ano(data.get("ano"))
+        if not pid:
+            return err("Sócio não informado.")
+
+        def work():
+            self._revalidar_sessao()
+            meses, _ = self._meses_informe_escolhidos(pid, ano, data.get("meses"))
+            pessoa = self._informe_pessoa(pid)
+            path = gerar_pdf_pescador(
+                org_short=ORG_SHORT, org_full=ORG_FULL, nome=format_nome(pessoa.nome),
+                cpf=format_cpf(pessoa.cpf), ano=ano, meses=meses,
+            )
+            _mostrar_na_pasta(path)
+            try:
+                self._ensure_informe().registrar_auditoria(
+                    "pdf_pescador",
+                    f"PDF para o pescador {format_nome(pessoa.nome)} — {ano} ({len(meses)} mês(es)) — {path.name}",
+                    person_id=pid, nome=format_nome(pessoa.nome), ano=str(ano),
+                )
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("pdf_informe_pescador", exc)
+            return {"path": str(path), "meses": len(meses), "nome": format_nome(pessoa.nome)}
+
+        return self._run_async("informe_pdf_pescador", work, "Gerando PDF para o pescador…")
 
     def quit_app(self) -> Dict[str, Any]:
         if webview:

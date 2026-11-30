@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from controle.defeso import pasta_declaracoes
-from controle.defeso_declaracao import PEN_BLUE, _encaixe
+from controle.defeso_declaracao import MIN_CORPO, PEN_BLUE, _encaixe
 from ui.formatters import format_cpf, only_digits
 
 MESES = (
@@ -54,6 +54,8 @@ FONTES: Dict[str, Dict[str, str]] = {
     },
 }
 DEFAULT_FONTE = "times"
+TAMANHOS = (10, 11, 12, 13, 14, 15, 16)
+TAMANHO_PADRAO = 13
 
 # (x0, palpite da linha, x1). A base é ajustada no traço real.
 # Local, dia, mês e ano ficam em branco para preencher à mão.
@@ -109,6 +111,15 @@ def listar_fontes() -> List[Dict[str, Any]]:
             }
         )
     return out
+
+
+def normalize_tamanho(valor: Any) -> int:
+    """Tamanho da letra em pontos (10 a 16). Inválido volta ao padrão 13."""
+    try:
+        n = int(round(float(str(valor).replace(",", "."))))
+    except (TypeError, ValueError):
+        return TAMANHO_PADRAO
+    return min(max(n, TAMANHOS[0]), TAMANHOS[-1])
 
 
 def normalize_fonte(fonte_id: str) -> str:
@@ -200,13 +211,14 @@ def validar(valores: Dict[str, str], quais: Sequence[str]) -> Optional[str]:
     return None
 
 
-def _bind(page: Any, fitz: Any, fonte_id: str) -> Tuple[str, Any, float]:
+def _bind(page: Any, fitz: Any, fonte_id: str, tamanho: Optional[int] = None) -> Tuple[str, Any, float]:
     meta = FONTES[normalize_fonte(fonte_id)]
     path = fontes_dir() / meta["file"]
     if not path.is_file():
         raise ValueError(f"Fonte {meta['label']} não encontrada no programa.")
     page.insert_font(fontname="dec", fontfile=str(path))
-    return "dec", fitz.Font(fontfile=str(path)), float(meta["size"])
+    size = float(tamanho) if tamanho else float(meta["size"])
+    return "dec", fitz.Font(fontfile=str(path)), size
 
 
 def _baseline(page: Any, fitz: Any, x0: float, x1: float, guess: float) -> float:
@@ -247,7 +259,7 @@ def _draw(page: Any, fitz: Any, fontname: str, font: Any, text: str, box: Tuple[
         return
     x0, y, x1 = box
     max_w = max(8.0, x1 - x0 - 2)
-    fs, escala = _encaixe(font, texto, max_w, size)
+    fs, escala = _encaixe(font, texto, max_w, size, piso=min(float(size), float(MIN_CORPO)))
     ponto = (x0 + 1.0, y)
     if escala < 0.995:
         page.insert_text(
@@ -262,8 +274,15 @@ def _draw(page: Any, fitz: Any, fontname: str, font: Any, text: str, box: Tuple[
     page.insert_text(ponto, texto, fontname=fontname, fontsize=fs, color=PEN_BLUE)
 
 
-def _preencher(page: Any, fitz: Any, fonte_id: str, campos: Dict[str, Tuple[float, float, float]], valores: Dict[str, str]) -> None:
-    fontname, font, size = _bind(page, fitz, fonte_id)
+def _preencher(
+    page: Any,
+    fitz: Any,
+    fonte_id: str,
+    campos: Dict[str, Tuple[float, float, float]],
+    valores: Dict[str, str],
+    tamanho: Optional[int] = None,
+) -> None:
+    fontname, font, size = _bind(page, fitz, fonte_id, tamanho)
     # g, p, q, j e y descem abaixo da base: a letra fica acima do traço para não ser cortada
     folga = max(2.5, -float(font.descender) * size + 0.6)
     for chave, (x0, palpite, x1) in campos.items():
@@ -287,6 +306,7 @@ def gerar_pdf(
     *,
     fonte_id: str = DEFAULT_FONTE,
     quais: Optional[Iterable[str]] = None,
+    tamanho: Any = None,
 ) -> Path:
     """Gera um PDF (1 ou 2 páginas) e devolve o caminho."""
     try:
@@ -295,6 +315,7 @@ def gerar_pdf(
         raise ValueError("Biblioteca pymupdf não instalada. Atualize o EXE.") from exc
 
     fonte_id = normalize_fonte(fonte_id)
+    tam = normalize_tamanho(tamanho if tamanho is not None else payload.get("tamanho"))
     valores = valores_de_payload(payload)
     escolhidos = quais_de(list(quais) if quais is not None else payload.get("quais"))
     erro = validar(valores, escolhidos)
@@ -311,7 +332,7 @@ def gerar_pdf(
         if not caminho.is_file():
             raise ValueError(f"Modelo da declaração não encontrado: {caminho.name}")
         doc = fitz.open(caminho)
-        _preencher(doc[0], fitz, fonte_id, campos, valores)
+        _preencher(doc[0], fitz, fonte_id, campos, valores, tam)
         saida.insert_pdf(doc)
         doc.close()
 

@@ -500,6 +500,22 @@ class SheetsService:
             nome=nome,
         )
 
+    def update_pessoa_telefone(self, person_id: str, telefone: str) -> None:
+        """Grava só a coluna telefone (Informe Mensal / avisos no WhatsApp)."""
+        tel = str(telefone or "").strip()
+        rows, start = self._pessoas_rows()
+        idx = next((i for i, r in enumerate(rows) if r and r[0] == person_id), -1)
+        if idx < 0:
+            raise ValueError("Pessoa não encontrada.")
+        nome = rows[idx][1] if len(rows[idx]) > 1 else ""
+        self.client.update_values(f"{PESSOAS_TAB}!F{start + idx}", [[tel]])
+        self._registrar_auditoria(
+            "editar_telefone",
+            f"telefone → {tel} ({nome})",
+            person_id=person_id,
+            nome=nome,
+        )
+
     def update_pessoa_municipio(self, person_id: str, municipio: str) -> None:
         """Atualiza só a coluna municipio (sincronização Defeso → REAP)."""
         mun = str(municipio or "").strip()

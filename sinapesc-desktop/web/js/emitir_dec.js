@@ -5,6 +5,15 @@
     { id: "arial", label: "Arial", css: "Arial, Helvetica, sans-serif" },
     { id: "calibri", label: "Calibri", css: 'Calibri, Carlito, "Segoe UI", sans-serif' },
   ];
+  const TAMANHOS = [10, 11, 12, 13, 14, 15, 16];
+  const TAMANHO_PADRAO = 13;
+  const TAMANHO_KEY = "sinapesc.emitirdec.tamanho";
+
+  function tamanhoSalvo() {
+    const n = Number(localStorage.getItem(TAMANHO_KEY) || TAMANHO_PADRAO);
+    return TAMANHOS.includes(n) ? n : TAMANHO_PADRAO;
+  }
+
   const TIPOS = {
     endereco: {
       titulo: "Declaração de Residência",
@@ -134,6 +143,14 @@
           <div class="ed-grid">${tipo === "endereco" ? camposResidencia(r) : camposFiliacao(r)}</div>
           <label>Letra</label>
           <div class="ed-fontes">${fontes}</div>
+          <label for="ed-tamanho">Tamanho da letra</label>
+          <div class="ed-tamanho">
+            <select id="ed-tamanho">
+              ${TAMANHOS.map((n) => `<option value="${n}" ${n === tamanhoSalvo() ? "selected" : ""}>${n}${n === TAMANHO_PADRAO ? " (padrão)" : ""}</option>`).join("")}
+            </select>
+            <span class="ed-tamanho-amostra" id="ed-tamanho-amostra">Joaquim Pereira 123</span>
+            <small>Nome muito comprido aperta sozinho para não passar do traço.</small>
+          </div>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn btn-outline-dark" data-ed-voltar="">Voltar</button>
@@ -153,6 +170,21 @@
       if (nomeInput && masks.bindNomeMask) masks.bindNomeMask(nomeInput);
       if (cpfInput && masks.bindCpfMask) masks.bindCpfMask(cpfInput);
     }
+    const amostra = () => {
+      const el = backdrop.querySelector("#ed-tamanho-amostra");
+      const n = Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO);
+      const f = FONTES.find((x) => x.id === backdrop.querySelector('input[name="ed-fonte"]:checked')?.value) || FONTES[0];
+      if (el) {
+        el.style.fontSize = `${Math.round(n * 1.33)}px`;
+        el.style.fontFamily = f.css;
+      }
+    };
+    backdrop.querySelector("#ed-tamanho")?.addEventListener("change", (e) => {
+      localStorage.setItem(TAMANHO_KEY, String(e.target.value));
+      amostra();
+    });
+    backdrop.querySelectorAll('input[name="ed-fonte"]').forEach((r) => r.addEventListener("change", amostra));
+    amostra();
     backdrop.querySelector("#ed-gerar")?.addEventListener("click", () => gerar(backdrop, tipo));
     backdrop.querySelector("#ed-nome")?.focus();
   }
@@ -176,6 +208,7 @@
       rg: val(backdrop, "ed-rg"),
       quais: [tipo],
       fonte,
+      tamanho: Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO),
     };
     if (tipo === "endereco") {
       Object.assign(payload, {

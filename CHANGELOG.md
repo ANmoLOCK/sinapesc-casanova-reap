@@ -6,6 +6,22 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.0.0.5] — 2026-11-29 — Avisos no WhatsApp e tamanho da letra
+
+**Tag:** [`v2.0.0.5`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.5)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.5/SinapescREAP-Windows-v2.0.0.5.zip
+
+- WhatsApp manual: o programa abre a conversa do pescador no WhatsApp do sindicato com a mensagem pronta, e você aperta Enviar. Sem robô, sem custo
+- Defeso Fácil: botão «📲 Avisar» no pescador e no pedido marcado como Feito, com a mensagem de entrada no seguro e as datas das parcelas da ficha
+- Defeso Fácil > «📅 Parcelas»: agenda por semana («esta semana saem N parcelas»), lembrete de cada parcela e «Avisar todos (um por um)»
+- Informe Mensal: «📲 Enviar este mês» com um clique, «Escolher meses…» ou o ano completo, detalhado com peixes, kg e valor
+- Informe Mensal: «📄 PDF para anexar» gera o PDF dos meses e abre a pasta com o arquivo marcado, para arrastar para a conversa
+- O telefone vem do cadastro do REAP (Abrir REAP). Se faltar, digite na hora e marque para salvar no REAP
+- Escolha entre WhatsApp Web e o aplicativo do computador. Mensagem muito longa vai copiada (Ctrl+V)
+- EmitirDec: escolha do tamanho da letra (10 a 16, padrão 13), com amostra na tela
+
+---
+
 ## [v2.0.0.4] — 2026-11-27 — Não fecha sozinho, Notificações e Lotes
 
 **Tag:** [`v2.0.0.4`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.4)  

@@ -2132,3 +2132,46 @@ body.screen-rgp .footer-legal {
 }
 .ped-item:hover { background: #EEF5FA; }
 .defeso-sel { width: auto; margin: 0 10px 0 0; transform: scale(1.2); }
+
+/* WhatsApp manual e agenda das parcelas */
+.wa-body label { margin-top: 8px; }
+.wa-para { margin: 0 0 6px; font-size: 14px; }
+.wa-texto {
+  width: 100%;
+  min-height: 200px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.wa-sem-tel { color: #B3261E; font-weight: 600; }
+.agenda-grupo { margin: 14px 0 4px; }
+.agenda-grupo-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.agenda-semana .agenda-grupo-head strong { color: #128C3E; }
+.agenda-atrasadas { opacity: .8; }
+.agenda-data {
+  min-width: 56px;
+  margin-right: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  text-align: center;
+  line-height: 1.1;
+}
+.agenda-data small { display: block; font-size: 10px; font-weight: 500; opacity: .8; }
+.ed-tamanho { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ed-tamanho select { width: auto; }
+.ed-tamanho-amostra { color: #1B3FA0; border-bottom: 1px solid #333; padding: 0 6px; }
+.ed-tamanho small { width: 100%; color: var(--muted); }
+.wa-body .pacote-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 500;
+}
+.wa-body .pacote-check input { width: auto; margin: 0; }

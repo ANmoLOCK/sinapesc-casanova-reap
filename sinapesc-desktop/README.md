@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.0.0.4** — Programa não fecha mais sozinho (conexão com a planilha por tarefa + log de erros). Notificações: diretoria pede REAP e entrada no seguro. Lotes REAP por ano e lotes Defeso.
+**v2.0.0.5** — Avisos no WhatsApp (manual): entrada no Defeso com as parcelas, agenda das parcelas e envio do REAP do Informe Mensal com PDF. EmitirDec com escolha do tamanho da letra.
 
-**Download:** [SinapescREAP-Windows-v2.0.0.4.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.4/SinapescREAP-Windows-v2.0.0.4.zip)
+**Download:** [SinapescREAP-Windows-v2.0.0.5.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.5/SinapescREAP-Windows-v2.0.0.5.zip)
 
 **v2.0.0.2** — EmitirDec com a folha de endereço endireitada, letra de 13 pt no traço, e a data de baixo em branco nas duas declarações.
 
