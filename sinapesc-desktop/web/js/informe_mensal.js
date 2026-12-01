@@ -423,8 +423,9 @@
     if (S.modalPeixes && S.modalPeixes.isConnected) S.modalPeixes.remove();
     const faixaTxt = (n) => {
       const c = (S.meta.catalogo || []).find((x) => x.nome === n) || {};
-      if (!c.preco_min || !c.preco_max) return "";
-      return ` · gera R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`;
+      const kg = c.kg_min !== "" && c.kg_min != null ? `${c.kg_min}–${c.kg_max} kg · ` : "";
+      if (!c.preco_min || !c.preco_max) return kg ? ` · gera ${kg.slice(0, -3)}` : "";
+      return ` · gera ${kg}R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`;
     };
     const boxes = todas.map((n) => `
       <label class="im-peixe-item">
@@ -434,14 +435,19 @@
       </label>`).join("");
     const linhasPreco = todas.map((n) => {
       const c = (S.meta.catalogo || []).find((x) => x.nome === n) || {};
-      const faixa = c.preco_min && c.preco_max
-        ? `gera R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`
+      const propria = c.kg_min !== "" && c.kg_min != null || c.preco_de !== "" && c.preco_de != null;
+      const hoje = c.preco_min && c.preco_max
+        ? `gera ${propria ? "nesta faixa" : "hoje"} ${c.kg_min ? `${c.kg_min}–${c.kg_max} kg · ` : ""}R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`
         : "";
-      return `<label class="im-precos-linha">
-        <span class="im-peixe-nome">${esc(n)}${c.ajustado ? " · ajustado" : ""}</span>
-        <input type="number" data-im-preco="${esc(n)}" min="11" max="200" step="1" value="${Math.round(Number(precos[n]) || 0)}" />
-        <span class="im-precos-faixa">${faixa}</span>
-      </label>`;
+      const num = (campo, val) => `<input type="number" data-im-${campo}="${esc(n)}" min="1" max="${campo.startsWith("kg") ? 40 : 200}" step="1" value="${val === "" || val == null ? "" : Math.round(Number(val))}" />`;
+      return `<div class="im-precos-linha">
+        <span class="im-peixe-nome">${esc(n)}</span>
+        ${num("kgmin", c.kg_min)}
+        ${num("kgmax", c.kg_max)}
+        ${num("pmin", c.preco_de)}
+        ${num("pmax", c.preco_ate)}
+        <span class="im-precos-faixa">${hoje}</span>
+      </div>`;
     }).join("");
     const admin = ehAdmin();
     S.modalPeixes = window.sinapescCreateModal(`
@@ -456,11 +462,12 @@
         <div class="modal-body">
           <p class="im-det-help">Marque os peixes que podem ser usados ao <strong>Gerar REAP</strong>.
           Precisa de pelo menos <strong>${min}</strong>. Se marcar menos de 8, o mês com 8 espécies não entra no plano.
-          O preço muda conforme a época de cada peixe (nunca abaixo de R$ 11/kg).
+          A faixa de kg e de preço que você salvar entra direto no gerador, para todos os sócios.
           ${admin ? "" : "<br><strong>Só o admin altera a seleção, cadastra e precifica. Você pode ver os preços.</strong>"}</p>
           <div class="im-peixes-grid" id="im-peixes-grid">${boxes}</div>
           <div id="im-precos-painel" hidden>
-            <p class="im-det-help">Preço base em R$/kg (número inteiro, mínimo R$ 11). O gerador parte deste valor e muda conforme a época do peixe — a faixa ao lado é o que pode sair no REAP. Vale para todos os computadores.</p>
+            <p class="im-det-help">Para cada peixe: kg de / até e preço de / até (R$ inteiro). Exemplo: piranha gera de 12 a 16 kg e de R$ 10 a R$ 13. Vale para peixe novo também. Deixe em branco para o cérebro decidir. O gerador sorteia só dentro da faixa — não muda mais por época.</p>
+            <div class="im-precos-head"><span>Peixe</span><span>Kg de</span><span>Kg até</span><span>R$ de</span><span>R$ até</span><span></span></div>
             <div class="im-precos-lista">${linhasPreco}</div>
             ${admin
               ? `<button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar preços</button>`
@@ -469,7 +476,10 @@
           ${admin ? `
           <div class="im-peixes-novo">
             <input type="text" id="im-peixe-novo-nome" maxlength="40" placeholder="Nome do peixe novo" />
-            <input type="number" id="im-peixe-novo-preco" min="11" max="200" step="1" placeholder="R$/kg" />
+            <input type="number" id="im-peixe-novo-kgmin" min="1" max="40" step="1" placeholder="Kg de" />
+            <input type="number" id="im-peixe-novo-kgmax" min="1" max="40" step="1" placeholder="Kg até" />
+            <input type="number" id="im-peixe-novo-pmin" min="1" max="200" step="1" placeholder="R$ de" />
+            <input type="number" id="im-peixe-novo-pmax" min="1" max="200" step="1" placeholder="R$ até" />
             <button type="button" class="btn btn-ghost btn-sm" id="im-peixe-novo-btn">+ Cadastrar peixe</button>
           </div>` : ""}
           <div class="im-peixes-foot">
@@ -510,21 +520,34 @@
       if (!painel.hidden) painel.scrollIntoView({ block: "nearest" });
     });
     if (!admin) {
-      S.modalPeixes.querySelectorAll("[data-im-preco]").forEach((inp) => { inp.disabled = true; });
+      S.modalPeixes.querySelectorAll(".im-precos-linha input").forEach((inp) => { inp.disabled = true; });
     }
+    const lerPar = (nome, aSel, bSel, rotulo, lo, hi) => {
+      const bruto = (sel) => (S.modalPeixes.querySelector(`${sel}="${CSS.escape(nome)}"]`)?.value || "").trim().replace(",", ".");
+      const aTxt = bruto(aSel);
+      const bTxt = bruto(bSel);
+      if (!aTxt && !bTxt) return { ok: true, a: "", b: "" };
+      const a = aTxt ? Math.round(Number(aTxt)) : null;
+      const b = bTxt ? Math.round(Number(bTxt)) : null;
+      if ((aTxt && !Number.isFinite(a)) || (bTxt && !Number.isFinite(b))) return { ok: false, erro: `${nome}: ${rotulo} precisa ser número inteiro.` };
+      if (a == null || b == null) return { ok: false, erro: `${nome}: preencha ${rotulo} dos dois lados (de e até).` };
+      if (a < lo || b > hi || a > hi || b < lo) return { ok: false, erro: `${nome}: ${rotulo} entre ${lo} e ${hi}.` };
+      if (a > b) return { ok: false, erro: `${nome}: ${rotulo} «de» não pode ser maior que «até».` };
+      return { ok: true, a, b };
+    };
     S.modalPeixes.querySelector("#im-precos-salvar")?.addEventListener("click", () => {
-      const precosNovos = [...S.modalPeixes.querySelectorAll("[data-im-preco]")].map((inp) => ({
-        nome: inp.dataset.imPreco,
-        preco: Math.round(Number(String(inp.value).replace(",", "."))),
-      }));
-      const ruim = precosNovos.find((p) => !Number.isFinite(p.preco) || p.preco < 11 || p.preco > 200);
-      if (ruim) {
-        toast(`${ruim.nome}: preço por kg de R$ 11 a R$ 200, sem centavos.`, 4200);
-        return;
+      const nomes = [...S.modalPeixes.querySelectorAll("[data-im-kgmin]")].map((inp) => inp.dataset.imKgmin);
+      const precosNovos = [];
+      for (const nome of nomes) {
+        const kg = lerPar(nome, "[data-im-kgmin", "[data-im-kgmax", "o kg", 1, 40);
+        if (!kg.ok) { toast(kg.erro, 4600); return; }
+        const preco = lerPar(nome, "[data-im-pmin", "[data-im-pmax", "o preço", 1, 200);
+        if (!preco.ok) { toast(preco.erro, 4600); return; }
+        precosNovos.push({ nome, kg_min: kg.a, kg_max: kg.b, preco_min: preco.a, preco_max: preco.b });
       }
       if (S.busy) return;
       S.busy = true;
-      toast("Salvando preços…", 2000);
+      toast("Salvando faixas…", 2000);
       api("salvar_informe_precos", JSON.stringify({ precos: precosNovos })).catch((e) => {
         S.busy = false;
         toast(String(e));
@@ -540,20 +563,36 @@
     });
     S.modalPeixes.querySelector("#im-peixe-novo-btn")?.addEventListener("click", () => {
       const nome = (S.modalPeixes.querySelector("#im-peixe-novo-nome")?.value || "").trim();
-      const preco = (S.modalPeixes.querySelector("#im-peixe-novo-preco")?.value || "").trim();
+      const campo = (id) => (S.modalPeixes.querySelector(id)?.value || "").trim().replace(",", ".");
       if (nome.length < 2) {
         toast("Digite o nome do peixe.", 3600);
         return;
       }
-      const p = Number(preco.replace(",", "."));
-      if (!Number.isFinite(p) || p < 11) {
-        toast("Preço por kg precisa ser de R$ 11 para cima.", 4200);
+      const kgMin = campo("#im-peixe-novo-kgmin");
+      const kgMax = campo("#im-peixe-novo-kgmax");
+      const pMin = campo("#im-peixe-novo-pmin");
+      const pMax = campo("#im-peixe-novo-pmax");
+      if (!kgMin || !kgMax || !pMin || !pMax) {
+        toast("Informe a faixa de kg e a faixa de preço do peixe novo.", 4600);
+        return;
+      }
+      const nums = [kgMin, kgMax, pMin, pMax].map((v) => Math.round(Number(v)));
+      if (nums.some((n) => !Number.isFinite(n))) {
+        toast("Kg e preço precisam ser números inteiros.", 4200);
+        return;
+      }
+      if (nums[0] > nums[1] || nums[2] > nums[3]) {
+        toast("O valor «de» não pode ser maior que o «até».", 4200);
         return;
       }
       if (S.busy) return;
       S.busy = true;
       toast("Cadastrando peixe…", 2000);
-      api("cadastrar_informe_peixe", JSON.stringify({ nome, preco: Math.round(p) })).catch((e) => {
+      api("cadastrar_informe_peixe", JSON.stringify({
+        nome,
+        kg_min: nums[0], kg_max: nums[1],
+        preco_min: nums[2], preco_max: nums[3],
+      })).catch((e) => {
         S.busy = false;
         toast(String(e));
       });
@@ -1230,7 +1269,7 @@
       }
       const d = r.data || {};
       if (d.catalogo) S.meta.catalogo = d.catalogo;
-      toast("Preços salvos. O gerador já usa esses valores.", 5200);
+      toast("Faixas salvas. O gerador já sorteia kg e preço dentro delas.", 5200);
       if (S.modalPeixes) openConfigPeixes({ precos: true });
       if (onScreen() && S.tab === "socios") paintTable();
     });

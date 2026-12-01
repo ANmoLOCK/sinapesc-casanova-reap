@@ -133,13 +133,16 @@ body.screen-informe .tab-bar { display: none; }
   font-size: 13px;
 }
 .im-peixes-novo input[type="text"] { flex: 1; min-width: 0; }
-.im-peixes-novo input[type="number"] { width: 90px; }
-.im-precos-lista { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-.im-precos-linha {
+.im-peixes-novo input[type="number"] { width: 72px; }
+.im-precos-lista { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.im-precos-head, .im-precos-linha {
   display: grid;
-  grid-template-columns: 1fr 96px minmax(120px, auto);
-  gap: 8px;
+  grid-template-columns: minmax(120px, 1.4fr) 62px 62px 68px 68px minmax(110px, auto);
+  gap: 6px;
   align-items: center;
+}
+.im-precos-head { font-size: 11px; color: var(--muted); padding: 0 8px; }
+.im-precos-linha {
   padding: 6px 8px;
   border: 1px solid var(--border);
   background: #fff;

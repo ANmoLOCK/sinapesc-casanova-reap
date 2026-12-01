@@ -6,6 +6,18 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.0.0.6] — 2026-12-01 — Faixa de kg e preço no Informe Mensal
+
+**Tag:** [`v2.0.0.6`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.6)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.6/SinapescREAP-Windows-v2.0.0.6.zip
+
+- Corrigido: mudar o preço do peixe não mudava o REAP, porque o gerador ainda aplicava a época por cima
+- Em Peixes > Precificar, cada peixe tem kg de/até e preço de/até (ex.: piranha 12–16 kg e R$ 10–13)
+- O gerador sorteia só dentro dessa faixa, para todos os sócios. Em branco, o cérebro continua decidindo
+- Peixe novo cadastrado já entra com a mesma faixa
+
+---
+
 ## [v2.0.0.5] — 2026-11-29 — Avisos no WhatsApp e tamanho da letra
 
 **Tag:** [`v2.0.0.5`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.5)  

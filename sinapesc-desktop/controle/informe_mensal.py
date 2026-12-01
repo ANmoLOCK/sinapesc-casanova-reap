@@ -79,12 +79,33 @@ PEIXES_TAB = "InformePeixes"
 PEIXES_HEADER = ["nome", "preco", "criadoEm", "criadoPor"]
 # preços base gravados pelo admin (aba InformePrecos); o gerador lê daqui
 PRECOS_TAB = "InformePrecos"
-PRECOS_HEADER = ["nome", "preco", "atualizadoEm", "atualizadoPor"]
+PRECOS_HEADER = [
+    "nome", "preco", "atualizadoEm", "atualizadoPor",
+    "kgMin", "kgMax", "precoMin", "precoMax",
+]
 PRECOS_AJUSTADOS: set = set()
-# nenhum peixe sai abaixo de R$ 11/kg; preços sempre em real inteiro (sem centavos)
+
+
+@dataclass
+class FaixaPeixe:
+    """Limites que o admin gravou. O gerador sorteia só dentro deles."""
+
+    kg_min: Optional[int] = None
+    kg_max: Optional[int] = None
+    preco_min: Optional[int] = None
+    preco_max: Optional[int] = None
+
+
+FAIXAS: Dict[str, FaixaPeixe] = {}
+# nenhum peixe sai abaixo de R$ 11/kg na regra antiga; preços sempre em real inteiro
 PRECO_PISO = 11.0
 PEIXE_PRECO_MIN = PRECO_PISO
 PEIXE_PRECO_MAX = 200.0
+# faixa que o admin manda o gerador usar (ex.: piranha 12–16 kg e R$ 10–13)
+KG_FAIXA_MIN = 1
+KG_FAIXA_MAX = 40
+PRECO_FAIXA_MIN = 1
+PRECO_FAIXA_MAX = 200
 # variação do preço varejo entre sócios/meses (evita o mesmo valor para todo mundo)
 PRECO_JITTER = 0.12
 # PRECO_SAZONAL é ampliado por este fator: safra barateia, escassez encarece
@@ -121,6 +142,7 @@ def definir_peixes_extras(extras: Iterable[Tuple[str, Any]]) -> None:
         chaves.add(k)
     ESPECIES_TODAS = tuple(PRECOS_VAREJO.keys())
     PRECOS_AJUSTADOS.clear()
+    FAIXAS.clear()
     _perfil_cache.cache_clear()
 
 
@@ -160,6 +182,129 @@ def aplicar_precos(pares: Iterable[Tuple[str, Any]]) -> None:
     _perfil_cache.cache_clear()
 
 
+def _int_faixa(valor: Any, rotulo: str, lo: int, hi: int) -> Optional[int]:
+    if valor is None or str(valor).strip() == "":
+        return None
+    try:
+        n = int(round(float(str(valor).replace("R$", "").replace(",", ".").strip())))
+    except (TypeError, ValueError):
+        raise ValueError(f"{rotulo}: use um número inteiro.") from None
+    if not (lo <= n <= hi):
+        raise ValueError(f"{rotulo}: deve ficar entre {lo} e {hi}.")
+    return n
+
+
+def _par_faixa(a: Optional[int], b: Optional[int], rotulo: str) -> Tuple[Optional[int], Optional[int]]:
+    if a is None and b is None:
+        return None, None
+    if a is None or b is None:
+        raise ValueError(f"{rotulo}: preencha os dois lados (de e até).")
+    if a > b:
+        raise ValueError(f"{rotulo}: o valor «de» não pode ser maior que o «até».")
+    return a, b
+
+
+def faixa_kg(nome: str) -> Optional[Tuple[int, int]]:
+    """(kg mínimo, kg máximo) que o admin mandou gerar. Sem faixa, o cérebro decide."""
+    f = FAIXAS.get(nome)
+    if f is None or f.kg_min is None or f.kg_max is None:
+        return None
+    return int(f.kg_min), int(f.kg_max)
+
+
+def faixa_preco_propria(nome: str) -> Optional[Tuple[int, int]]:
+    """(R$ mínimo, R$ máximo) que o admin mandou gerar."""
+    f = FAIXAS.get(nome)
+    if f is None or f.preco_min is None or f.preco_max is None:
+        return None
+    return int(f.preco_min), int(f.preco_max)
+
+
+def aplicar_faixas(itens: Iterable[Any]) -> None:
+    """Liga as faixas gravadas na planilha. O gerador lê daqui, sem a regra de época."""
+    FAIXAS.clear()
+    por = {_chave_peixe(n): n for n in PRECOS_VAREJO}
+    for item in itens or ():
+        if not isinstance(item, dict):
+            continue
+        canon = por.get(_chave_peixe(str(item.get("nome") or "")))
+        if not canon:
+            continue
+        try:
+            kg_min, kg_max = _par_faixa(
+                _int_faixa(item.get("kg_min"), "kg", KG_FAIXA_MIN, KG_FAIXA_MAX),
+                _int_faixa(item.get("kg_max"), "kg", KG_FAIXA_MIN, KG_FAIXA_MAX),
+                f"{canon} (kg)",
+            )
+            preco_min, preco_max = _par_faixa(
+                _int_faixa(item.get("preco_min"), "preço", PRECO_FAIXA_MIN, PRECO_FAIXA_MAX),
+                _int_faixa(item.get("preco_max"), "preço", PRECO_FAIXA_MIN, PRECO_FAIXA_MAX),
+                f"{canon} (preço)",
+            )
+        except ValueError:
+            continue
+        if kg_min is None and preco_min is None:
+            continue
+        FAIXAS[canon] = FaixaPeixe(kg_min, kg_max, preco_min, preco_max)
+        if preco_min is not None and preco_max is not None:
+            PRECOS_VAREJO[canon] = float((preco_min + preco_max + 1) // 2)
+            PRECOS_AJUSTADOS.add(canon)
+    _perfil_cache.cache_clear()
+
+
+def validar_config_peixes(raw: Any) -> List[Dict[str, Any]]:
+    """O que o botão Precificar manda gravar.
+
+    Cada item pode trazer só ``preco`` (regra antiga, mínimo R$ 11) ou as faixas
+    ``kg_min``/``kg_max`` e ``preco_min``/``preco_max``. Faixa vazia apaga o limite.
+    """
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("Informe o preço de pelo menos um peixe.")
+    por = {_chave_peixe(n): n for n in PRECOS_VAREJO}
+    chaves = ("kg_min", "kg_max", "preco_min", "preco_max")
+    out: List[Dict[str, Any]] = []
+    vistos: set = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("Preço inválido.")
+        nome = str(item.get("nome") or "").strip()
+        canon = por.get(_chave_peixe(nome))
+        if not canon:
+            raise ValueError(f"{nome or 'Peixe'} não está no catálogo.")
+        if canon in vistos:
+            continue
+        vistos.add(canon)
+        if not any(k in item for k in chaves):
+            out.append({"nome": canon, "preco": _preco_inteiro(item.get("preco"))})
+            continue
+        kg_min, kg_max = _par_faixa(
+            _int_faixa(item.get("kg_min"), f"{canon} kg de", KG_FAIXA_MIN, KG_FAIXA_MAX),
+            _int_faixa(item.get("kg_max"), f"{canon} kg até", KG_FAIXA_MIN, KG_FAIXA_MAX),
+            f"{canon}: kg",
+        )
+        preco_min, preco_max = _par_faixa(
+            _int_faixa(item.get("preco_min"), f"{canon} preço de", PRECO_FAIXA_MIN, PRECO_FAIXA_MAX),
+            _int_faixa(item.get("preco_max"), f"{canon} preço até", PRECO_FAIXA_MIN, PRECO_FAIXA_MAX),
+            f"{canon}: preço",
+        )
+        meio = None
+        if preco_min is not None and preco_max is not None:
+            meio = float((preco_min + preco_max + 1) // 2)
+        elif item.get("preco") not in (None, ""):
+            meio = _preco_inteiro(item.get("preco"))
+        out.append({
+            "nome": canon,
+            "preco": meio,
+            "kg_min": kg_min,
+            "kg_max": kg_max,
+            "preco_min": preco_min,
+            "preco_max": preco_max,
+        })
+    return out
+
+
 def validar_precos_informe(raw: Any) -> List[Tuple[str, float]]:
     """Lista (nome do catálogo, R$/kg inteiro) vinda do botão Precificar."""
     if isinstance(raw, dict):
@@ -183,7 +328,7 @@ def validar_precos_informe(raw: Any) -> List[Tuple[str, float]]:
     return out
 
 
-def validar_novo_peixe(nome: Any, preco: Any) -> Tuple[str, float]:
+def validar_novo_peixe(nome: Any, preco: Any, *, minimo: Optional[float] = None) -> Tuple[str, float]:
     """Nome limpo + preço R$/kg de um peixe novo; ``ValueError`` com a mensagem."""
     nome_txt = " ".join(str(nome or "").split())
     if len(nome_txt) < 2 or len(nome_txt) > 40:
@@ -193,7 +338,12 @@ def validar_novo_peixe(nome: Any, preco: Any) -> Tuple[str, float]:
     nome_txt = nome_txt[0].upper() + nome_txt[1:]
     if _chave_peixe(nome_txt) in {_chave_peixe(n) for n in PRECOS_VAREJO}:
         raise ValueError(f"{nome_txt} já está no catálogo.")
-    return nome_txt, _preco_inteiro(preco)
+    if minimo is None:
+        return nome_txt, _preco_inteiro(preco)
+    piso = _int_faixa(preco, f"{nome_txt} preço", int(minimo), int(PEIXE_PRECO_MAX))
+    if piso is None:
+        raise ValueError("Preço inválido (use R$ por kg, ex.: 15).")
+    return nome_txt, float(piso)
 
 
 def especies_ativas_de_config(cfg: Dict[str, Any]) -> List[str]:
@@ -719,6 +869,9 @@ def _mult_sazonal(nome: str, mes: str) -> float:
 
 def preco_mes(nome: str, mes: str) -> float:
     """Preço varejo de referência do peixe no mês (R$/kg, real inteiro, piso R$ 11)."""
+    propria = faixa_preco_propria(nome)
+    if propria:
+        return float((propria[0] + propria[1] + 1) // 2)
     base = float(PRECOS_VAREJO.get(nome, 0.0))
     if base <= 0:
         return 0.0
@@ -726,6 +879,9 @@ def preco_mes(nome: str, mes: str) -> float:
 
 
 def faixa_preco(nome: str, mes: str) -> Tuple[float, float]:
+    propria = faixa_preco_propria(nome)
+    if propria:
+        return float(propria[0]), float(propria[1])
     ref = preco_mes(nome, mes)
     if ref <= 0:
         return 0.0, 0.0
@@ -818,6 +974,9 @@ def _valores_usados_mes(salvos: Dict[str, InformeMes], mes: str) -> set:
 
 def _kg_teto(rng: random.Random, mes: str, nome: str, perfil: Dict[str, Any]) -> int:
     """Teto individual: 22 kg só em pico + sorte (evita chuva de 22)."""
+    fx = faixa_kg(nome)
+    if fx:
+        return fx[1]
     f = _fator(mes, nome, perfil)
     if f >= 1.28 and rng.random() < 0.08:
         return KG_MAX
@@ -1189,19 +1348,26 @@ def _kg_base(
     teto: int,
     proibidos: Optional[set] = None,
 ) -> int:
-    # centro mais contido (antes empurrava fácil para 20–22)
-    centro = 10 + int(round((_fator(mes, nome, perfil) - 1.0) * 4.5))
-    centro += rng.choice([-3, -2, -1, 0, 0, 1, 2])
-    kg = max(KG_MIN, min(int(teto), centro))
+    fx = faixa_kg(nome)
+    piso = fx[0] if fx else KG_MIN
+    teto_ef = fx[1] if fx else int(teto)
+    if fx:
+        centro = (fx[0] + fx[1]) // 2
+        centro += rng.choice([-2, -1, 0, 0, 1, 2])
+    else:
+        # centro mais contido (antes empurrava fácil para 20–22)
+        centro = 10 + int(round((_fator(mes, nome, perfil) - 1.0) * 4.5))
+        centro += rng.choice([-3, -2, -1, 0, 0, 1, 2])
+    kg = max(piso, min(int(teto_ef), centro))
     proibidos = set(proibidos or ())
     if kg not in proibidos:
         return kg
     for delta in (1, -1, 2, -2, 3, -3, 4, -4):
         alt = kg + delta
-        if KG_MIN <= alt <= teto and alt not in proibidos:
+        if piso <= alt <= teto_ef and alt not in proibidos:
             return alt
     # último recurso: qualquer kg livre no intervalo
-    livres = [k for k in range(KG_MIN, teto + 1) if k not in proibidos]
+    livres = [k for k in range(piso, teto_ef + 1) if k not in proibidos]
     return rng.choice(livres) if livres else kg
 
 
@@ -1249,6 +1415,15 @@ def _distribuir_kg(
     salvos: Optional[Dict[str, InformeMes]] = None,
 ) -> Dict[str, int]:
     salvos = salvos or {}
+
+    def _lo(n: str) -> int:
+        fx = faixa_kg(n)
+        return fx[0] if fx else KG_MIN
+
+    def _hi(n: str) -> int:
+        fx = faixa_kg(n)
+        return fx[1] if fx else KG_MAX
+
     tetos = {n: _kg_teto(rng, mes, n, perfil) for n in combo}
     proib = {n: _kgs_usados_especie(salvos, mes, n) for n in combo}
     # kg do mês vizinho da mesma espécie também fica proibido
@@ -1272,8 +1447,8 @@ def _distribuir_kg(
         if total < alvo:
             cands = [n for n in combo if kgs[n] < tetos[n]]
             if not cands:
-                # relaxa teto mole uma vez se ainda faltar peso anual
-                cands = [n for n in combo if kgs[n] < KG_MAX]
+                # relaxa teto mole uma vez se ainda faltar peso anual (faixa do admin não passa)
+                cands = [n for n in combo if kgs[n] < _hi(n)]
                 if not cands:
                     break
             def _key_up(n: str) -> Tuple[float, int]:
@@ -1283,7 +1458,7 @@ def _distribuir_kg(
             cands.sort(key=_key_up)
             kgs[_pick(cands)] += 1
         else:
-            cands = [n for n in combo if kgs[n] > KG_MIN]
+            cands = [n for n in combo if kgs[n] > _lo(n)]
             if not cands:
                 break
             def _key_dn(n: str) -> Tuple[float, int]:
@@ -1302,21 +1477,27 @@ def _distribuir_kg(
         if alvo_fix is None:
             ranked = sorted(combo, key=lambda n: _fator(mes, n, perfil), reverse=True)
             hi, lo = ranked[0], ranked[-1]
-            if kgs[hi] < tetos[hi] and kgs[lo] > KG_MIN:
+            if kgs[hi] < tetos[hi] and kgs[lo] > _lo(lo):
                 kgs[hi] += 1
                 kgs[lo] -= 1
             else:
                 break
             continue
+        if faixa_kg(alvo_fix):
+            lo_b, hi_b = faixa_kg(alvo_fix)
+        else:
+            lo_b, hi_b = KG_MIN, max(tetos[alvo_fix], KG_SOFT_MAX)
         livres = [
-            k for k in range(KG_MIN, max(tetos[alvo_fix], KG_SOFT_MAX) + 1)
+            k for k in range(lo_b, hi_b + 1)
             if k not in proib[alvo_fix] and k not in {kgs[n] for n in combo if n != alvo_fix}
         ]
-        if not livres:
+        if not livres and not faixa_kg(alvo_fix):
             livres = [
                 k for k in range(KG_MIN, KG_MAX + 1)
                 if k not in proib[alvo_fix]
             ]
+        elif not livres:
+            livres = [k for k in range(lo_b, hi_b + 1) if k not in proib[alvo_fix]]
         if not livres:
             break
         # troca kg do conflito; compensa em outra espécie se possível
@@ -1328,7 +1509,8 @@ def _distribuir_kg(
             outros.sort(key=lambda n: abs(kgs[n] - (kgs[n] - delta)))
             for n in outros:
                 cand = kgs[n] - delta
-                if KG_MIN <= cand <= max(tetos[n], KG_SOFT_MAX) and cand not in proib[n]:
+                topo = tetos[n] if faixa_kg(n) else max(tetos[n], KG_SOFT_MAX)
+                if _lo(n) <= cand <= topo and cand not in proib[n]:
                     kgs[n] = cand
                     break
     # fecha o alvo do mês (teto duro) sem reintroduzir kg proibido da espécie
@@ -1339,10 +1521,10 @@ def _distribuir_kg(
         if total < alvo:
             cands = [
                 n for n in combo
-                if kgs[n] < KG_MAX and (kgs[n] + 1) not in proib[n]
+                if kgs[n] < _hi(n) and (kgs[n] + 1) not in proib[n]
             ]
             if not cands:
-                cands = [n for n in combo if kgs[n] < KG_MAX]
+                cands = [n for n in combo if kgs[n] < _hi(n)]
             if not cands:
                 break
             cands.sort(key=lambda n: (-_fator(mes, n, perfil), kgs[n]))
@@ -1350,10 +1532,10 @@ def _distribuir_kg(
         else:
             cands = [
                 n for n in combo
-                if kgs[n] > KG_MIN and (kgs[n] - 1) not in proib[n]
+                if kgs[n] > _lo(n) and (kgs[n] - 1) not in proib[n]
             ]
             if not cands:
-                cands = [n for n in combo if kgs[n] > KG_MIN]
+                cands = [n for n in combo if kgs[n] > _lo(n)]
             if not cands:
                 break
             cands.sort(key=lambda n: (_fator(mes, n, perfil), -kgs[n]))
@@ -1469,20 +1651,23 @@ def gerar_mes(
             Especie(n, int(kgs[n]), _preco_socio(rng, n, mes, anteriores, precos_outros_socios))
             for n in ordem
         ]
-        if len({e.kg for e in especies}) < 2:
+        faixas = [faixa_kg(n) for n in combo]
+        tem_faixa = any(faixas)
+        todos_fixos = bool(faixas) and all(fx is not None and fx[0] == fx[1] for fx in faixas)
+        if not todos_fixos and len({e.kg for e in especies}) < 2:
             continue
-        # (peixe, kg) idêntico ao mês vizinho — nunca
+        # (peixe, kg) idêntico ao mês vizinho — nunca (faixa curta cede depois de tentar)
         pares = {(e.nome, int(e.kg)) for e in especies}
         viz_kg = set()
         for v in _vizinhos(mes, anteriores):
             viz_kg |= {(e.nome, int(e.kg)) for e in v.especies}
-        if pares & viz_kg:
+        if pares & viz_kg and not (tem_faixa and tentativa >= 120):
             continue
         # mesmo kg da espécie em outro mês do ano — prefere evitar
         kg_ano = any(
             int(e.kg) in _kgs_usados_especie(anteriores, mes, e.nome) for e in especies
         )
-        if kg_ano and tentativa < 160:
+        if kg_ano and tentativa < (80 if tem_faixa else 160):
             continue
         if assinatura_conjunto(especies) in conjuntos_ano:
             continue
@@ -1552,8 +1737,10 @@ def validar_mes(mes: str, dias: Any, especies: Sequence[Especie]) -> List[str]:
         if e.nome not in PRECOS_VAREJO:
             erros.append(f"Peixe fora do catálogo: {e.nome}.")
             continue
-        if not (KG_MIN <= int(e.kg) <= KG_MAX):
-            erros.append(f"{e.nome}: kg deve ser inteiro entre {KG_MIN} e {KG_MAX}.")
+        fx = faixa_kg(e.nome)
+        lo_kg, hi_kg = fx if fx else (KG_MIN, KG_MAX)
+        if not (lo_kg <= int(e.kg) <= hi_kg):
+            erros.append(f"{e.nome}: kg deve ser inteiro entre {lo_kg} e {hi_kg}.")
     if n >= 2 and len({int(e.kg) for e in especies}) < 2:
         erros.append("Os kg não podem ser todos iguais (varie por espécie).")
     return erros
@@ -1821,15 +2008,20 @@ def catalogo(ativas: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for n, p in PRECOS_VAREJO.items():
         lo, hi = faixa_ano(n)
+        fx = FAIXAS.get(n)
         out.append(
             {
                 "nome": n,
                 "preco": p,
                 "preco_min": lo,
                 "preco_max": hi,
+                "kg_min": fx.kg_min if fx and fx.kg_min is not None else "",
+                "kg_max": fx.kg_max if fx and fx.kg_max is not None else "",
+                "preco_de": fx.preco_min if fx and fx.preco_min is not None else "",
+                "preco_ate": fx.preco_max if fx and fx.preco_max is not None else "",
                 "ativo": n in ligados,
                 "extra": n not in PRECOS_BASE,
-                "ajustado": n in PRECOS_AJUSTADOS,
+                "ajustado": n in PRECOS_AJUSTADOS or fx is not None,
             }
         )
     return out

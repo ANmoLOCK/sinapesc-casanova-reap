@@ -1,6 +1,6 @@
 """Tema premium azul oceano — Sinapesc Casa Nova."""
 
-APP_VERSION = "2.0.0.5"
+APP_VERSION = "2.0.0.6"
 
 COLORS = {
     "bg": "#E7F1F7",

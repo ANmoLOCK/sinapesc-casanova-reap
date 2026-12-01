@@ -3045,6 +3045,11 @@ class SinapescApi:
         except Exception:  # noqa: BLE001
             precos = []
         im.aplicar_precos(precos)
+        try:
+            faixas = inf.listar_faixas()
+        except Exception:  # noqa: BLE001
+            faixas = []
+        im.aplicar_faixas(faixas)
 
     def _erro_nao_admin_informe(self) -> Optional[Dict[str, Any]]:
         try:
@@ -3272,13 +3277,44 @@ class SinapescApi:
         def work():
             inf = self._ensure_informe(require_write=True)
             self._carregar_peixes_informe(inf)
-            nome, preco = im.validar_novo_peixe(data.get("nome"), data.get("preco"))
-            inf.cadastrar_peixe(nome, preco)
-            self._carregar_peixes_informe(inf)
-            inf.registrar_auditoria(
-                "cadastrar_peixe_informe", f"Cadastrou peixe {nome} (R$ {preco:.0f}/kg)"
+            chaves = ("kg_min", "kg_max", "preco_min", "preco_max")
+            faixa = None
+            preco_arg = data.get("preco")
+            if any(k in data for k in chaves):
+                # valida a faixa antes de criar o peixe; o nome ainda não está no catálogo
+                kg_min, kg_max = im._par_faixa(
+                    im._int_faixa(data.get("kg_min"), "kg de", im.KG_FAIXA_MIN, im.KG_FAIXA_MAX),
+                    im._int_faixa(data.get("kg_max"), "kg até", im.KG_FAIXA_MIN, im.KG_FAIXA_MAX),
+                    "Kg",
+                )
+                preco_min, preco_max = im._par_faixa(
+                    im._int_faixa(data.get("preco_min"), "preço de", im.PRECO_FAIXA_MIN, im.PRECO_FAIXA_MAX),
+                    im._int_faixa(data.get("preco_max"), "preço até", im.PRECO_FAIXA_MIN, im.PRECO_FAIXA_MAX),
+                    "Preço",
+                )
+                if preco_min is not None:
+                    preco_arg = (preco_min + preco_max + 1) // 2
+                faixa = {
+                    "kg_min": kg_min, "kg_max": kg_max,
+                    "preco_min": preco_min, "preco_max": preco_max,
+                }
+            nome, preco = im.validar_novo_peixe(
+                data.get("nome"), preco_arg,
+                minimo=im.PRECO_FAIXA_MIN if faixa and faixa.get("preco_min") is not None else None,
             )
-            return {"nome": nome, "preco": preco, **self._informe_meta()}
+            inf.cadastrar_peixe(nome, preco)
+            if faixa is not None:
+                inf.salvar_precos([{**faixa, "nome": nome, "preco": preco}])
+            self._carregar_peixes_informe(inf)
+            extra = ""
+            if faixa and faixa.get("kg_min") is not None:
+                extra += f", {faixa['kg_min']}–{faixa['kg_max']} kg"
+            if faixa and faixa.get("preco_min") is not None:
+                extra += f", R$ {faixa['preco_min']}–{faixa['preco_max']}"
+            inf.registrar_auditoria(
+                "cadastrar_peixe_informe", f"Cadastrou peixe {nome} (R$ {preco:.0f}/kg{extra})"
+            )
+            return {"nome": nome, "preco": preco, "faixa": faixa or {}, **self._informe_meta()}
 
         return self._run_async("informe_peixe_cadastrado", work, "Cadastrando peixe…")
 
@@ -3292,12 +3328,21 @@ class SinapescApi:
         def work():
             inf = self._ensure_informe(require_write=True)
             self._carregar_peixes_informe(inf)
-            itens = im.validar_precos_informe(data.get("precos"))
+            itens = im.validar_config_peixes(data.get("precos"))
             inf.salvar_precos(itens)
             self._carregar_peixes_informe(inf)
-            texto = ", ".join(f"{n} R$ {p:.0f}" for n, p in itens)
-            inf.registrar_auditoria("precificar_informe", f"Precificou: {texto}")
-            return {"precos": [{"nome": n, "preco": p} for n, p in itens], **self._informe_meta()}
+            partes = []
+            for item in itens:
+                pedaco = item["nome"]
+                if item.get("kg_min") is not None:
+                    pedaco += f" {item['kg_min']}–{item['kg_max']} kg"
+                if item.get("preco_min") is not None:
+                    pedaco += f" R$ {item['preco_min']}–{item['preco_max']}"
+                elif item.get("preco") is not None:
+                    pedaco += f" R$ {item['preco']:.0f}"
+                partes.append(pedaco)
+            inf.registrar_auditoria("precificar_informe", "Precificou: " + ", ".join(partes))
+            return {"precos": itens, **self._informe_meta()}
 
         return self._run_async("informe_precos_salvos", work, "Salvando preços dos peixes…")
 

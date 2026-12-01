@@ -63,8 +63,9 @@ class InformeMensalService:
         px = self.client.get_values(f"{PEIXES_TAB}!A1:D1")
         if not px or not px[0]:
             self.client.update_values(f"{PEIXES_TAB}!A1", [PEIXES_HEADER])
-        pr = self.client.get_values(f"{PRECOS_TAB}!A1:D1")
-        if not pr or not pr[0]:
+        pr = self.client.get_values(f"{PRECOS_TAB}!A1:H1")
+        cab = [str(c).strip() for c in (pr[0] if pr else [])]
+        if "kgMin" not in cab:
             self.client.update_values(f"{PRECOS_TAB}!A1", [PRECOS_HEADER])
         self._ready = True
 
@@ -88,12 +89,34 @@ class InformeMensalService:
         rows = self.client.get_values(f"{PRECOS_TAB}!A2:B")
         return [(str(r[0]).strip(), r[1] if len(r) > 1 else "") for r in rows if r and str(r[0]).strip()]
 
-    def salvar_precos(self, itens: List[Tuple[str, float]]) -> None:
-        """Grava o preço base. O gerador passa a usar este valor em todo PC."""
+    def listar_faixas(self) -> List[Dict[str, Any]]:
+        """Faixas de kg e de preço que o admin mandou o gerador usar."""
+        self.ensure()
+        rows = self.client.get_values(f"{PRECOS_TAB}!A2:H") or []
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            if not r or not str(r[0]).strip():
+                continue
+
+            def cel(i: int, row: List[Any] = r) -> str:
+                return str(row[i]).strip() if len(row) > i and row[i] is not None else ""
+
+            out.append({
+                "nome": str(r[0]).strip(),
+                "preco": cel(1),
+                "kg_min": cel(4),
+                "kg_max": cel(5),
+                "preco_min": cel(6),
+                "preco_max": cel(7),
+            })
+        return out
+
+    def salvar_precos(self, itens: List[Any]) -> None:
+        """Grava preço e, quando vier, a faixa de kg e de preço. Vale em todo PC."""
         self.ensure()
         agora = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
         ator = (self.actor or "").strip()
-        rows = self.client.get_values(f"{PRECOS_TAB}!A2:D") or []
+        rows = self.client.get_values(f"{PRECOS_TAB}!A2:H") or []
         ordem: List[str] = []
         por: Dict[str, List[Any]] = {}
         for r in rows:
@@ -104,17 +127,44 @@ class InformeMensalService:
                 continue
             por[k] = list(r)
             ordem.append(k)
-        for nome, preco in itens:
-            k = _chave_peixe(nome)
-            linha = [nome, str(int(round(float(preco)))), agora, ator]
-            if k in por:
-                por[k] = linha
+        espelho: List[Tuple[str, float]] = []
+        for item in itens:
+            if isinstance(item, dict):
+                nome = str(item.get("nome") or "")
+                preco = item.get("preco")
+                faixas = {k: item.get(k) for k in ("kg_min", "kg_max", "preco_min", "preco_max")}
+                tem_faixa = any(k in item for k in faixas)
             else:
-                por[k] = linha
+                nome, preco = item
+                faixas = {}
+                tem_faixa = False
+            k = _chave_peixe(nome)
+            antigo = por.get(k) or []
+
+            def antigo_cel(i: int, linha: List[Any] = antigo) -> str:
+                return str(linha[i]) if len(linha) > i and linha[i] is not None else ""
+
+            if preco is None or str(preco).strip() == "":
+                preco_txt = antigo_cel(1)
+            else:
+                preco_txt = str(int(round(float(preco))))
+            if tem_faixa:
+                def faixa_cel(chave: str, i: int) -> str:
+                    v = faixas.get(chave)
+                    return "" if v is None or str(v).strip() == "" else str(int(v))
+                extras = [faixa_cel("kg_min", 4), faixa_cel("kg_max", 5), faixa_cel("preco_min", 6), faixa_cel("preco_max", 7)]
+            else:
+                extras = [antigo_cel(4), antigo_cel(5), antigo_cel(6), antigo_cel(7)]
+            linha = [nome, preco_txt, agora, ator, *extras]
+            por[k] = linha
+            if k not in ordem:
                 ordem.append(k)
+            if preco_txt:
+                espelho.append((nome, float(preco_txt)))
         if ordem:
-            self.client.update_values(f"{PRECOS_TAB}!A2", [por[k][:4] for k in ordem])
-        self._espelhar_preco_cadastro(itens)
+            self.client.update_values(f"{PRECOS_TAB}!A2", [por[k][:8] for k in ordem])
+        if espelho:
+            self._espelhar_preco_cadastro(espelho)
 
     def _espelhar_preco_cadastro(self, itens: List[Tuple[str, float]]) -> None:
         """Peixe cadastrado guarda o mesmo preço na aba InformePeixes."""

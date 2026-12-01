@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.0.0.5** — Avisos no WhatsApp (manual): entrada no Defeso com as parcelas, agenda das parcelas e envio do REAP do Informe Mensal com PDF. EmitirDec com escolha do tamanho da letra.
+**v2.0.0.6** — Informe Mensal: faixa de kg e de preço por peixe entra direto no gerador do REAP.
 
-**Download:** [SinapescREAP-Windows-v2.0.0.5.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.5/SinapescREAP-Windows-v2.0.0.5.zip)
+**Download:** [SinapescREAP-Windows-v2.0.0.6.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.6/SinapescREAP-Windows-v2.0.0.6.zip)
 
 **v2.0.0.2** — EmitirDec com a folha de endereço endireitada, letra de 13 pt no traço, e a data de baixo em branco nas duas declarações.
 
