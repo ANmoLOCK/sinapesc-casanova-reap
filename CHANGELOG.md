@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.0.0.7] — 2026-12-02 — Faixas valem também para os REAPs já gerados
+
+**Tag:** [`v2.0.0.7`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.7)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.7/SinapescREAP-Windows-v2.0.0.7.zip
+
+- Em Peixes > Precificar, botão «Atualizar REAPs já gerados»: puxa o kg e o preço dos REAPs que já estavam salvos para dentro das faixas atuais, de todos os sócios
+- Salvar a faixa continua valendo para os próximos meses gerados; o botão novo faz valer também para o que já existe
+- Mexe só nos peixes que têm faixa; o que já estava dentro é mantido
+
+---
+
 ## [v2.0.0.6] — 2026-12-01 — Faixa de kg e preço no Informe Mensal
 
 **Tag:** [`v2.0.0.6`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.6)  

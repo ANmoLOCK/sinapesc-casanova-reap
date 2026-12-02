@@ -470,7 +470,11 @@
             <div class="im-precos-head"><span>Peixe</span><span>Kg de</span><span>Kg até</span><span>R$ de</span><span>R$ até</span><span></span></div>
             <div class="im-precos-lista">${linhasPreco}</div>
             ${admin
-              ? `<button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar preços</button>`
+              ? `<div class="im-precos-acoes">
+                   <button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar preços</button>
+                   <button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Puxa o kg e o preço dos REAPs que já foram gerados para dentro das faixas atuais">Atualizar REAPs já gerados</button>
+                 </div>
+                 <p class="im-det-help im-precos-aviso">Salvar vale para os próximos meses gerados. Para mudar também os REAPs que já estão salvos, clique em «Atualizar REAPs já gerados».</p>`
               : `<p class="im-det-help">Só o admin grava. Estes são os preços que o gerador está usando.</p>`}
           </div>
           ${admin ? `
@@ -549,6 +553,15 @@
       S.busy = true;
       toast("Salvando faixas…", 2000);
       api("salvar_informe_precos", JSON.stringify({ precos: precosNovos })).catch((e) => {
+        S.busy = false;
+        toast(String(e));
+      });
+    });
+    S.modalPeixes.querySelector("#im-precos-reaplicar")?.addEventListener("click", () => {
+      if (S.busy) return;
+      S.busy = true;
+      toast("Aplicando faixas aos REAPs já gerados…", 2600);
+      api("reaplicar_informe_faixas", JSON.stringify({ ano: S.ano })).catch((e) => {
         S.busy = false;
         toast(String(e));
       });
@@ -1272,6 +1285,24 @@
       toast("Faixas salvas. O gerador já sorteia kg e preço dentro delas.", 5200);
       if (S.modalPeixes) openConfigPeixes({ precos: true });
       if (onScreen() && S.tab === "socios") paintTable();
+    });
+    window.AppEvents.on("informe_faixas_reaplicadas", (r) => {
+      S.busy = false;
+      if (!r.ok) {
+        failed(r, "Falha ao aplicar as faixas aos REAPs já gerados.");
+        return;
+      }
+      const d = r.data || {};
+      if (d.catalogo) S.meta.catalogo = d.catalogo;
+      if (d.sem_faixa) {
+        toast("Nenhuma faixa salva ainda — salve as faixas de kg e preço primeiro.", 5200);
+      } else if (!d.atualizados) {
+        toast("Os REAPs já gerados já estão dentro das faixas. Nada a mudar.", 5200);
+      } else {
+        toast(`Pronto: ${d.atualizados} mês(es) de ${d.socios} sócio(s) agora seguem as faixas.`, 6000);
+      }
+      if (S.openId) { closeSocio(); }
+      load(S.ano);
     });
     window.AppEvents.on("informe_especies_salvas", (r) => {
       S.busy = false;

@@ -124,6 +124,72 @@ def test_preco_antigo_continua_com_piso() -> None:
         im.definir_peixes_extras([])
 
 
+def test_reajustar_mes_encaixa_kg_e_preco() -> None:
+    try:
+        im.aplicar_faixas([
+            {"nome": "Piranha", "kg_min": "12", "kg_max": "16", "preco_min": "10", "preco_max": "13"},
+            {"nome": "Tilápia", "kg_min": "", "kg_max": "", "preco_min": "14", "preco_max": "14"},
+        ])
+        reg = im.InformeMes(
+            id="x", person_id="p1", cpf="1", nome="Ana", telefone="", ano=2026, mes="jun",
+            houve_pesca=True, dias=18,
+            especies=[
+                im.Especie("Piranha", 8, 20.0),   # kg abaixo, preço acima
+                im.Especie("Tilápia", 25, 9.0),    # só preço tem faixa (fixa em 14)
+                im.Especie("Pacu", 30, 50.0),      # sem faixa: não mexe
+                im.Especie("Piau", 7, 14.0),
+            ],
+        )
+        sig0 = reg.assinatura
+        mudou = im.reajustar_mes_para_faixas(reg, "admin")
+        assert mudou
+        by = {e.nome: e for e in reg.especies}
+        assert by["Piranha"].kg == 12 and by["Piranha"].valor == 13.0
+        assert by["Tilápia"].kg == 25 and by["Tilápia"].valor == 14.0  # sem faixa de kg, mantém
+        assert by["Pacu"].kg == 30 and by["Pacu"].valor == 50.0  # sem faixa, intacto
+        assert reg.assinatura != sig0  # kg mudou => assinatura nova
+        # rodar de novo não muda mais nada
+        assert im.reajustar_mes_para_faixas(reg, "admin") is False
+    finally:
+        im.definir_peixes_extras([])
+
+
+def test_reaplicar_faixas_atualiza_meses_salvos() -> None:
+    import json
+    api, _cli, eventos = _api()
+    try:
+        # cria um mês já salvo com valores fora da faixa futura
+        salvos = {}
+        r = im.gerar_mes(
+            person_id="p1", cpf="11144477735", nome="Ana", telefone="",
+            ano=2026, mes="jun", salvos=salvos, seed=3,
+        )
+        # grava direto no serviço
+        inf = api._ensure_informe(require_write=True)
+        inf.salvar(r.informe)
+        # agora o admin fixa Piranha e Tilápia e manda aplicar
+        api.salvar_informe_precos(json.dumps({"precos": [
+            {"nome": "Piranha", "kg_min": 12, "kg_max": 16, "preco_min": 10, "preco_max": 13},
+            {"nome": "Tilápia", "kg_min": 8, "kg_max": 8, "preco_min": 14, "preco_max": 14},
+        ]}))
+        assert eventos[-1][1]["ok"]
+        api.reaplicar_informe_faixas(json.dumps({"ano": 2026}))
+        ev, res = eventos[-1]
+        assert ev == "informe_faixas_reaplicadas" and res["ok"], res
+        # relê o mês e confere que peixes com faixa ficaram dentro
+        meses = inf.meses_do_socio("p1", 2026)
+        reg = meses["jun"]
+        for e in reg.especies:
+            fk = im.faixa_kg(e.nome)
+            fp = im.faixa_preco_propria(e.nome)
+            if fk:
+                assert fk[0] <= int(e.kg) <= fk[1]
+            if fp:
+                assert fp[0] <= float(e.valor) <= fp[1]
+    finally:
+        im.definir_peixes_extras([])
+
+
 def test_tela_tem_as_faixas() -> None:
     from pathlib import Path
 
@@ -131,6 +197,7 @@ def test_tela_tem_as_faixas() -> None:
     assert "data-im-kgmin" in js and "data-im-pmin" in js
     assert "kg_min" in js and "preco_max" in js
     assert "entra direto no gerador" in js
+    assert "reaplicar_informe_faixas" in js and "im-precos-reaplicar" in js
 
 
 if __name__ == "__main__":

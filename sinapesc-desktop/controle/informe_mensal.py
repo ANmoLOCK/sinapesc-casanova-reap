@@ -1998,6 +1998,45 @@ def faixa_ano(nome: str) -> Tuple[float, float]:
     return min(los), max(his)
 
 
+def reajustar_mes_para_faixas(reg: "InformeMes", ator: str = "") -> bool:
+    """Encaixa kg e preço de um mês já gerado nas faixas atuais do admin.
+
+    Mexe só nos peixes que têm faixa. kg e preço que já estão dentro ficam como
+    estão (preserva a variação entre meses). O que está fora é puxado para dentro.
+    Devolve ``True`` se algo mudou e já recalcula a assinatura.
+    """
+    if not reg.houve_pesca or not reg.especies:
+        return False
+    mudou = False
+    for e in reg.especies:
+        fk = faixa_kg(e.nome)
+        if fk:
+            novo_kg = min(max(int(e.kg), fk[0]), fk[1])
+            if novo_kg != int(e.kg):
+                e.kg = novo_kg
+                mudou = True
+        fp = faixa_preco_propria(e.nome)
+        if fp:
+            atual = float(e.valor)
+            if atual < fp[0]:
+                novo_v = float(fp[0])
+            elif atual > fp[1]:
+                novo_v = float(fp[1])
+            else:
+                novo_v = atual
+            if abs(novo_v - atual) > 0.0001:
+                e.valor = novo_v
+                mudou = True
+    if mudou:
+        agora = now_stamp()
+        reg.assinatura = assinatura_mes(reg.mes, reg.especies, int(reg.dias))
+        reg.atualizado_em = agora
+        if ator:
+            reg.atualizado_por = ator
+        reg.motor = f"{MOTOR}+faixa"
+    return mudou
+
+
 def catalogo(ativas: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
     """Catálogo completo; ``ativo`` indica se entra no cérebro (seleção universal).
 

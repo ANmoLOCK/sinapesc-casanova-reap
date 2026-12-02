@@ -155,6 +155,8 @@ body.screen-informe .tab-bar { display: none; }
 }
 .im-precos-linha input:disabled { background: #F4F7F8; color: var(--primary); }
 .im-precos-faixa { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.im-precos-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.im-precos-aviso { margin-top: 6px; }
 .im-peixes-warn { color: #A82E26; font-weight: 600; }
 .im-row-ok .im-nome { color: #1F7A4A; }
 .im-nome { font-weight: 600; color: var(--primary); }

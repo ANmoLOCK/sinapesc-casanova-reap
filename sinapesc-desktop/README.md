@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.0.0.6** — Informe Mensal: faixa de kg e de preço por peixe entra direto no gerador do REAP.
+**v2.0.0.7** — Informe Mensal: as faixas de kg e preço podem ser aplicadas aos REAPs já gerados, não só aos próximos.
 
-**Download:** [SinapescREAP-Windows-v2.0.0.6.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.6/SinapescREAP-Windows-v2.0.0.6.zip)
+**Download:** [SinapescREAP-Windows-v2.0.0.7.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.0.0.7/SinapescREAP-Windows-v2.0.0.7.zip)
 
 **v2.0.0.2** — EmitirDec com a folha de endereço endireitada, letra de 13 pt no traço, e a data de baixo em branco nas duas declarações.
 

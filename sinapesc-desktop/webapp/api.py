@@ -3346,6 +3346,43 @@ class SinapescApi:
 
         return self._run_async("informe_precos_salvos", work, "Salvando preços dos peixes…")
 
+    def reaplicar_informe_faixas(self, payload: Any = None) -> Dict[str, Any]:
+        """Empurra as faixas atuais para os REAPs já gerados (kg e preço) de todos os sócios."""
+        data = _informe_args(payload)
+        ano_i = _informe_ano(data.get("ano"))
+        bloqueio = self._erro_nao_admin_informe()
+        if bloqueio:
+            return bloqueio
+
+        def work():
+            inf = self._ensure_informe(require_write=True)
+            self._carregar_peixes_informe(inf)
+            if not im.FAIXAS:
+                return {"atualizados": 0, "socios": 0, "sem_faixa": True, **self._informe_meta()}
+            regs = inf.listar(ano_i)
+            socios: set = set()
+            atualizados = 0
+            for reg in regs:
+                if im.reajustar_mes_para_faixas(reg, self._admin_user):
+                    inf.salvar(reg)
+                    atualizados += 1
+                    socios.add(reg.person_id)
+            if atualizados:
+                inf.registrar_auditoria(
+                    "reaplicar_faixas_informe",
+                    f"Aplicou as faixas de kg/preço a {atualizados} mês(es) já gerado(s) "
+                    f"de {len(socios)} sócio(s) em {ano_i}.",
+                    ano=str(ano_i),
+                )
+            return {
+                "atualizados": atualizados,
+                "socios": len(socios),
+                "ano": ano_i,
+                **self._informe_meta(),
+            }
+
+        return self._run_async("informe_faixas_reaplicadas", work, "Aplicando faixas aos REAPs…")
+
     def gerar_informe_mes(self, payload: Any) -> Dict[str, Any]:
         data = _informe_args(payload)
         pid = str(data.get("person_id") or "").strip()
