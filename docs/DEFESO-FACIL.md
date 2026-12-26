@@ -82,4 +82,4 @@ A letra da declaração fica no botão **Aa** (não na engrenagem).
 
 - Salvar a ficha Defeso **não altera** o município REAP (planilha nem tela).
 - Salvar sócio REAP **não altera** o município da declaração Defeso.
-- **Sinc. Planilhas** copia só telefone REAP → Defeso (não município).
+- **Telefones → Defeso** (antes «Sinc. Planilhas») copia só telefone REAP → Defeso (não município).

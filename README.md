@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.1 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.1/SinapescREAP-Windows-v2.1.0.1.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.2 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.2/SinapescREAP-Windows-v2.1.0.2.zip)
 
 **Já usa o programa?** Feche-o, extraia o ZIP e troque só o `SinapescREAP.exe` da sua pasta pelo novo. As configurações continuam.
 
@@ -18,19 +18,15 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
 
-## Novidades da v2.1.0.1
+## Novidades da v2.1.0.2
 
-**Auditoria: quem fez, o quê e quando**
+- **Sincronizar planilhas**: um clique compara Consulta RGP, REAP e Defeso pelo CPF. Nada é comparado sozinho e nenhuma planilha é alterada.
+- **Abrir REAP**: lotes **Não cadastrados (RGP ativo)** e **Aguardando análise (RGP)**, com o botão **Cadastrar sócio** já preenchido.
+- **Consulta RGP**: etiquetas em cima do nome mostram quem está no REAP e quem deu entrada no Defeso (âmbar = sim, cinza = não), com filtro.
+- **EmitirDec**: quem recebe declaração entra na Consulta RGP com nome e CPF.
+- **Busca** por nome, CPF ou telefone no Abrir REAP, no Defeso Fácil e na Consulta RGP.
 
-| Módulo | Onde ver | O que registra |
-|--------|----------|----------------|
-| Defeso Fácil | Aba **Auditoria** (só admin) | Ficha criada ou alterada (antes → depois), anexos, declaração, pacote PDF, lotes, sincronização, relatório e WhatsApp |
-| EmitirDec | Botão **Auditoria** (só admin) | Quem emitiu, qual declaração e para quem |
-| Consulta RGP | Aba **Auditoria** | O que mudou em cada campo; nos lotes, uma linha por sócio alterado |
-
-- A senha Gov.br nunca aparece na auditoria, só o fato de ter mudado.
-- Se um registro não puder ser gravado, a tela avisa.
-- Só entra na auditoria o que for feito com a v2.1.0.1 ou mais nova. Atualize todos os computadores.
+Da v2.1.0.1: auditoria no Defeso Fácil, no EmitirDec e na Consulta RGP, mostrando quem fez o quê e quando.
 
 Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORICO-VERSOES`](./docs/HISTORICO-VERSOES.md)
 

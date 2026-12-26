@@ -6,14 +6,19 @@ Formato: mais recente primeiro.
 
 ---
 
-## Ainda não lançado — Planilhas cruzadas e cadastro automático
+## [v2.1.0.2] — 2026-12-26 — Sincronizar planilhas e cadastro pelo EmitirDec
+
+**Tag:** [`v2.1.0.2`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.2)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.2/SinapescREAP-Windows-v2.1.0.2.zip
+
+- **Sincronizar planilhas**: botão novo no Abrir REAP e na Consulta RGP. Compara as três planilhas pelo CPF só quando você clica (três leituras, nenhuma gravação) e mostra a hora da última vez
+- O botão antigo «Sinc. Planilhas» faz o mesmo de sempre e agora se chama «Telefones → Defeso»
 
 - **EmitirDec**: ao emitir, o pescador entra sozinho na Consulta RGP, só com nome e CPF. Quem já está lá não é alterado
 - **Abrir REAP**: lotes «Não cadastrados (RGP ativo)» e «Aguardando análise (RGP)», com quem está na Consulta RGP e ainda não está no REAP. São só de consulta; a ação é «Cadastrar sócio», já preenchido
 - **Consulta RGP**: etiquetas em cima do nome mostram se está no REAP e se deu entrada no Defeso (âmbar = sim, cinza = não), com filtro «REAP / Defeso»
 - **Busca** por nome, CPF ou telefone no Abrir REAP, Defeso Fácil e Consulta RGP, sem depender de acento, ordem ou pontuação
 - Exportar e corrigir em lote na Consulta RGP usam exatamente o que está filtrado na tela
-- O cruzamento faz no máximo uma leitura por planilha a cada 3 minutos (ou depois de gravar, ou em «Atualizar»)
 
 ---
 

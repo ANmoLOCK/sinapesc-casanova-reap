@@ -40,7 +40,7 @@
     exclusoesRecentes: [],
     audUserFilter: "",
     pessoas: [],
-    pessoasCarregadas: false,
+    sincronizando: false,
     expanded: new Set(),
     search: "",
     pendencias: null,
@@ -94,7 +94,7 @@
     defesoLoteEscolhido: false,
     defesoAba: "pescadores",
     defesoAgenda: null,
-    cruzamento: {}, // reap: Set de CPF · defeso: Map cpf → entrada · rgp: {itens, nao_consultados}
+    cruzamento: {}, // última sincronização: em · reapLido/reap: CPFs · defeso: Map cpf → entrada · rgp: {itens, nao_consultados}
     reapFora: "", // lote de consulta: ativos | analise (estão no RGP e não no REAP)
     consultaRgpCruz: "",
     auditoriaModulo: {}, // defeso | emitir_dec → eventos
@@ -168,17 +168,46 @@
 
   // ---- cruzamento Consulta RGP × REAP × Defeso ----------------------------
 
-  function carregarCruzamento(partes, forcar) {
-    if (!podeModulo("consulta_rgp")) return;
-    api("load_cruzamento", JSON.stringify({ partes, forcar: !!forcar }));
+  /** Só roda no clique: três leituras, nenhuma gravação. */
+  function sincronizarPlanilhas() {
+    if (state.sincronizando) return;
+    state.sincronizando = true;
+    pintarBotoesSync();
+    api("sincronizar_cruzamento").catch((e) => {
+      state.sincronizando = false;
+      pintarBotoesSync();
+      toast(String(e));
+    });
   }
 
-  /** Quem está na Consulta RGP e ainda não está no REAP. null = ainda não dá para saber. */
+  function syncBotaoHtml(classe) {
+    if (!podeModulo("consulta_rgp")) return "";
+    return `<button type="button" class="${classe}" data-sync-planilhas title="Compara Consulta RGP, REAP e Defeso pelo CPF. Não altera nenhuma planilha."></button>
+      <span class="lote-help" data-sync-quando></span>`;
+  }
+
+  function pintarBotoesSync() {
+    document.querySelectorAll("[data-sync-planilhas]").forEach((b) => {
+      b.disabled = !!state.sincronizando;
+      b.textContent = state.sincronizando ? "Sincronizando…" : "↻ Sincronizar planilhas";
+      b.onclick = sincronizarPlanilhas;
+    });
+    document.querySelectorAll("[data-sync-quando]").forEach((el) => {
+      el.textContent = state.cruzamento.em ? `Última: ${state.cruzamento.em}` : "Ainda não sincronizado";
+    });
+  }
+
+  /** CPFs no REAP: os da última sincronização mais os da lista aberta neste computador. */
+  function atualizarNoReap() {
+    const c = state.cruzamento;
+    if (c.reapLido) c.reap = new Set([...c.reapLido, ...state.pessoas.map((p) => chaveCpf(p.cpf_raw || p.cpf))]);
+  }
+
+  /** Quem está na Consulta RGP e ainda não está no REAP. null = falta sincronizar. */
   function foraDoReap(lote) {
-    const rgp = state.cruzamento.rgp;
-    if (!rgp || !state.pessoasCarregadas) return null;
-    const noReap = new Set(state.pessoas.map((p) => chaveCpf(p.cpf_raw || p.cpf)));
-    return rgp.itens.filter((x) => x.lote === lote && !noReap.has(x.cpf));
+    const { rgp, reap } = state.cruzamento;
+    if (!rgp || !reap) return null;
+    return rgp.itens.filter((x) => x.lote === lote && !reap.has(x.cpf));
   }
 
   function setStatus(msg) {
@@ -656,7 +685,7 @@
         headerActions.appendChild(mkBtn("← Voltar", "btn-outline", goBack));
       }
       if (state.screen === "admin" && state.podeEscrever) {
-        headerActions.appendChild(mkBtn("Sinc. Planilhas", "btn-outline", () => {
+        headerActions.appendChild(mkBtn("Telefones → Defeso", "btn-outline", () => {
           api("sync_planilhas_municipio");
         }));
       }
@@ -688,6 +717,7 @@
     state.pedidosCarregado = false;
     state.lotes = null;
     state.cruzamento = {};
+    state.sincronizando = false;
     state.reapFora = "";
     state.consultaRgpCruz = "";
     state.reapLoteEscolhido = false;
@@ -1093,7 +1123,7 @@
         renderAdminList();
       });
     }
-    $("#admin-refresh").addEventListener("click", () => loadPessoas(true));
+    $("#admin-refresh").addEventListener("click", loadPessoas);
     $("#admin-new")?.addEventListener("click", () => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
       openPessoaModal();
@@ -1211,7 +1241,7 @@
     const count = $("#admin-count");
     if (!todos) {
       if (count) count.textContent = "";
-      list.innerHTML = `<div class="empty-msg">Cruzando com a Consulta RGP…</div>`;
+      list.innerHTML = `<div class="empty-msg">Clique em «Sincronizar planilhas» para ver quem está na Consulta RGP e não está no REAP.</div>`;
       return;
     }
     const loc = semAcento(state.adminLocalidade).trim();
@@ -1862,9 +1892,8 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
-  function loadPessoas(forcar) {
+  function loadPessoas() {
     api("load_pessoas");
-    carregarCruzamento(["rgp"], forcar === true);
   }
 
   function renderPendencias() {
@@ -3461,16 +3490,18 @@
     const opts = (l.reap || []).map((x) => `<option value="${x.ano}" ${!state.reapFora && String(x.ano) === String(state.reapLote) ? "selected" : ""}>Lote REAP ${x.ano} (${x.total})${x.ano === l.reap_atual ? " · atual" : ""}</option>`).join("");
     const rgp = state.cruzamento.rgp;
     const nomesFora = { ativos: "Não cadastrados (RGP ativo)", analise: "Aguardando análise (RGP)" };
-    const foraOpts = rgp ? Object.entries(nomesFora).map(([id, nome]) => {
+    const foraOpts = podeModulo("consulta_rgp") ? Object.entries(nomesFora).map(([id, nome]) => {
       const n = foraDoReap(id);
-      return `<option value="fora:${id}" ${state.reapFora === id ? "selected" : ""}>${nome} (${n ? n.length : "…"})</option>`;
+      return `<option value="fora:${id}" ${state.reapFora === id ? "selected" : ""}>${nome}${n ? ` (${n.length})` : " · sincronize"}</option>`;
     }).join("") : "";
     let ajuda = "O lote do REAP é o ano: cada sócio tem os 12 meses daquele ano.";
-    if (state.reapFora) {
-      const total = rgp ? rgp.itens.filter((x) => x.lote === state.reapFora).length : 0;
-      const fora = (foraDoReap(state.reapFora) || []).length;
+    const listaFora = state.reapFora ? foraDoReap(state.reapFora) : null;
+    if (state.reapFora) ajuda = "";
+    if (listaFora) {
+      const total = rgp.itens.filter((x) => x.lote === state.reapFora).length;
+      const fora = listaFora.length;
       ajuda = `${total} ${state.reapFora === "ativos" ? "com RGP ativo" : "aguardando análise"} na Consulta RGP: ${total - fora} já no REAP, ${fora} fora. Só consulta: use «Cadastrar sócio» para levar ao REAP.`
-        + (rgp && rgp.nao_consultados ? ` Outros ${rgp.nao_consultados} ainda não foram consultados no MPA.` : "");
+        + (rgp.nao_consultados ? ` Outros ${rgp.nao_consultados} ainda não foram consultados no MPA.` : "");
     }
     bar.innerHTML = `
       <label class="filter-wrap">Lote
@@ -3481,7 +3512,9 @@
         </select>
       </label>
       ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="reap-lote-novo">+ Abrir novo lote</button>` : ""}
+      ${syncBotaoHtml("btn btn-outline-dark btn-sm")}
       <span class="lote-help">${esc(ajuda)}</span>`;
+    pintarBotoesSync();
     $("#reap-lote-sel")?.addEventListener("change", (e) => {
       const v = e.target.value || "";
       state.reapFora = v.startsWith("fora:") ? v.slice(5) : "";
@@ -4065,7 +4098,6 @@
     if (state.consultaRgpLoaded && !force) return;
     state.consultaRgpLoading = true;
     api("load_consulta_rgp");
-    carregarCruzamento(["reap", "defeso"]);
   }
 
   function fmtBrNum(n) {
@@ -4827,6 +4859,7 @@
                 <div class="rgp-filtro-wrap">
                   <select id="rgp-cruz" class="rgp-filtro-select" aria-label="REAP e Defeso">${rgpCruzOptionsHtml()}</select>
                 </div>
+                ${syncBotaoHtml("rgp-btn rgp-btn-ghost")}
                 <button type="button" class="rgp-link" id="rgp-clear">Limpar filtros</button>
                 <button type="button" class="rgp-link" id="rgp-sel-page">Selecionar página</button>
                 <button type="button" class="rgp-link" id="rgp-sel-clear">Limpar seleção</button>
@@ -4958,6 +4991,7 @@
       renderConsultaRgp();
     });
 
+    pintarBotoesSync();
     bindConsultaRgpTableRowEvents(slice);
     $("#rgp-check-all")?.addEventListener("change", (e) => {
       const on = !!e.target.checked;
@@ -5046,7 +5080,7 @@
         state.adminLocalidades = [...new Set(
           state.pessoas.map((p) => String(p.municipio || "").trim()).filter(Boolean)
         )].sort((a, b) => a.localeCompare(b, "pt-BR", { sensitivity: "base" }));
-        state.pessoasCarregadas = true;
+        atualizarNoReap();
         state.connLabel = "Conectado";
         setFooter();
         if (state.screen === "admin") {
@@ -5465,15 +5499,24 @@
       }
     });
     AppEvents.on("cruzamento", (r) => {
+      state.sincronizando = false;
+      pintarBotoesSync();
       if (!r.ok) {
         if (!sessionExpired(r.error)) toast(r.error);
         return;
       }
       const d = r.data;
       if (d.rgp) state.cruzamento.rgp = d.rgp;
-      if (d.reap) state.cruzamento.reap = new Set(d.reap);
+      if (d.reap) state.cruzamento.reapLido = d.reap;
+      atualizarNoReap();
       if (d.defeso) state.cruzamento.defeso = new Map(Object.entries(d.defeso));
-      if (d.falhas.length) toast(`Não consegui ler: ${d.falhas.join(", ")}. As etiquetas e lotes dessa planilha podem estar desatualizados.`, 6000);
+      if (d.falhas.length) {
+        toast(`Não consegui ler: ${d.falhas.join(", ")}. O que depende dessa planilha não foi atualizado.`, 7000);
+      } else {
+        state.cruzamento.em = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        toast("Planilhas sincronizadas.");
+      }
+      pintarBotoesSync();
       if (state.screen === "admin") {
         paintReapLoteBar();
         if (state.reapFora) renderAdminList();

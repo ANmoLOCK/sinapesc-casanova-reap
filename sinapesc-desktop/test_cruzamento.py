@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import webapp.api as api_mod
@@ -45,31 +46,30 @@ class CruzamentoTest(unittest.TestCase):
         self._rgp("Caio", CPF_CAIO, "")
         self.defeso.salvar({"nome": "Ana", "cpf": CPF_ANA, "entrada_confirmada": "sim"})
         self.defeso.salvar({"nome": "Beto", "cpf": CPF_BETO})
-        r = self.api.load_cruzamento()
+        r = self.api.sincronizar_cruzamento()
         self.assertEqual(r["reap"], [CPF_ANA])
         self.assertEqual(r["defeso"], {CPF_ANA: True, CPF_BETO: False})
         self.assertEqual({(i["cpf"], i["lote"]) for i in r["rgp"]["itens"]}, {(CPF_ANA, "ativos"), (CPF_BETO, "analise")})
         self.assertEqual(r["rgp"]["nao_consultados"], 1)
         self.assertNotIn("segredo", json.dumps(r))
 
-    def test_uma_leitura_por_planilha_e_cache(self) -> None:
-        self.leituras = 0
-        self.api.load_cruzamento()
-        self.assertEqual(self.leituras, 3)
-        self.api.load_cruzamento()
-        self.assertEqual(self.leituras, 3)
-        self.api.load_cruzamento(json.dumps({"partes": ["rgp"], "forcar": True}))
-        self.assertEqual(self.leituras, 4)
-        self.api._require_escrita()  # este computador vai gravar
-        self.api.load_cruzamento(json.dumps({"partes": ["reap", "defeso"]}))
-        self.assertEqual(self.leituras, 6)
+    def test_tres_leituras_por_clique_e_nenhuma_gravacao(self) -> None:
+        for _ in range(2):
+            self.leituras = 0
+            self.api.sincronizar_cruzamento()
+            self.assertEqual(self.leituras, 3)
+        self.assertEqual(self.cli_rgp.appends + self.cli_reap.appends + self.cli_defeso.appends, [])
+
+    def test_so_sincroniza_no_clique(self) -> None:
+        js = (Path(__file__).parent / "web" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(js.count('api("sincronizar_cruzamento")'), 1)
+        self.assertEqual(js.count("sincronizarPlanilhas"), 2)  # a função e o onclick do botão
 
     def test_planilha_fora_do_ar_nao_vira_nao_cadastrado(self) -> None:
         with mock.patch.object(self.defeso, "listar", side_effect=RuntimeError("403")):
-            r = self.api.load_cruzamento()
+            r = self.api.sincronizar_cruzamento()
         self.assertNotIn("defeso", r)
         self.assertEqual(r["falhas"], ["Defeso"])
-        self.assertIn("defeso", self.api.load_cruzamento())  # a falha não fica guardada
 
     def test_emitir_dec_cadastra_so_quem_e_novo(self) -> None:
         dados = {"nome": "ana lima", "cpf": "111.444.777-35", "telefone": "74 9999", "quais": ["filiacao"]}

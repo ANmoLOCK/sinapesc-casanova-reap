@@ -955,7 +955,7 @@ def test_js_filtros_defeso_e_sync_planilhas() -> None:
     assert "Com parcela disponível" in js
     assert "defeso-refresh" in js
     assert "Entradas confirmadas" in js
-    assert "Sinc. Planilhas" in js
+    assert "Telefones → Defeso" in js
     assert 'api("sync_planilhas_municipio")' in js
     assert "refreshDefesoLocalidadeSelect" in js
     assert "defesoLocalidades" in js

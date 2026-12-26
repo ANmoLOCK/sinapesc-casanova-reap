@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import threading
-import time
 import webbrowser
 from datetime import datetime
 from io import BytesIO
@@ -138,10 +137,6 @@ def _html_wrapper_pdf(pdf: Path) -> Path:
     return dest
 
 
-# segundos em que uma leitura do cruzamento entre planilhas continua valendo
-CRUZAMENTO_VALIDADE = 180.0
-
-
 def _log_erro_silencioso(onde: str, exc: BaseException) -> None:
     try:
         from webapp.launcher import registrar_erro
@@ -222,8 +217,6 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._consulta_rgp_lote_cancel = False
-        # parte (reap/defeso/rgp) → (validade, resumo) do cruzamento por CPF
-        self._cruzamento: Dict[str, tuple] = {}
 
     def bind_window(self, window: Any) -> None:
         self._window = window
@@ -353,7 +346,6 @@ class SinapescApi:
         self._set_sessao(atual)
 
     def _require_escrita(self) -> None:
-        self._cruzamento.clear()  # vai gravar: o próximo cruzamento lê de novo
         self._revalidar_sessao()
         if not self._pode_escrever:
             raise SheetsConfigError("Seu usuário é só leitura — não pode alterar dados.")
@@ -434,7 +426,6 @@ class SinapescApi:
 
         self._service = None
         self._defeso_service = None
-        self._cruzamento.clear()
         self._consulta_rgp_service = None
         self._informe_service = None
         self._set_sessao(user)
@@ -457,7 +448,6 @@ class SinapescApi:
         self._set_sessao(None)
         self._service = None
         self._defeso_service = None
-        self._cruzamento.clear()
         self._consulta_rgp_service = None
         self._informe_service = None
         return ok()
@@ -555,7 +545,6 @@ class SinapescApi:
         save_config(cfg)
         self._service = None
         self._defeso_service = None
-        self._cruzamento.clear()
         self._consulta_rgp_service = None
         self._sync_site_config_js(cfg.get("spreadsheet_id", ""))
         return ok()
@@ -1055,46 +1044,33 @@ class SinapescApi:
         self._consulta_rgp_service.on_audit_falha = self._aviso_auditoria
         return self._consulta_rgp_service
 
-    def load_cruzamento(self, payload: Any = None) -> Dict[str, Any]:
+    def sincronizar_cruzamento(self) -> Dict[str, Any]:
         """Quem está em cada planilha, por CPF: Consulta RGP × REAP × Defeso.
 
-        payload: {partes: ["reap", "defeso", "rgp"], forcar}. Cada parte é uma leitura
-        e vale por CRUZAMENTO_VALIDADE segundos, para não gastar a cota do Sheets.
+        Só roda quando o usuário clica em «Sincronizar planilhas». São três leituras
+        e nenhuma gravação.
         """
         from controle import cruzamento as cz
-
-        try:
-            data = self._payload_dict(payload)
-        except ValueError as exc:
-            return err(str(exc))
-        leitores = {
-            "reap": ("REAP", lambda: cz.resumo_reap(self._ensure_service().get_all_pessoas())),
-            "defeso": ("Defeso", lambda: cz.resumo_defeso(self._ensure_defeso().listar())),
-            "rgp": ("Consulta RGP", lambda: cz.resumo_rgp(self._ensure_consulta_rgp().listar())),
-        }
-        pedidas = [p for p in (data.get("partes") or list(leitores)) if p in leitores]
-        forcar = bool(data.get("forcar"))
 
         def work():
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
+            leitores = {
+                "reap": ("REAP", lambda: cz.resumo_reap(self._ensure_service().get_all_pessoas())),
+                "defeso": ("Defeso", lambda: cz.resumo_defeso(self._ensure_defeso().listar())),
+                "rgp": ("Consulta RGP", lambda: cz.resumo_rgp(self._ensure_consulta_rgp().listar())),
+            }
             out: Dict[str, Any] = {"falhas": []}
-            for parte in pedidas:
-                validade, resumo = self._cruzamento.get(parte, (0.0, None))
-                if forcar or time.monotonic() >= validade:
-                    rotulo, ler = leitores[parte]
-                    try:
-                        resumo = ler()
-                    except Exception as exc:  # noqa: BLE001
-                        # planilha fora do ar: a tela não afirma nada sobre ela
-                        _log_erro_silencioso(f"cruzamento {parte}", exc)
-                        out["falhas"].append(rotulo)
-                        continue
-                    self._cruzamento[parte] = (time.monotonic() + CRUZAMENTO_VALIDADE, resumo)
-                out[parte] = resumo
+            for parte, (rotulo, ler) in leitores.items():
+                try:
+                    out[parte] = ler()
+                except Exception as exc:  # noqa: BLE001
+                    # planilha fora do ar: a tela não afirma nada sobre ela
+                    _log_erro_silencioso(f"cruzamento {parte}", exc)
+                    out["falhas"].append(rotulo)
             return out
 
-        return self._run_async("cruzamento", work, "Cruzando planilhas…")
+        return self._run_async("cruzamento", work, "Sincronizando planilhas…")
 
     def _sync_site_config_js(self, spreadsheet_id: str) -> None:
         sid = (spreadsheet_id or "").strip()

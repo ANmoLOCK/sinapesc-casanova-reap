@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.1** — Auditoria no Defeso Fácil, no EmitirDec e por sócio na Consulta RGP.
+**v2.1.0.2** — Sincronizar planilhas (RGP × REAP × Defeso) e cadastro na Consulta RGP pelo EmitirDec.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.1.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.1/SinapescREAP-Windows-v2.1.0.1.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.2.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.2/SinapescREAP-Windows-v2.1.0.2.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -66,7 +66,7 @@ Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.1.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.1/SinapescREAP-Windows-v2.1.0.1.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.2.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.2/SinapescREAP-Windows-v2.1.0.2.zip)
 
 ## Estrutura
 
