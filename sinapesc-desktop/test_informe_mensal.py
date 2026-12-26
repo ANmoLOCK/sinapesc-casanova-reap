@@ -588,8 +588,8 @@ def test_ui_botao_e_tela() -> None:
                   "padrao_igual", "Com padrão igual a outro sócio", "previsto",
                   "Abrir tabela no navegador", "abrir_informe_tabela", "informe_tabela",
                   "abrir_informe_tabela_socio", "im-card-tabela", "data-im-tabela",
-                  "Peixes", "salvar_informe_especies", "im-peixes-grid",
-                  "data-im-peixe", "Precificar", "salvar_informe_precos",
+                  "Peixes e preços", "dados.especies", "im-peixes-grid",
+                  "data-im-peixe", "salvar_informe_precos",
                   "im-precos-painel"):
         assert token in im_js, token
     css = (ROOT / "web" / "css" / "informe_mensal.css").read_text(encoding="utf-8")

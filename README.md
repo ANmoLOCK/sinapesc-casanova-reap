@@ -20,7 +20,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.4
 
-- **Precificar peixes** (Informe Mensal) foi refeito: tela própria, preço e kg de cada peixe, valor fixo ou faixa. O programa confere na planilha se o valor novo ficou gravado e avisa se não ficou.
+- **Peixes e preços** (Informe Mensal) agora é uma tela só, com um único Salvar: marcar o peixe, preço e kg, com valor fixo ou faixa. O programa confere na planilha se o valor novo ficou gravado e avisa se não ficou.
 - **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem. Meses editados à mão não mudam.
 - **Editar mês**: o preço e o kg digitados valem, mesmo fora da tabela.
 

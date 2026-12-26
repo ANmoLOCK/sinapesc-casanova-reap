@@ -84,56 +84,12 @@ body.screen-informe .tab-bar { display: none; }
 .im-card-tabela { border-color: #9FD3B4; background: #F3FAF6; }
 .im-card-tabela .im-card-titulo { color: #1F7A4A; }
 
-.im-peixes-box { min-width: min(520px, 92vw); }
-.im-peixes-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin: 8px 0 12px;
-}
-.im-peixe-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  background: #fff;
-  cursor: pointer;
-  font-size: 13px;
-}
-.im-peixe-item:has(input:checked) {
-  border-color: #9FD3B4;
-  background: #F3FAF6;
-}
-.im-peixe-item input { width: 16px; height: 16px; accent-color: #1F7A4A; }
 .im-peixe-nome { flex: 1; font-weight: 600; color: var(--primary); }
-.im-peixe-preco { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.im-peixes-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-top: 1px solid #EEF3F7;
-  padding-top: 10px;
-}
-.im-peixes-btns { display: flex; gap: 6px; }
-.im-peixes-novo {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin: 0 0 12px;
-  padding: 8px 10px;
-  border: 1px dashed #9FD3B4;
-  background: #F8FCFA;
-}
-.im-peixes-novo input {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  font-size: 13px;
-}
-.im-peixes-novo input[type="text"] { flex: 1; min-width: 0; }
-.im-peixes-novo input[type="number"] { width: 72px; }
+.im-peixes-novo { border-style: dashed !important; border-color: #9FD3B4 !important; background: #F8FCFA !important; margin-bottom: 8px; }
+.modal-body label.im-precos-usa { font-size: 13px; display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.im-precos-usa input[type="checkbox"] { width: 17px; height: 17px; margin: 0; padding: 0; flex: none; accent-color: #1F7A4A; }
+#im-peixes-count { color: var(--muted); font-size: 12px; }
+#im-peixes-count.im-peixes-warn { color: #A82E26; }
 .im-precos-lista { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
 .im-precos-head, .im-precos-linha {
   display: grid;

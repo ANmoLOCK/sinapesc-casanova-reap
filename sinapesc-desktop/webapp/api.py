@@ -3508,18 +3508,24 @@ class SinapescApi:
 
         ``precos``: só os peixes alterados. ``aplicar_ano``: se vier, também leva a
         tabela para os REAPs já gerados daquele ano (menos os editados à mão).
+        ``especies``: se vier, grava junto os peixes marcados para o gerador.
         """
         data = _informe_args(payload)
         bloqueio = self._erro_nao_admin_informe()
         if bloqueio:
             return bloqueio
         aplicar_ano = _informe_ano(data["aplicar_ano"]) if data.get("aplicar_ano") else None
+        especies = data.get("especies") or None
+        if especies:
+            erros = im.validar_especies_ativas(especies)
+            if erros:
+                return err(" ".join(erros))
 
         def work():
             inf = self._ensure_informe(require_write=True)
             self._carregar_peixes_informe(inf)
             itens: List[Dict[str, Any]] = []
-            if data.get("precos") or aplicar_ano is None:
+            if data.get("precos") or (aplicar_ano is None and not especies):
                 itens = im.validar_config_peixes(data.get("precos"))
                 inf.salvar_precos(itens)
                 self._carregar_peixes_informe(inf)
@@ -3535,7 +3541,15 @@ class SinapescApi:
                         pedaco += f" R$ {item['preco']:.0f}"
                     partes.append(pedaco)
                 inf.registrar_auditoria("precificar_informe", "Precificou: " + ", ".join(partes))
-            out: Dict[str, Any] = {"precos": itens}
+            if especies:
+                ativas = im.normalizar_especies_ativas(especies)
+                cfg = load_config()
+                cfg.update(im.config_especies(ativas))
+                save_config(cfg)
+                inf.registrar_auditoria(
+                    "config_especies_informe", f"Configurou peixes ({len(ativas)}): {', '.join(ativas)}"
+                )
+            out: Dict[str, Any] = {"precos": itens, "selecao_salva": bool(especies)}
             if aplicar_ano is not None:
                 out["aplicado"] = self._aplicar_tabela_nos_reaps(inf, aplicar_ano)
             return {**out, **self._informe_meta()}

@@ -257,8 +257,7 @@
           </div>
           <div class="im-bar-actions">
             <label class="im-ano">Ano <select id="im-ano">${anos}</select></label>
-            <button type="button" class="btn btn-outline-dark btn-sm" id="im-peixes" title="Escolhe quais peixes entram na geração do REAP (vale para todos os sócios)">Peixes</button>
-            <button type="button" class="btn btn-outline-dark btn-sm" id="im-precificar" title="Define o preço e o kg de cada peixe (vale para todos os sócios)">Precificar</button>
+            <button type="button" class="btn btn-outline-dark btn-sm" id="im-peixes" title="Escolhe os peixes do REAP e define o preço e o kg de cada um">Peixes e preços</button>
             <button type="button" class="btn btn-primary btn-sm" id="im-tabela" title="Abre no navegador uma tabela HTML com cada sócio e os meses preenchidos">Abrir tabela no navegador</button>
             <button type="button" class="btn btn-outline-dark btn-sm" id="im-refresh">Atualizar</button>
           </div>
@@ -296,8 +295,7 @@
     bindTabs();
     document.querySelector("#im-ano")?.addEventListener("change", (e) => load(e.target.value));
     document.querySelector("#im-refresh")?.addEventListener("click", () => load());
-    document.querySelector("#im-peixes")?.addEventListener("click", () => openConfigPeixes());
-    document.querySelector("#im-precificar")?.addEventListener("click", () => openPrecificar());
+    document.querySelector("#im-peixes")?.addEventListener("click", () => openPeixes());
     document.querySelector("#im-tabela")?.addEventListener("click", openTabelaOpcoes);
     document.querySelector("#im-search")?.addEventListener("input", (e) => {
       S.search = e.target.value || "";
@@ -434,14 +432,19 @@
     return tem(c.kg_min) ? `${preco} · ${par(c.kg_min, c.kg_max)} kg` : preco;
   }
 
-  /** Tabela de preço e kg por peixe. Só o que foi alterado é enviado. */
-  function openPrecificar(avisoInicial) {
+  /**
+   * Tela única: quais peixes entram no REAP, preço e kg de cada um, um só Salvar.
+   * ``rascunho`` repõe o que estava digitado e ainda não salvo.
+   */
+  function openPeixes(avisoInicial, rascunho) {
     const nomes = S.meta.especies_todas || (S.meta.catalogo || []).map((c) => c.nome);
     if (!nomes.length) {
-      toast("Espere a lista carregar para precificar.", 3600);
+      toast("Espere a lista carregar para abrir os peixes.", 3600);
       return;
     }
     const admin = ehAdmin();
+    const min = S.meta.especies_minimo || 4;
+    const ativas = new Set(especiesAtivasNomes());
     if (S.modalPrecos && S.modalPrecos.isConnected) S.modalPrecos.remove();
     const campos = [
       ["pmin", "preco_de", "Preço de"], ["pmax", "preco_ate", "Preço até"],
@@ -450,7 +453,7 @@
     const linhas = nomes.map((n) => {
       const c = catalogoDe(n);
       return `<div class="im-precos-linha" data-im-preco-linha="${esc(n)}">
-        <span class="im-peixe-nome">${esc(n)}</span>
+        <label class="im-precos-usa"><input type="checkbox" data-im-peixe="${esc(n)}" ${ativas.has(n) ? "checked" : ""} ${admin ? "" : "disabled"} /> <span class="im-peixe-nome">${esc(n)}</span></label>
         ${campos.map(([id, chave, rot]) => `<input type="text" inputmode="numeric" maxlength="8" autocomplete="off" data-im-${id}="${esc(n)}" aria-label="${rot} — ${esc(n)}" value="${tem(c[chave]) ? esc(c[chave]) : ""}" ${admin ? "" : "disabled"} />`).join("")}
         <span class="im-precos-faixa" data-im-preco-vale></span>
       </div>`;
@@ -458,23 +461,29 @@
     const m = S.modalPrecos = window.sinapescCreateModal(`
       <div class="modal-head im-head">
         <div>
-          <div class="im-head-nome">Precificar peixes</div>
-          <div class="im-head-meta">Vale para <strong>todos</strong> os sócios e em todos os computadores</div>
+          <div class="im-head-nome">Peixes e preços</div>
+          <div class="im-head-meta">Vale para <strong>todos</strong> os sócios. Preço e kg valem em todos os computadores; os peixes marcados, só neste</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-close="">✕</button>
       </div>
       <div class="modal-body im-precos-corpo" id="im-precos-painel">
         <p class="im-det-help">${admin
-          ? "Para um <strong>valor fixo</strong>, preencha só o primeiro campo («de»). Para uma faixa, preencha «de» e «até». Em branco, vale o padrão do programa. Use números inteiros, sem centavos."
+          ? `<strong>1.</strong> Marque os peixes que entram no REAP (pelo menos ${min}). <strong>2.</strong> Digite o preço e o kg. Só o «de» = valor fixo; «de» e «até» = faixa; em branco = padrão do programa. Use números inteiros. <strong>3.</strong> Clique em <strong>Salvar</strong>.`
           : "Só o admin altera. Estes são os valores em uso."}</p>
-        <div class="im-precos-head"><span>Peixe</span><span>R$/kg de</span><span>R$/kg até</span><span>Kg de</span><span>Kg até</span><span>Vai valer</span></div>
-        <div class="im-precos-lista">${linhas}</div>
+        <div class="im-precos-head"><span>Usar / Peixe</span><span>R$/kg de</span><span>R$/kg até</span><span>Kg de</span><span>Kg até</span><span>Vai valer</span></div>
+        <div class="im-precos-lista" id="im-peixes-grid">${linhas}</div>
+        ${admin ? `<div class="im-precos-linha im-peixes-novo">
+          <input type="text" id="im-peixe-novo-nome" maxlength="40" placeholder="Nome do peixe novo" />
+          ${campos.map(([id, , rot]) => `<input type="text" inputmode="numeric" maxlength="8" autocomplete="off" id="im-peixe-novo-${id}" aria-label="${rot} — peixe novo" />`).join("")}
+          <button type="button" class="btn btn-outline-dark btn-sm" id="im-peixe-novo-btn">+ Cadastrar peixe</button>
+        </div>` : ""}
       </div>
       <div class="im-precos-pe">
-        <div class="im-precos-status" id="im-precos-status" role="status">${esc(avisoInicial || "")}</div>
+        <div class="im-precos-status"><div id="im-peixes-count"></div><div id="im-precos-status" role="status">${esc(avisoInicial || "")}</div></div>
         <div class="im-precos-acoes">
           <button type="button" class="btn btn-outline-dark btn-sm" data-modal-close="">Fechar</button>
-          ${admin ? `<button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Salva e leva a tabela aos meses que já foram gerados em ${esc(S.ano)}">Salvar e atualizar REAPs já gerados</button>
+          ${admin ? `<button type="button" class="btn btn-outline-dark btn-sm" id="im-peixes-todos">Marcar todos</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Salva e leva a tabela aos meses que já foram gerados em ${esc(S.ano)}">Salvar e atualizar REAPs já gerados</button>
           <button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar</button>` : ""}
         </div>
       </div>`, "modal-wide im-modal im-precos-modal");
@@ -524,10 +533,40 @@
       return l;
     };
     const todasLinhas = [...m.querySelectorAll("[data-im-preco-linha]")];
+    const caixas = [...m.querySelectorAll("[data-im-peixe]")];
+    const marcados = () => caixas.filter((c) => c.checked).map((c) => c.dataset.imPeixe);
+    const selecaoMudou = () => caixas.some((c) => c.checked !== ativas.has(c.dataset.imPeixe));
+    const contar = () => {
+      const n = marcados().length;
+      const el = m.querySelector("#im-peixes-count");
+      el.textContent = `${n} de ${nomes.length} peixes marcados${selecaoMudou() ? " (não salvo)" : ""}` +
+        (n < min ? ` · mínimo ${min}` : "") + (n < 8 ? " · sem mês de 8 espécies" : "");
+      el.classList.toggle("im-peixes-warn", n < min);
+    };
+    if (rascunho) {
+      todasLinhas.forEach((linha) => {
+        const d = rascunho[linha.dataset.imPrecoLinha];
+        if (!d) return;
+        campos.forEach(([id], i) => { linha.querySelector(`[data-im-${id}]`).value = d.valores[i]; });
+        linha.querySelector("[data-im-peixe]").checked = d.usa;
+      });
+    }
     todasLinhas.forEach((linha) => {
       pintar(linha);
-      linha.addEventListener("input", () => { pintar(linha); status(""); });
+      linha.addEventListener("input", () => { pintar(linha); contar(); status(""); });
     });
+    contar();
+    m._rascunho = () => Object.fromEntries(todasLinhas.map((linha) => [linha.dataset.imPrecoLinha, {
+      valores: campos.map(([id]) => linha.querySelector(`[data-im-${id}]`).value),
+      usa: linha.querySelector("[data-im-peixe]").checked,
+    }]));
+    // fechar com alteração pendente pergunta antes, para nada se perder calado
+    m.addEventListener("click", async (ev) => {
+      if (ev.target !== m && !ev.target.closest("[data-modal-close]")) return;
+      if (!admin || !(selecaoMudou() || todasLinhas.some((l) => lerLinha(l).mudou))) return;
+      ev.stopPropagation();
+      if (await confirmar("Sair sem salvar?", "Há preço, kg ou peixe alterado que ainda não foi salvo.")) m._close(false);
+    }, true);
     const travar = (on) => {
       m.querySelectorAll("#im-precos-salvar, #im-precos-reaplicar").forEach((b) => { b.disabled = on; });
     };
@@ -542,7 +581,12 @@
       const precos = lidas.filter((l) => l.mudou).map((l) => ({
         nome: l.nome, kg_min: l.kg.a, kg_max: l.kg.b, preco_min: l.preco.a, preco_max: l.preco.b,
       }));
-      if (!precos.length && !aplicar) {
+      const especies = marcados();
+      if (especies.length < min) {
+        status(`Marque pelo menos ${min} peixes. Nada foi salvo.`, true);
+        return;
+      }
+      if (!precos.length && !selecaoMudou() && !aplicar) {
         status("Nenhum valor foi alterado.");
         return;
       }
@@ -554,6 +598,7 @@
         if (!sim) return;
       }
       const dados = { precos };
+      if (selecaoMudou()) dados.especies = especies;
       if (aplicar) dados.aplicar_ano = S.ano;
       status("Salvando na planilha…");
       travar(true);
@@ -569,6 +614,25 @@
     m._falhou = (msg) => { travar(false); status(`Não salvou: ${msg}`, true); };
     m.querySelector("#im-precos-salvar")?.addEventListener("click", () => salvar(false));
     m.querySelector("#im-precos-reaplicar")?.addEventListener("click", () => salvar(true));
+    m.querySelector("#im-peixes-todos")?.addEventListener("click", () => {
+      caixas.forEach((c) => { c.checked = true; });
+      contar();
+    });
+    m.querySelector("#im-peixe-novo-btn")?.addEventListener("click", () => {
+      const campo = (id) => m.querySelector(`#im-peixe-novo-${id}`);
+      const nome = campo("nome").value.trim();
+      const preco = lerPar(campo("pmin"), campo("pmax"), "Preço", 200);
+      const kg = lerPar(campo("kgmin"), campo("kgmax"), "Kg", 40);
+      const erro = nome.length < 2 ? "digite o nome" : preco.erro || kg.erro || (tem(preco.a) ? "" : "digite o preço");
+      if (erro) {
+        status(`Peixe novo — ${erro}.`, true);
+        return;
+      }
+      status("Cadastrando peixe…");
+      enviar("cadastrar_informe_peixe", {
+        nome, kg_min: kg.a, kg_max: kg.b, preco_min: preco.a, preco_max: preco.b,
+      }, "", (msg) => status(`Não cadastrou: ${msg}`, true));
+    });
   }
 
   /** Mensagem do que aconteceu com os REAPs que já existiam. */
@@ -577,123 +641,6 @@
     if (a.sem_faixa) return "Nenhum peixe tem preço ou kg definido; os REAPs não mudaram.";
     if (!a.atualizados) return `Os REAPs já gerados já seguiam a tabela.${manuais}`;
     return `${a.atualizados} mês(es) de ${a.socios} sócio(s) atualizados em ${a.ano}.${manuais}`;
-  }
-
-  function openConfigPeixes() {
-    const todas = S.meta.especies_todas || (S.meta.catalogo || []).map((c) => c.nome);
-    const ativas = new Set(S.meta.especies_ativas || todas);
-    const min = S.meta.especies_minimo || 4;
-    const extras = new Set();
-    (S.meta.catalogo || []).forEach((c) => {
-      if (c.extra) extras.add(c.nome);
-    });
-    if (S.modalPeixes && S.modalPeixes.isConnected) S.modalPeixes.remove();
-    const boxes = todas.map((n) => `
-      <label class="im-peixe-item">
-        <input type="checkbox" data-im-peixe="${esc(n)}" ${ativas.has(n) ? "checked" : ""} />
-        <span class="im-peixe-nome">${esc(n)}</span>
-        <span class="im-peixe-preco"><span data-im-peixe-tabela="${esc(n)}">${esc(resumoTabela(catalogoDe(n)))}</span>${extras.has(n) ? " · novo" : ""}</span>
-      </label>`).join("");
-    const admin = ehAdmin();
-    S.modalPeixes = window.sinapescCreateModal(`
-      <div class="im-peixes-box">
-        <div class="modal-head im-head">
-          <div>
-            <div class="im-head-nome">Peixes</div>
-            <div class="im-head-meta">Configuração exclusiva do Informe Mensal · vale para <strong>todos</strong> os sócios</div>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" id="im-peixes-close">✕</button>
-        </div>
-        <div class="modal-body">
-          <p class="im-det-help">Marque os peixes que podem ser usados ao <strong>Gerar REAP</strong>.
-          Precisa de pelo menos <strong>${min}</strong>. Se marcar menos de 8, o mês com 8 espécies não entra no plano.
-          O preço e o kg de cada peixe ficam no botão <strong>Precificar</strong>.
-          ${admin ? "" : "<br><strong>Só o admin altera a seleção e cadastra. Você pode ver os preços.</strong>"}</p>
-          <div class="im-peixes-grid" id="im-peixes-grid">${boxes}</div>
-          ${admin ? `
-          <div class="im-peixes-novo">
-            <input type="text" id="im-peixe-novo-nome" maxlength="40" placeholder="Nome do peixe novo" />
-            <input type="number" id="im-peixe-novo-kgmin" min="1" max="40" step="1" placeholder="Kg de" />
-            <input type="number" id="im-peixe-novo-kgmax" min="1" max="40" step="1" placeholder="Kg até" />
-            <input type="number" id="im-peixe-novo-pmin" min="1" max="200" step="1" placeholder="R$ de" />
-            <input type="number" id="im-peixe-novo-pmax" min="1" max="200" step="1" placeholder="R$ até" />
-            <button type="button" class="btn btn-ghost btn-sm" id="im-peixe-novo-btn">+ Cadastrar peixe</button>
-          </div>` : ""}
-          <div class="im-peixes-foot">
-            <span id="im-peixes-count"></span>
-            <div class="im-peixes-btns">
-              <button type="button" class="btn btn-ghost btn-sm" id="im-precos-abrir">Precificar</button>
-              ${admin ? `<button type="button" class="btn btn-ghost btn-sm" id="im-peixes-todos">Marcar todos</button>
-              <button type="button" class="btn btn-primary" id="im-peixes-salvar">Salvar seleção</button>` : ""}
-            </div>
-          </div>
-        </div>
-      </div>`, "modal-wide im-modal");
-    S.modalPeixes._onClose = () => { S.modalPeixes = null; };
-
-    const syncCount = () => {
-      const n = S.modalPeixes.querySelectorAll("[data-im-peixe]:checked").length;
-      const el = S.modalPeixes.querySelector("#im-peixes-count");
-      if (el) {
-        el.textContent = `${n} de ${todas.length} selecionado(s)` +
-          (n < min ? ` · mínimo ${min}` : "") +
-          (n < 8 ? " · sem mês de 8 espécies" : "");
-        el.classList.toggle("im-peixes-warn", n < min);
-      }
-      const save = S.modalPeixes.querySelector("#im-peixes-salvar");
-      if (save) save.disabled = n < min || S.busy;
-    };
-    S.modalPeixes.querySelector("#im-peixes-close")?.addEventListener("click", () => {
-      if (S.modalPeixes && S.modalPeixes._close) S.modalPeixes._close(false);
-    });
-    S.modalPeixes.querySelector("#im-precos-abrir")?.addEventListener("click", () => openPrecificar());
-    S.modalPeixes.querySelector("#im-peixes-todos")?.addEventListener("click", () => {
-      S.modalPeixes.querySelectorAll("[data-im-peixe]").forEach((c) => { c.checked = true; });
-      syncCount();
-    });
-    S.modalPeixes.querySelectorAll("[data-im-peixe]").forEach((c) => {
-      if (!admin) c.disabled = true;
-      c.addEventListener("change", syncCount);
-    });
-    S.modalPeixes.querySelector("#im-peixe-novo-btn")?.addEventListener("click", () => {
-      const nome = (S.modalPeixes.querySelector("#im-peixe-novo-nome")?.value || "").trim();
-      const campo = (id) => (S.modalPeixes.querySelector(id)?.value || "").trim().replace(",", ".");
-      if (nome.length < 2) {
-        toast("Digite o nome do peixe.", 3600);
-        return;
-      }
-      const kgMin = campo("#im-peixe-novo-kgmin");
-      const kgMax = campo("#im-peixe-novo-kgmax");
-      const pMin = campo("#im-peixe-novo-pmin");
-      const pMax = campo("#im-peixe-novo-pmax");
-      if (!kgMin || !kgMax || !pMin || !pMax) {
-        toast("Informe a faixa de kg e a faixa de preço do peixe novo.", 4600);
-        return;
-      }
-      const nums = [kgMin, kgMax, pMin, pMax].map((v) => Math.round(Number(v)));
-      if (nums.some((n) => !Number.isFinite(n))) {
-        toast("Kg e preço precisam ser números inteiros.", 4200);
-        return;
-      }
-      if (nums[0] > nums[1] || nums[2] > nums[3]) {
-        toast("O valor «de» não pode ser maior que o «até».", 4200);
-        return;
-      }
-      enviar("cadastrar_informe_peixe", {
-        nome,
-        kg_min: nums[0], kg_max: nums[1],
-        preco_min: nums[2], preco_max: nums[3],
-      }, "Cadastrando peixe…");
-    });
-    S.modalPeixes.querySelector("#im-peixes-salvar")?.addEventListener("click", () => {
-      const sel = [...S.modalPeixes.querySelectorAll("[data-im-peixe]:checked")].map((c) => c.dataset.imPeixe);
-      if (sel.length < min) {
-        toast(`Selecione pelo menos ${min} peixes.`, 4200);
-        return;
-      }
-      enviar("salvar_informe_especies", { especies: sel }, "Salvando peixes…");
-    });
-    syncCount();
   }
 
   /** Opções da tabela HTML: quem entra, meses, partes, colunas e apresentação. */
@@ -1459,6 +1406,7 @@
       S.busy = false;
       if (!r.ok) {
         failed(r, "Falha ao cadastrar peixe.");
+        if (S.modalPrecos && S.modalPrecos._falhou) S.modalPrecos._falhou(r.error || "falha na planilha");
         return;
       }
       const d = r.data || {};
@@ -1470,8 +1418,8 @@
         permite_8: !!d.permite_8,
         probabilidades: d.probabilidades || S.meta.probabilidades,
       });
-      toast(`${d.nome} cadastrado (R$ ${fmtMoney(d.preco)}/kg) — já aparece para todos.`, 5200);
-      if (S.modalPeixes) openConfigPeixes();
+      if (S.modalPrecos) openPeixes(`${d.nome} cadastrado e salvo. Já aparece para todos.`, S.modalPrecos._rascunho());
+      else toast(`${d.nome} cadastrado (R$ ${fmtMoney(d.preco)}/kg) — já aparece para todos.`, 5200);
       if (onScreen() && S.tab === "socios") paintTable();
       if (S.openId) paintDetalhe();
     });
@@ -1483,45 +1431,27 @@
         return;
       }
       const d = r.data || {};
-      if (d.catalogo) S.meta.catalogo = d.catalogo;
+      ["catalogo", "especies_ativas", "contagens", "permite_8", "probabilidades"].forEach((k) => {
+        if (d[k] !== undefined) S.meta[k] = d[k];
+      });
       const n = (d.precos || []).length;
       const partes = [];
-      if (n) partes.push(`Salvo e conferido na planilha: ${n} peixe(s).`);
-      partes.push(d.aplicado ? textoAplicado(d.aplicado) : "Vale para os próximos REAPs gerados.");
-      const msg = partes.join(" ");
-      toast(msg, 6000);
-      if (S.modalPrecos) openPrecificar(msg);
-      if (S.modalPeixes) {
-        S.modalPeixes.querySelectorAll("[data-im-peixe-tabela]").forEach((el) => {
-          el.textContent = resumoTabela(catalogoDe(el.dataset.imPeixeTabela));
-        });
+      if (n) {
+        const lista = d.precos.slice(0, 3).map((x) => `${x.nome} ${resumoTabela(catalogoDe(x.nome))}`).join("; ");
+        partes.push(`Preços salvos e conferidos na planilha: ${lista}${n > 3 ? ` e mais ${n - 3}` : ""}.`);
       }
+      if (d.selecao_salva) partes.push(`${(d.especies_ativas || []).length} peixes marcados salvos.`);
+      partes.push(d.aplicado ? textoAplicado(d.aplicado) : "Vale para os próximos REAPs; os já gerados não mudam.");
+      const msg = partes.join(" ");
+      // com a tela aberta o recado sai no rodapé dela; o aviso flutuante cobriria o Salvar
+      if (S.modalPrecos) openPeixes(msg);
+      else toast(msg, 6000);
       if (d.aplicado && d.aplicado.atualizados) {
         load(S.ano);
         return;
       }
       if (onScreen() && S.tab === "socios") paintTable();
       if (S.openId && !S.edit) paintDetalhe();
-    });
-    window.AppEvents.on("informe_especies_salvas", (r) => {
-      S.busy = false;
-      if (!r.ok) {
-        failed(r, "Falha ao salvar peixes.");
-        return;
-      }
-      const d = r.data || {};
-      S.meta.especies_ativas = d.especies_ativas || [];
-      S.meta.catalogo = d.catalogo || S.meta.catalogo;
-      S.meta.contagens = d.contagens || S.meta.contagens;
-      S.meta.permite_8 = !!d.permite_8;
-      if (d.probabilidades) S.meta.probabilidades = d.probabilidades;
-      toast(
-        `Peixes salvos (${(d.especies_ativas || []).length}): ${(d.especies_ativas || []).join(", ")}`,
-        5200
-      );
-      if (S.modalPeixes && S.modalPeixes._close) S.modalPeixes._close(false);
-      if (onScreen() && S.tab === "socios") paintTable();
-      if (S.openId) paintDetalhe();
     });
   }
 

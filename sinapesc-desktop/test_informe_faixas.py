@@ -84,7 +84,11 @@ def test_faixa_vai_pro_gerador_e_grava() -> None:
 
 
 def test_peixe_novo_entra_com_a_faixa() -> None:
+    import webapp.api as api_mod
+
     api, _cli, eventos = _api()
+    ler_cfg = api_mod.load_config
+    api_mod.load_config = dict  # não depende dos peixes marcados neste computador
     try:
         api.cadastrar_informe_peixe(json.dumps({
             "nome": "surubim",
@@ -110,6 +114,7 @@ def test_peixe_novo_entra_com_a_faixa() -> None:
         }))
         assert not eventos[-1][1]["ok"]
     finally:
+        api_mod.load_config = ler_cfg
         im.definir_peixes_extras([])
 
 
@@ -282,6 +287,34 @@ def test_salvar_e_aplicar_nos_gerados_menos_os_manuais() -> None:
         api.gerar_informe_mes(json.dumps({"person_id": "p1", "ano": 2026, "mes": "mai"}))
         assert all(e["valor"] == 60 for e in eventos[-1][1]["data"]["socio"]["meses"]["mai"]["especies"])
     finally:
+        im.definir_peixes_extras([])
+
+
+def test_um_salvar_grava_preco_e_selecao_juntos() -> None:
+    import webapp.api as api_mod
+
+    api, _cli, eventos = _api()
+    cfg: dict = {}
+    antes = api_mod.load_config, api_mod.save_config
+    api_mod.load_config, api_mod.save_config = (lambda: dict(cfg)), cfg.update
+    try:
+        sel = ["Tucunaré", "Tilápia", "Dourado-de-água-doce", "Piranha"]
+        api.salvar_informe_precos(json.dumps({
+            "precos": [{"nome": "Piranha", "kg_min": "", "kg_max": "", "preco_min": 8, "preco_max": 10}],
+            "especies": sel,
+        }))
+        assert eventos[-1][1]["ok"], eventos[-1]
+        d = eventos[-1][1]["data"]
+        assert d["especies_ativas"] == sel and d["selecao_salva"]
+        api.gerar_informe_mes(json.dumps({"person_id": "p1", "ano": 2026, "mes": "mar"}))
+        esp = eventos[-1][1]["data"]["socio"]["meses"]["mar"]["especies"]
+        assert 8 <= next(e["valor"] for e in esp if e["nome"] == "Piranha") <= 10
+        api.salvar_informe_precos(json.dumps({"precos": [], "especies": sel[:3] + ["Pacu"]}))
+        assert eventos[-1][1]["ok"] and "Pacu" in cfg["informe_especies"]
+        assert im.faixa_preco_propria("Piranha") == (8, 10)
+        assert not api.salvar_informe_precos(json.dumps({"precos": [], "especies": sel[:3]}))["ok"]
+    finally:
+        api_mod.load_config, api_mod.save_config = antes
         im.definir_peixes_extras([])
 
 
