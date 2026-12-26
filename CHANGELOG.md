@@ -6,7 +6,10 @@ Formato: mais recente primeiro.
 
 ---
 
-## Ainda não lançado — Auditoria nos três módulos
+## [v2.1.0.1] — 2026-12-26 — Auditoria nos três módulos
+
+**Tag:** [`v2.1.0.1`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.1)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.1/SinapescREAP-Windows-v2.1.0.1.zip
 
 - **Defeso Fácil** > aba «Auditoria» (só admin): quem criou ou alterou a ficha, com o valor antes e depois, anexou documento, imprimiu declaração ou pacote, mexeu em lote, sincronizou, gerou relatório ou abriu o WhatsApp
 - **EmitirDec** > botão «Auditoria» (só admin): quem emitiu, qual declaração e para qual pescador
