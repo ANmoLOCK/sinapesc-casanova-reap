@@ -1491,28 +1491,38 @@ class SinapescApi:
     # ---- relatório -------------------------------------------------------
 
     def generate_relatorio(
-        self, ano: int, modo: str, busca: str = "", localidade: str = ""
+        self, ano: int, modo: str, busca: str = "", localidade: str = "", opcoes: Any = None
     ) -> Dict[str, Any]:
+        """Relatório REAP em HTML.
+
+        opcoes: {situacao: todos|regulares|pendentes, localidades: [...], telefone: todos|com|sem,
+        falta_meses: [...], ordenar: nome|pendentes, colunas: [...], apresentacao: {...}}
+        """
+        from controle import relatorio_opcoes as rel_op
+
+        try:
+            opc = self._payload_dict(opcoes)
+        except ValueError as exc:
+            return err(str(exc))
+
         def work():
             svc = self._ensure_service()
             pessoas = svc.get_all_pessoas_com_reap()
             cal = svc.get_calendario(int(ano))
             pend, reg = classificar(pessoas, int(ano), cal)
             todos = itens_para_relatorio(pend, reg)
-            escolhidos = todos
             titulo = f"Relatório de conformidade REAP {ano}"
             nome_arq = nome_arquivo_relatorio(int(ano))
-            q = busca.strip().lower()
-            digits = only_digits(q)
-            loc = str(localidade or "").strip()
+
+            def na_busca(s) -> bool:
+                return rel_op.combina_busca(
+                    busca, nome=s.pessoa.nome, cpf=s.pessoa.cpf, telefone=getattr(s.pessoa, "telefone", "")
+                )
+
             if modo == "individual":
-                if not q:
-                    raise ValueError("Digite o nome ou CPF do sócio para o comprovante individual.")
-                match = [
-                    s
-                    for s in todos
-                    if q in s.pessoa.nome.lower() or (digits and digits in s.pessoa.cpf)
-                ]
+                if not str(busca or "").strip():
+                    raise ValueError("Digite o nome, CPF ou telefone do sócio para o comprovante individual.")
+                match = [s for s in todos if na_busca(s)]
                 if not match:
                     raise ValueError("Nenhum sócio encontrado com essa busca.")
                 if len(match) > 1:
@@ -1521,18 +1531,48 @@ class SinapescApi:
                 escolhidos = match
                 titulo = f"Comprovante de situação REAP {ano}"
                 nome_arq = nome_arquivo_relatorio(int(ano), individual_nome=match[0].pessoa.nome)
-            elif loc:
-                loc_l = loc.lower()
-                escolhidos = [
-                    s
-                    for s in todos
-                    if str(getattr(s.pessoa, "municipio", "") or "").strip().lower() == loc_l
-                ]
+            else:
+                locs = [str(x).strip() for x in (opc.get("localidades") or [localidade]) if str(x or "").strip()]
+                locs_l = {rel_op.sem_acento(x) for x in locs}
+                situacao = str(opc.get("situacao") or "todos")
+                tel = str(opc.get("telefone") or "todos")
+                falta = [m for m in MESES if m in (opc.get("falta_meses") or [])]
+
+                def entra(s) -> bool:
+                    if locs_l and rel_op.sem_acento(getattr(s.pessoa, "municipio", "")).strip() not in locs_l:
+                        return False
+                    if situacao == "regulares" and not s.regular:
+                        return False
+                    if situacao == "pendentes" and s.regular:
+                        return False
+                    tem_tel = bool(str(getattr(s.pessoa, "telefone", "") or "").strip())
+                    if (tel == "com" and not tem_tel) or (tel == "sem" and tem_tel):
+                        return False
+                    if falta and not any(m in s.faltando for m in falta):
+                        return False
+                    return na_busca(s)
+
+                escolhidos = [s for s in todos if entra(s)]
                 if not escolhidos:
-                    raise ValueError(f"Nenhum sócio na localidade «{loc}».")
-                titulo = f"Relatório de conformidade REAP {ano} — {loc}"
-                slug = "".join(ch if ch.isalnum() else "-" for ch in loc)[:30].strip("-")
-                nome_arq = f"reap-{int(ano)}-{slug}-{datetime.now().strftime('%Y%m%d_%H%M')}.html"
+                    raise ValueError("Nenhum sócio com os filtros escolhidos.")
+                if opc.get("ordenar") == "pendentes":
+                    escolhidos.sort(key=lambda s: (-len(s.faltando), s.pessoa.nome.lower()))
+                else:
+                    escolhidos.sort(key=lambda s: s.pessoa.nome.lower())
+                partes = list(locs)
+                if situacao in ("regulares", "pendentes"):
+                    partes.append(f"só {situacao}")
+                if tel in ("com", "sem"):
+                    partes.append(f"{tel} telefone")
+                if falta:
+                    partes.append("falta " + " ".join(m.upper() for m in falta))
+                if str(busca or "").strip():
+                    partes.append(f"busca «{str(busca).strip()}»")
+                if partes:
+                    titulo += " — " + " · ".join(partes)
+                if len(locs) == 1:
+                    slug = "".join(ch if ch.isalnum() else "-" for ch in locs[0])[:30].strip("-")
+                    nome_arq = f"reap-{int(ano)}-{slug}-{datetime.now().strftime('%Y%m%d_%H%M')}.html"
             html_txt = montar_html(
                 org_short=ORG_SHORT,
                 org_full=ORG_FULL,
@@ -1541,6 +1581,8 @@ class SinapescApi:
                 itens=escolhidos,
                 titulo=titulo,
                 individual=modo == "individual",
+                colunas=opc.get("colunas"),
+                apresentacao=opc.get("apresentacao"),
             )
             path = salvar_html(html_txt, nome_arquivo=nome_arq)
             svc.registrar_evento("relatorio", f"gerou {path.name}")
@@ -1555,8 +1597,9 @@ class SinapescApi:
         somente_parcela: bool = False,
         colunas: Any = None,
         filtros: Any = None,
+        apresentacao: Any = None,
     ) -> Dict[str, Any]:
-        """Relatório HTML Defeso com filtros, colunas e observação."""
+        """Relatório HTML Defeso com filtros, colunas e apresentação."""
         from controle.defeso_relatorio import (
             normalize_colunas_defeso,
             normalize_filtros_defeso,
@@ -1639,6 +1682,8 @@ class SinapescApi:
                 localidade=loc,
                 colunas=cols,
                 filtros_resumo=resumo,
+                apresentacao=apresentacao if isinstance(apresentacao, (str, dict)) else None,
+                manter_ordem=True,
             )
             nome_arq = nome_arquivo_defeso_relatorio(localidade=loc)
             path = salvar_html_defeso(html_txt, nome_arquivo=nome_arq)
@@ -2982,63 +3027,54 @@ class SinapescApi:
             return svc
         return _ConsultaRgpSemSenha(svc)
 
-    def exportar_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
-        """Função 3 — exporta CSV + HTML (imprimir PDF) com filtros."""
+    def _exportar_rgp(self, payload: Any, *, modo_geral: bool, busy: str) -> Dict[str, Any]:
+        from controle import cruzamento as cz
         from webapp.consulta_rgp_ext import exportar_payload
 
         local = _js_payload_to_dict(payload)
+        lista = lambda chave: local.get(chave) if isinstance(local.get(chave), list) else None  # noqa: E731
+        colunas = lista("colunas")
 
         def work():
+            # colunas «No REAP» e «Entrada no Defeso»: uma leitura de cada planilha, só se pedidas
+            cruz: Dict[str, Any] = {}
+            if "reap" in (colunas or []):
+                cruz["reap"] = set(cz.resumo_reap(self._ensure_service().get_all_pessoas()))
+            if "defeso" in (colunas or []):
+                cruz["defeso"] = cz.resumo_defeso(self._ensure_defeso().listar())
             return exportar_payload(
                 self._consulta_rgp_para_export(),
                 municipio=str(local.get("municipio") or ""),
                 situacao=str(local.get("situacao") or ""),
                 ultima_de=str(local.get("ultima_de") or ""),
                 ultima_ate=str(local.get("ultima_ate") or ""),
-                ids=local.get("ids") if isinstance(local.get("ids"), list) else None,
+                ids=lista("ids"),
                 busca=str(local.get("busca") or local.get("q") or ""),
-                municipios=local.get("municipios") if isinstance(local.get("municipios"), list) else None,
-                situacoes=local.get("situacoes") if isinstance(local.get("situacoes"), list) else None,
+                municipios=lista("municipios"),
+                situacoes=lista("situacoes"),
                 com_senha=str(local.get("com_senha") or ""),
                 consulta_periodo=str(local.get("consulta_periodo") or ""),
-                colunas=local.get("colunas") if isinstance(local.get("colunas"), list) else None,
+                colunas=colunas,
                 auto_print=bool(local.get("auto_print", True)),
                 escopo=str(local.get("escopo") or ""),
                 abrir_html=bool(local.get("abrir_html", True)),
-                modo_geral=bool(local.get("modo_geral") or local.get("relatorio_geral")),
+                modo_geral=modo_geral or bool(local.get("modo_geral") or local.get("relatorio_geral")),
+                telefone=str(local.get("telefone") or ""),
+                observacao=str(local.get("observacao") or ""),
+                ordenar=str(local.get("ordenar") or ""),
+                apresentacao=local.get("apresentacao"),
+                cruz=cruz,
             )
 
-        return self._run_async("consulta_rgp_export", work, "Exportando Consulta RGP…")
+        return self._run_async("consulta_rgp_export", work, busy)
+
+    def exportar_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
+        """Função 3 — exporta CSV + HTML (imprimir PDF) com filtros."""
+        return self._exportar_rgp(payload, modo_geral=False, busy="Exportando Consulta RGP…")
 
     def relatorio_geral_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
         """Relatório HTML com filtros/seleção e colunas configuráveis."""
-        from webapp.consulta_rgp_ext import exportar_payload
-
-        local = _js_payload_to_dict(payload)
-
-        def work():
-            return exportar_payload(
-                self._consulta_rgp_para_export(),
-                municipio=str(local.get("municipio") or ""),
-                situacao=str(local.get("situacao") or ""),
-                ultima_de=str(local.get("ultima_de") or ""),
-                ultima_ate=str(local.get("ultima_ate") or ""),
-                ids=local.get("ids") if isinstance(local.get("ids"), list) else None,
-                busca=str(local.get("busca") or local.get("q") or ""),
-                municipios=local.get("municipios") if isinstance(local.get("municipios"), list) else None,
-                situacoes=local.get("situacoes") if isinstance(local.get("situacoes"), list) else None,
-                com_senha=str(local.get("com_senha") or ""),
-                consulta_periodo=str(local.get("consulta_periodo") or ""),
-                colunas=local.get("colunas") if isinstance(local.get("colunas"), list) else None,
-                auto_print=bool(local.get("auto_print", True)),
-                escopo=str(local.get("escopo") or ""),
-                abrir_html=bool(local.get("abrir_html", True)),
-                modo_geral=True,
-            )
-
-        return self._run_async(
-            "consulta_rgp_export", work, "Gerando relatório HTML…"
-        )
+        return self._exportar_rgp(payload, modo_geral=True, busy="Gerando relatório HTML…")
 
     def editar_lote_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
         """Corrige em lote: nome, CPF, telefone, município, observação (+ senha Gov.br)."""
@@ -3233,7 +3269,19 @@ class SinapescApi:
         return self._run_async("informe_lista", work, "Carregando Informe Mensal…")
 
     def abrir_informe_tabela(self, ano: Any = None) -> Dict[str, Any]:
-        """Gera HTML com tabela por sócio (meses preenchidos) e abre no navegador."""
+        """Gera HTML com tabela por sócio (meses preenchidos) e abre no navegador.
+
+        Aceita só o ano ou um JSON: {ano, busca, municipios: [...], situacao:
+        todos|com_meses|sem_meses|completos|pendentes, ids: [...], ordenar:
+        nome|municipio|kg|gerados, meses: [...], colunas: [...], resumo, detalhe,
+        pagina_por_socio, apresentacao: {...}}
+        """
+        from controle import relatorio_opcoes as rel_op
+
+        opc: Dict[str, Any] = {}
+        if isinstance(ano, dict) or (isinstance(ano, str) and ano.strip()[:1] == "{"):
+            opc = _informe_args(ano)
+            ano = opc.get("ano")
         from controle.informe_mensal_relatorio import (
             montar_html_informe,
             nome_arquivo_informe,
@@ -3254,13 +3302,51 @@ class SinapescApi:
                 self._informe_socio_dict(p, por_pessoa.get(p.id, {}), ano_i)
                 for p in pessoas
             ]
+            total_pesca = len(im.MESES_PESCA)
+            munis = {rel_op.sem_acento(x).strip() for x in (opc.get("municipios") or []) if str(x or "").strip()}
+            ids = {str(x) for x in (opc.get("ids") or [])}
+            situacao = str(opc.get("situacao") or "todos")
+
+            def entra(s: Dict[str, Any]) -> bool:
+                g = int((s.get("resumo") or {}).get("gerados") or 0)
+                if ids and s["id"] not in ids:
+                    return False
+                if munis and rel_op.sem_acento(s.get("municipio")).strip() not in munis:
+                    return False
+                if situacao == "com_meses" and not g:
+                    return False
+                if situacao == "sem_meses" and g:
+                    return False
+                if situacao == "completos" and g < total_pesca:
+                    return False
+                if situacao == "pendentes" and g >= total_pesca:
+                    return False
+                return rel_op.combina_busca(
+                    opc.get("busca"), nome=s["nome"], cpf=s["cpf_raw"], telefone=s.get("telefone")
+                )
+
+            socios = [s for s in socios if entra(s)]
+            if not socios:
+                raise ValueError("Nenhum sócio com os filtros escolhidos.")
             socios.sort(key=lambda s: s["nome"].casefold())
+            ordenar = str(opc.get("ordenar") or "nome")
+            if ordenar == "municipio":
+                socios.sort(key=lambda s: (not s.get("municipio"), str(s.get("municipio") or "").casefold()))
+            elif ordenar in ("kg", "gerados"):
+                campo = "peso_anual" if ordenar == "kg" else "gerados"
+                socios.sort(key=lambda s: -int((s.get("resumo") or {}).get(campo) or 0))
             html_txt = montar_html_informe(
                 org_short=ORG_SHORT,
                 org_full=ORG_FULL,
                 ano=ano_i,
                 socios=socios,
                 por_pessoa=por_pessoa,
+                colunas=opc.get("colunas"),
+                meses=opc.get("meses"),
+                mostrar_resumo=bool(opc.get("resumo", True)),
+                mostrar_detalhe=bool(opc.get("detalhe", True)),
+                pagina_por_socio=bool(opc.get("pagina_por_socio", True)),
+                apresentacao=opc.get("apresentacao"),
             )
             path = salvar_html_informe(html_txt, nome_arquivo=nome_arquivo_informe(ano_i))
             inf.registrar_auditoria(
@@ -3460,13 +3546,10 @@ class SinapescApi:
             if not im.FAIXAS:
                 return {"atualizados": 0, "socios": 0, "sem_faixa": True, **self._informe_meta()}
             regs = inf.listar(ano_i)
-            socios: set = set()
-            atualizados = 0
-            for reg in regs:
-                if im.reajustar_mes_para_faixas(reg, self._admin_user):
-                    inf.salvar(reg)
-                    atualizados += 1
-                    socios.add(reg.person_id)
+            mudados = [reg for reg in regs if im.reajustar_mes_para_faixas(reg, self._admin_user)]
+            inf.salvar_varios(mudados)
+            atualizados = len(mudados)
+            socios = {reg.person_id for reg in mudados}
             if atualizados:
                 inf.registrar_auditoria(
                     "reaplicar_faixas_informe",
@@ -3611,6 +3694,13 @@ class SinapescApi:
             anterior = salvos.get(mes)
             if not anterior:
                 raise ValueError("Gere o REAP do mês antes de editar.")
+            # peixe que veio sem preço mantém o que já tinha neste mês
+            especies = im.especies_de_payload(
+                data.get("especies"), mes, {e.nome: e.valor for e in anterior.especies}
+            )
+            erros = im.validar_mes(mes, dias, especies)
+            if erros:
+                raise ValueError(" ".join(erros))
             conj = im.assinatura_conjunto(especies)
             for m, r in salvos.items():
                 if m != mes and r.houve_pesca and im.assinatura_conjunto(r.especies) == conj:
@@ -4142,6 +4232,10 @@ def _informe_diff(antes: "im.InformeMes", depois: "im.InformeMes") -> List[str]:
     for nome in kg_antes:
         if nome not in kg_depois:
             out.append(f"−{nome}")
+    preco_antes = {e.nome: float(e.valor) for e in antes.especies}
+    for e in depois.especies:
+        if e.nome in preco_antes and preco_antes[e.nome] != float(e.valor):
+            out.append(f"{e.nome} R$ {preco_antes[e.nome]:.0f}→{float(e.valor):.0f}")
     if not out and [e.nome for e in antes.especies] != [e.nome for e in depois.especies]:
         out.append("ordem das espécies")
     return out
@@ -4275,7 +4369,7 @@ def _js_value_plain(value: Any) -> Any:
 
 def _lote_itens_from_rows(rows: Any) -> List[tuple]:
     """Aceita lista de dicts OU JSON string (ponte JS do pywebview).
-    Retorna [(nome, cpf, municipio, telefone), ...].
+    Retorna [(nome, cpf, municipio, telefone, senha Gov.br), ...].
     """
     if isinstance(rows, str):
         text = rows.strip()
@@ -4292,15 +4386,17 @@ def _lote_itens_from_rows(rows: Any) -> List[tuple]:
             cpf = only_digits(str(row[1] or ""))
             mun = str(row[2] if len(row) > 2 else "").strip()
             tel = str(row[3] if len(row) > 3 else "").strip()
+            senha = str(row[4] if len(row) > 4 else "").strip()
         elif isinstance(row, dict):
             nome = str(row.get("nome") or "").strip()
             cpf = only_digits(str(row.get("cpf") or ""))
             mun = str(row.get("municipio") or "").strip()
             tel = str(row.get("telefone") or row.get("numero") or "").strip()
+            senha = str(row.get("govbr_senha") or row.get("senha") or "").strip()
         else:
             continue
         if nome or cpf:
-            itens.append((nome, cpf, mun, tel))
+            itens.append((nome, cpf, mun, tel, senha))
     return itens
 
 

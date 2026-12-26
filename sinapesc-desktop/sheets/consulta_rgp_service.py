@@ -399,7 +399,8 @@ class ConsultaRgpService:
     def upsert_lote_batch(self, itens: List[tuple]) -> dict:
         """Cadastra/atualiza vários sócios com poucas chamadas à API (anti-cota 429).
 
-        itens = [(nome, cpf)] ou [(nome, cpf, municipio, telefone), ...]
+        itens = [(nome, cpf)] ou [(nome, cpf, municipio, telefone, senha Gov.br), ...]
+        Município, telefone e senha em branco não apagam o que já está gravado.
 
         Chamadas típicas para ~500 linhas:
           1 leitura (listar) + 1 append (novos) + N/100 batchUpdate (atualizações)
@@ -435,6 +436,7 @@ class ConsultaRgpService:
             cpf = normalize_cpf(item[1])
             mun = str(item[2] if len(item) > 2 else "").strip()
             tel = str(item[3] if len(item) > 3 else "").strip()
+            senha = str(item[4] if len(item) > 4 else "").strip()
             if not nome and not cpf:
                 continue
             if len(cpf) != 11:
@@ -460,6 +462,8 @@ class ConsultaRgpService:
                     existing.municipio = mun
                 if tel:
                     existing.telefone = tel
+                if senha:
+                    existing.govbr_senha = senha
                 existing.atualizado_em = agora
                 existing.append_timeline("Atualizado no lote", ator="Usuário")
                 row_idx = id_to_row.get(existing.id)
@@ -486,6 +490,7 @@ class ConsultaRgpService:
                     cpf=cpf,
                     telefone=tel,
                     municipio=mun,
+                    govbr_senha=senha,
                     criado_em=agora,
                     atualizado_em=agora,
                 )

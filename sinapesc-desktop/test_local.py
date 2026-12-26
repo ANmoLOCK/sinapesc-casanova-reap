@@ -334,7 +334,7 @@ def test_lote_50_socios_e_ponte_json() -> None:
     assert len(payload) > 722
     parsed = _lote_itens_from_rows(payload)
     assert len(parsed) == 50
-    assert parsed[0] == ("Pessoa 01", "00000000001", "", "")
+    assert parsed[0] == ("Pessoa 01", "00000000001", "", "", "")
     assert parsed[49][0] == "Pessoa 50"
 
     svc = SheetsService(FakeClient())  # type: ignore[arg-type]
@@ -350,7 +350,7 @@ def test_lote_50_socios_e_ponte_json() -> None:
     rich = _lote_itens_from_rows(
         [{"nome": "Ana", "cpf": "33333333333", "municipio": "Casa Nova", "telefone": "(74) 90000-0000"}]
     )
-    assert rich[0] == ("Ana", "33333333333", "Casa Nova", "(74) 90000-0000")
+    assert rich[0] == ("Ana", "33333333333", "Casa Nova", "(74) 90000-0000", "")
     rich_ok = svc.add_pessoas_lote(rich, ano=2026)
     assert rich_ok["ok"] == 1
     assert svc.client.pessoas[-1][4] == "Casa Nova"
@@ -966,7 +966,7 @@ def test_js_filtros_defeso_e_sync_planilhas() -> None:
     assert "Nome;CPF;Município;Número" in js
     assert "defeso-relatorio" in js
     assert "generate_defeso_relatorio" in js
-    assert "rel-localidade" in js
+    assert 'relChecksHtml("localidades"' in js  # localidades do relatório REAP (várias)
     assert "df-atalho-tel-0" in js
     assert "df-atalhos-gravar" in js
     assert "set_defeso_atalhos_contato" in js

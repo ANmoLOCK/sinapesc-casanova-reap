@@ -39,8 +39,47 @@ def _celula_mes(mes: str, reg: Optional[InformeMes]) -> str:
     return '<td class="off">—</td>'
 
 
-def _bloco_detalhe(socio: Dict[str, Any], meses: Dict[str, InformeMes], ano: int) -> str:
-    feitos = [m for m in MESES_PESCA if m in meses and meses[m].houve_pesca]
+COLUNAS_INFORME = ("cpf", "telefone", "municipio", "meses", "gerados", "kg", "faturamento", "plano")
+COLUNAS_INFORME_PADRAO = ("cpf", "telefone", "municipio", "meses", "gerados", "kg", "plano")
+ROTULOS_INFORME = {
+    "cpf": "CPF",
+    "telefone": "Telefone",
+    "municipio": "Município",
+    "gerados": "Gerados",
+    "kg": "Kg ano",
+    "faturamento": "Valor do ano",
+    "plano": "Plano",
+}
+
+
+def normalizar_colunas_informe(colunas: Any = None) -> List[str]:
+    if not isinstance(colunas, (list, tuple, set)):
+        return list(COLUNAS_INFORME_PADRAO)
+    pedidas = {str(c or "").strip().lower() for c in colunas}
+    return [c for c in COLUNAS_INFORME if c in pedidas]
+
+
+def normalizar_meses_informe(meses: Any = None) -> List[str]:
+    """Meses que entram no relatório, na ordem do ano. Vazio = todos."""
+    if isinstance(meses, (list, tuple, set)):
+        pedidos = {str(m or "").strip().lower() for m in meses}
+        escolhidos = [m for m in MESES_ORDEM if m in pedidos]
+        if escolhidos:
+            return escolhidos
+    return list(MESES_ORDEM)
+
+
+def _bloco_detalhe(
+    socio: Dict[str, Any],
+    meses: Dict[str, InformeMes],
+    ano: int,
+    meses_escolhidos: Optional[Sequence[str]] = None,
+) -> str:
+    feitos = [
+        m
+        for m in MESES_PESCA
+        if m in meses and meses[m].houve_pesca and (meses_escolhidos is None or m in meses_escolhidos)
+    ]
     if not feitos:
         return ""
     resumo = socio.get("resumo") or resumo_socio(meses, socio.get("cpf_raw") or socio.get("id") or "", ano)
@@ -93,10 +132,21 @@ def montar_html_informe(
     por_pessoa: Dict[str, Dict[str, InformeMes]],
     gerado_em: Optional[datetime] = None,
     somente_com_meses: bool = False,
+    colunas: Any = None,
+    meses: Any = None,
+    mostrar_resumo: bool = True,
+    mostrar_detalhe: bool = True,
+    pagina_por_socio: bool = True,
+    apresentacao: Any = None,
 ) -> str:
-    """HTML com tabela geral (1 linha por sócio) + detalhe dos meses preenchidos."""
+    """HTML com tabela geral (1 linha por sócio, na ordem recebida) + detalhe dos meses."""
+    from controle import relatorio_opcoes as op
     from controle.relatorio import logo_data_uri  # import tardio (evita ciclo ui↔relatorio)
 
+    ap = op.normalizar_apresentacao(apresentacao)
+    cols = normalizar_colunas_informe(colunas)
+    meses_rel = normalizar_meses_informe(meses)
+    titulo = op.titulo(ap, "Informe Mensal")
     gerado_em = gerado_em or datetime.now()
     logo = logo_data_uri()
     logo_tag = f'<img class="logo" src="{logo}" alt="{_esc(org_short)}">' if logo else ""
@@ -113,43 +163,68 @@ def montar_html_informe(
         if int((s.get("resumo") or {}).get("gerados") or 0) >= len(MESES_PESCA)
     )
 
-    thead = (
-        "<tr><th>Sócio</th><th>CPF</th><th>Telefone</th><th>Município</th>"
-        + "".join(f"<th>{_esc(MES_TITULO[m][:3])}</th>" for m in MESES_ORDEM)
-        + "<th>Gerados</th><th>Kg ano</th><th>Plano</th></tr>"
-    )
+    def th(c: str) -> str:
+        if c == "meses":
+            return "".join(f"<th>{_esc(MES_TITULO[m][:3])}</th>" for m in meses_rel)
+        return f"<th>{ROTULOS_INFORME[c]}</th>"
+
+    thead = f"<tr>{op.th_antes(ap)}<th>Sócio</th>" + "".join(th(c) for c in cols) + f"{op.th_depois(ap)}</tr>"
+    n_cols = 1 + len(cols) + (len(meses_rel) - 1 if "meses" in cols else 0) + op.n_colunas_extras(ap)
     body: List[str] = []
-    for s in lista:
-        meses = por_pessoa.get(s.get("id") or "", {}) or {}
+    for i, s in enumerate(lista, start=1):
+        meses_s = por_pessoa.get(s.get("id") or "", {}) or {}
         resumo = s.get("resumo") or {}
-        tds = "".join(_celula_mes(m, meses.get(m)) for m in MESES_ORDEM)
-        plano = resumo.get("plano_texto") or padrao_quantidades(meses)
+        nome = _esc(s.get("nome") or "")
+        if mostrar_detalhe:
+            nome = f'<a href="#socio-{_esc(s.get("id") or "")}">{nome}</a>'
+        celulas = {
+            "cpf": lambda: f'<td class="mono">{_esc(s.get("cpf") or format_cpf(s.get("cpf_raw") or ""))}</td>',
+            "telefone": lambda: f"<td>{_esc(s.get('telefone') or '—')}</td>",
+            "municipio": lambda: f"<td>{_esc(s.get('municipio') or '—')}</td>",
+            "meses": lambda: "".join(_celula_mes(m, meses_s.get(m)) for m in meses_rel),
+            "gerados": lambda: (
+                f'<td class="num">{int(resumo.get("gerados") or 0)}/'
+                f'{int(resumo.get("total") or len(MESES_PESCA))}</td>'
+            ),
+            "kg": lambda: f'<td class="num">{int(resumo.get("peso_anual") or 0)}</td>',
+            "faturamento": lambda: (
+                '<td class="num">R$ '
+                + f"{float(resumo.get('faturamento_anual') or 0):.2f}".replace(".", ",")
+                + "</td>"
+            ),
+            "plano": lambda: (
+                f'<td class="mono plano">{_esc(resumo.get("plano_texto") or padrao_quantidades(meses_s))}</td>'
+            ),
+        }
         body.append(
-            "<tr>"
-            f'<td class="nome"><a href="#socio-{_esc(s.get("id") or "")}">{_esc(s.get("nome") or "")}</a></td>'
-            f'<td class="mono">{_esc(s.get("cpf") or format_cpf(s.get("cpf_raw") or ""))}</td>'
-            f"<td>{_esc(s.get('telefone') or '—')}</td>"
-            f"<td>{_esc(s.get('municipio') or '—')}</td>"
-            f"{tds}"
-            f'<td class="num">{int(resumo.get("gerados") or 0)}/{int(resumo.get("total") or len(MESES_PESCA))}</td>'
-            f'<td class="num">{int(resumo.get("peso_anual") or 0)}</td>'
-            f'<td class="mono plano">{_esc(plano)}</td>'
-            "</tr>"
+            f'<tr>{op.td_antes(ap, i)}<td class="nome">{nome}</td>'
+            + "".join(celulas[c]() for c in cols)
+            + f"{op.td_depois(ap)}</tr>"
         )
 
     detalhes = "".join(
-        _bloco_detalhe(s, por_pessoa.get(s.get("id") or "", {}) or {}, ano)
+        _bloco_detalhe(s, por_pessoa.get(s.get("id") or "", {}) or {}, ano, meses_rel)
         for s in lista
         if (s.get("resumo") or {}).get("gerados")
     )
     if not detalhes:
-        detalhes = '<p class="vazio">Nenhum mês de pesca preenchido neste ano.</p>'
+        detalhes = '<p class="vazio">Nenhum mês de pesca preenchido nos meses escolhidos.</p>'
+    bloco_resumo = (
+        f"""<table class="resumo">
+    <thead>{thead}</thead>
+    <tbody>{''.join(body) if body else f'<tr><td colspan="{n_cols}">Nenhum sócio.</td></tr>'}</tbody>
+  </table>"""
+        if mostrar_resumo
+        else ""
+    )
+    bloco_detalhe = f"<h2>Detalhe dos meses preenchidos</h2>\n  {detalhes}" if mostrar_detalhe else ""
+    quebra_socio = ".socio { break-before: page; } .socio:first-of-type { break-before: auto; }" if pagina_por_socio else ""
 
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <title>Informe Mensal {int(ano)} — {_esc(org_short)}</title>
+  <title>{_esc(titulo)} {int(ano)} — {_esc(org_short)}</title>
   <style>
     body {{ font-family: Segoe UI, Arial, sans-serif; color: #0A2F52; margin: 24px; }}
     .brand {{ display: flex; align-items: center; gap: 12px; }}
@@ -190,16 +265,16 @@ def montar_html_informe(
       .noprint {{ display: none; }}
       a {{ color: inherit; text-decoration: none; }}
       .mes-bloco {{ break-inside: avoid; }}
-      .socio {{ break-before: page; }}
-      .socio:first-of-type {{ break-before: auto; }}
+      {quebra_socio}
     }}
+    {op.css(ap)}
   </style>
 </head>
 <body>
   <div class="brand">{logo_tag}
   <div>
     <h1>{_esc(org_short)} — {_esc(org_full)}</h1>
-    <p class="sub">Informe Mensal · Ano {int(ano)} · tabela por sócio com os meses preenchidos<br>
+    <p class="sub">{_esc(titulo)} · Ano {int(ano)} · tabela por sócio com os meses preenchidos<br>
     Gerado em {_esc(gerado_em.strftime("%d/%m/%Y %H:%M"))} · CPF completo · uso interno da secretaria</p>
   </div></div>
   <hr class="gold">
@@ -209,15 +284,13 @@ def montar_html_informe(
     <span class="pir">piracema</span>
     · Jan/Fev/Nov/Dez = {_esc(PIRACEMA_LABEL)} · Mar→Out = pesca
   </p>
-  <table class="resumo">
-    <thead>{thead}</thead>
-    <tbody>{''.join(body) if body else '<tr><td colspan="17">Nenhum sócio.</td></tr>'}</tbody>
-  </table>
-  <h2>Detalhe dos meses preenchidos</h2>
-  {detalhes}
+  {bloco_resumo}
+  {bloco_detalhe}
   <p class="foot">Sócios nesta tabela: {n} · Com pelo menos 1 mês: {n_com} · Completos (Mar–Out): {n_ok}</p>
   <p class="noprint sub">Use Imprimir do navegador → «Salvar como PDF» se quiser arquivo.
   O HTML fica na pasta de relatórios do Sinapesc.</p>
+  {op.rodape_html(ap)}
+  {op.script_imprimir(ap)}
 </body>
 </html>
 """

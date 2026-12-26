@@ -1737,10 +1737,12 @@ def validar_mes(mes: str, dias: Any, especies: Sequence[Especie]) -> List[str]:
         if e.nome not in PRECOS_VAREJO:
             erros.append(f"Peixe fora do catálogo: {e.nome}.")
             continue
-        fx = faixa_kg(e.nome)
-        lo_kg, hi_kg = fx if fx else (KG_MIN, KG_MAX)
+        lo_kg, hi_kg = limites_kg(e.nome)
         if not (lo_kg <= int(e.kg) <= hi_kg):
             erros.append(f"{e.nome}: kg deve ser inteiro entre {lo_kg} e {hi_kg}.")
+        lo_p, hi_p = limites_preco(e.nome)
+        if not (lo_p <= float(e.valor) <= hi_p):
+            erros.append(f"{e.nome}: preço deve ficar entre R$ {lo_p} e R$ {hi_p} por kg.")
     if n >= 2 and len({int(e.kg) for e in especies}) < 2:
         erros.append("Os kg não podem ser todos iguais (varie por espécie).")
     return erros
@@ -1841,11 +1843,34 @@ def validar_ano(
     return avisos
 
 
-def especies_de_payload(raw: Any, mes: Optional[str] = None) -> List[Especie]:
+def limites_kg(nome: str) -> Tuple[int, int]:
+    """Kg aceito para o peixe: a faixa do admin ou o padrão."""
+    return faixa_kg(nome) or (KG_MIN, KG_MAX)
+
+
+def limites_preco(nome: str) -> Tuple[int, int]:
+    """R$/kg aceito para o peixe: a faixa do admin ou do piso ao teto."""
+    return faixa_preco_propria(nome) or (int(PRECO_PISO), int(PEIXE_PRECO_MAX))
+
+
+def _valor_digitado(raw: Any) -> Optional[float]:
+    try:
+        v = float(round(float(str(raw if raw is not None else "").replace("R$", "").replace(",", ".").strip())))
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def especies_de_payload(
+    raw: Any,
+    mes: Optional[str] = None,
+    anteriores: Optional[Dict[str, float]] = None,
+) -> List[Especie]:
     """Lista vinda da UI (edição manual).
 
-    VALOR: mantém o preço que veio (se estiver na faixa do mês); senão usa o
-    preço varejo de referência do mês (ou o do catálogo, sem mês).
+    VALOR: o preço digitado vale como veio (``validar_mes`` confere os limites).
+    Sem preço digitado, mantém o que o mesmo peixe já tinha no mês
+    (``anteriores``); se for peixe novo no mês, usa o preço de referência.
     """
     out: List[Especie] = []
     for item in raw or []:
@@ -1858,17 +1883,11 @@ def especies_de_payload(raw: Any, mes: Optional[str] = None) -> List[Especie]:
             kg = int(round(float(str(item.get("kg") or 0).replace(",", "."))))
         except (TypeError, ValueError):
             kg = 0
-        valor = float(PRECOS_VAREJO.get(nome, 0.0))
-        if mes:
-            ref = preco_mes(nome, mes)
-            lo, hi = faixa_preco(nome, mes)
-            valor = ref
-            try:
-                v = float(round(float(str(item.get("valor") or "").replace(",", "."))))
-            except (TypeError, ValueError):
-                v = 0.0
-            if lo <= v <= hi:
-                valor = v
+        valor = _valor_digitado(item.get("valor"))
+        if valor is None and anteriores and nome in anteriores:
+            valor = float(anteriores[nome])
+        if valor is None:
+            valor = preco_mes(nome, mes) if mes else float(PRECOS_VAREJO.get(nome, 0.0))
         out.append(Especie(nome, kg, valor))
     return out
 
@@ -2058,6 +2077,8 @@ def catalogo(ativas: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
                 "kg_max": fx.kg_max if fx and fx.kg_max is not None else "",
                 "preco_de": fx.preco_min if fx and fx.preco_min is not None else "",
                 "preco_ate": fx.preco_max if fx and fx.preco_max is not None else "",
+                "kg_lim": list(limites_kg(n)),
+                "preco_lim": list(limites_preco(n)),
                 "ativo": n in ligados,
                 "extra": n not in PRECOS_BASE,
                 "ajustado": n in PRECOS_AJUSTADOS or fx is not None,

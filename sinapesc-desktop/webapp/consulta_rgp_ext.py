@@ -236,7 +236,9 @@ def exportar_payload(
     escopo: str = "",
     abrir_html: bool = True,
     modo_geral: bool = False,
+    **extras: Any,
 ) -> Dict[str, Any]:
+    """``extras``: telefone, observacao, ordenar, apresentacao e cruz (ver exportar_consulta_rgp)."""
     regs = svc.listar()
     govbr = ""
     try:
@@ -263,6 +265,7 @@ def exportar_payload(
         formatos=("html",) if modo_geral else ("csv", "html"),
         govbr_senha=govbr,
         modo_geral=bool(modo_geral),
+        **extras,
     )
     try:
         acao = "consulta_rgp_relatorio_geral" if modo_geral else "consulta_rgp_export"

@@ -196,6 +196,10 @@
         return false;
       });
     }
+    [["telefone", opts.telefone], ["observacao", opts.observacao]].forEach(([campo, modo]) => {
+      if (modo === "com") list = list.filter((r) => String(r[campo] || "").trim());
+      if (modo === "sem") list = list.filter((r) => !String(r[campo] || "").trim());
+    });
     if (opts.com_senha === "com") {
       list = list.filter((r) => String(r.govbr_senha || "").trim());
     } else if (opts.com_senha === "sem") {
@@ -258,6 +262,9 @@
       ["email", "E-mail"],
       ["uf", "UF"],
       ["codigo_rgp", "Código RGP"],
+      ["atualizado_em", "Atualizado em"],
+      ["reap", "No REAP"],
+      ["defeso", "Entrada no Defeso"],
     ];
     const escopoInicial = selIds.length ? "selecionados" : "todos";
 
@@ -294,6 +301,27 @@
               <option value="sem">Somente sem senha</option>
             </select>
           </label>
+          <label>Telefone
+            <select id="rgp-rel-telefone">
+              <option value="">Todos</option>
+              <option value="com">Somente com telefone</option>
+              <option value="sem">Somente sem telefone</option>
+            </select>
+          </label>
+          <label>Observação
+            <select id="rgp-rel-obs">
+              <option value="">Todas</option>
+              <option value="com">Somente com observação</option>
+              <option value="sem">Somente sem observação</option>
+            </select>
+          </label>
+          <label>Ordenar por
+            <select id="rgp-rel-ordenar">
+              <option value="nome">Nome (A–Z)</option>
+              <option value="situacao">Situação RGP</option>
+              <option value="ultima_consulta">Consulta mais recente primeiro</option>
+            </select>
+          </label>
           <label>Última consulta de
             <input type="date" id="rgp-rel-de" />
           </label>
@@ -320,7 +348,7 @@
 
         <div class="rgp-rel-section">
           <div class="rgp-rel-label">Colunas ${modoExport ? "(CSV e HTML)" : "do relatório HTML"}</div>
-          <p class="page-sub" style="margin:0 0 6px">Desmarcar Município remove a coluna e o agrupamento «MUNICÍPIO — …». ${modoExport ? "O CSV usa as mesmas colunas." : ""}</p>
+          <p class="page-sub" style="margin:0 0 6px">${modoExport ? "O CSV usa as mesmas colunas." : "«No REAP» e «Entrada no Defeso» leem as outras planilhas na hora de gerar. O agrupamento por município fica em Apresentação."}</p>
           <div class="rgp-rel-checks" id="rgp-rel-cols">
             ${colDefs.map(([k, lab]) => `
               <label><input type="checkbox" class="rgp-rel-col" value="${k}" ${colsDefault.includes(k) ? "checked" : ""} /> ${esc(lab)}</label>
@@ -328,10 +356,7 @@
           </div>
         </div>
 
-        <label class="rgp-rel-print">
-          <input type="checkbox" id="rgp-rel-print" checked />
-          Abrir diálogo de impressão automaticamente
-        </label>
+        ${window.sinapescRelatorio.apresentacaoHtml("rgp", { imprimirPadrao: true })}
 
         <p class="rgp-rel-preview" id="rgp-rel-status">Prévia: — registro(s)</p>
       </div>
@@ -360,7 +385,9 @@
         situacoes,
         municipios,
         colunas,
-        auto_print: !!backdrop.querySelector("#rgp-rel-print").checked,
+        telefone: backdrop.querySelector("#rgp-rel-telefone").value || "",
+        observacao: backdrop.querySelector("#rgp-rel-obs").value || "",
+        ordenar: backdrop.querySelector("#rgp-rel-ordenar").value || "nome",
       };
     }
 
@@ -416,6 +443,7 @@
       }
       const status = backdrop.querySelector("#rgp-rel-status");
       const go = backdrop.querySelector("#rgp-rel-go");
+      const apresentacao = window.sinapescRelatorio.ler("rgp", backdrop).apresentacao;
       if (status) status.textContent = modoExport ? "Exportando…" : "Gerando relatório HTML…";
       if (go) go.disabled = true;
       const payload = {
@@ -429,7 +457,11 @@
         ultima_ate: o.consulta_periodo ? undefined : (o.ultima_ate || undefined),
         com_senha: o.com_senha || undefined,
         colunas: o.colunas,
-        auto_print: o.auto_print,
+        telefone: o.telefone || undefined,
+        observacao: o.observacao || undefined,
+        ordenar: o.ordenar,
+        apresentacao,
+        auto_print: !!apresentacao.imprimir,
         abrir_html: true,
         modo_geral: !modoExport,
       };

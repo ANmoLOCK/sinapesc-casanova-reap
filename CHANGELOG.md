@@ -6,6 +6,32 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.3] — 2026-12-26 — Relatórios sob medida, senha Gov.br em lote e preço no Informe
+
+**Tag:** [`v2.1.0.3`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.3)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.3/SinapescREAP-Windows-v2.1.0.3.zip
+
+**Relatórios em HTML (Abrir REAP, Defeso Fácil, Consulta RGP e Informe Mensal)**
+
+- Bloco **Apresentação** igual em todos: título, agrupar por município, numerar linhas, coluna em branco para assinatura, folha deitada, tamanho da letra, texto de rodapé e abrir já na impressão
+- Em todos dá para escolher as **colunas**, com «todas» e «padrão». O programa lembra a última escolha de cada módulo
+- **Abrir REAP**: situação (pendentes ou regulares), várias localidades, com ou sem telefone, «está faltando o mês», busca por nome, CPF ou telefone, ordem por meses faltando, coluna «Meses que faltam»
+- **Defeso Fácil**: filtro por lote e por quem tem ou não tem ficha, ordem «entrada pendente primeiro», colunas RG, e-mail, status, lotes, documentos anexos e atualizado em. A ordem «alterados por último» agora vale no papel (antes saía sempre por nome)
+- **Consulta RGP**: filtro com ou sem telefone e observação, ordem por situação ou consulta mais recente, colunas «No REAP», «Entrada no Defeso» e «Atualizado em»
+- **Informe Mensal**: a tabela ganhou opções: busca, situação, municípios, meses, só os filtrados da tela, resumo e detalhe separados, coluna «Valor do ano», cada sócio em uma página
+
+**Consulta RGP**
+
+- Cadastro em lote aceita a **senha Gov.br** (5ª coluna ao colar: Nome;CPF;Município;Número;Senha). Em branco, não apaga a senha que já existe. A senha não vai para o rascunho nem para a auditoria
+
+**Informe Mensal**
+
+- Corrigido: ao editar um mês não dava para definir o preço. Trocar o peixe levava o preço do peixe antigo, o programa trocava o valor sem avisar, e mudar só o preço não era gravado
+- A edição tem a coluna **R$/kg**, o total de cada peixe e do mês, e os limites de cada peixe. O que for salvo é o que aparece na tela, no texto, no WhatsApp, no PDF e na tabela
+- «Atualizar REAPs já gerados» grava tudo em lote (antes era um mês por vez e podia parar no meio por cota da planilha)
+
+---
+
 ## [v2.1.0.2] — 2026-12-26 — Sincronizar planilhas e cadastro pelo EmitirDec
 
 **Tag:** [`v2.1.0.2`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.2)  

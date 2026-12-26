@@ -167,15 +167,7 @@
   }
 
   function matchBusca(s) {
-    const q = S.search.trim().toLowerCase();
-    if (!q) return true;
-    const qd = q.replace(/\D/g, "");
-    const blob = `${s.nome} ${s.telefone} ${s.municipio}`.toLowerCase();
-    if (blob.includes(q)) return true;
-    if (qd && (String(s.cpf_raw || "").includes(qd) || String(s.telefone || "").replace(/\D/g, "").includes(qd))) {
-      return true;
-    }
-    return false;
+    return window.sinapescBusca(S.search, { nome: s.nome, cpf: s.cpf_raw, telefone: s.telefone, extra: s.municipio });
   }
 
   function filtrados() {
@@ -304,15 +296,7 @@
     document.querySelector("#im-ano")?.addEventListener("change", (e) => load(e.target.value));
     document.querySelector("#im-refresh")?.addEventListener("click", () => load());
     document.querySelector("#im-peixes")?.addEventListener("click", openConfigPeixes);
-    document.querySelector("#im-tabela")?.addEventListener("click", () => {
-      if (S.busy) return;
-      S.busy = true;
-      toast("Gerando tabela HTML…", 2200);
-      api("abrir_informe_tabela", S.ano).catch((e) => {
-        S.busy = false;
-        toast(String(e));
-      });
-    });
+    document.querySelector("#im-tabela")?.addEventListener("click", openTabelaOpcoes);
     document.querySelector("#im-search")?.addEventListener("input", (e) => {
       S.search = e.target.value || "";
       paintTable();
@@ -627,6 +611,86 @@
     syncCount();
   }
 
+  /** Opções da tabela HTML: quem entra, meses, partes, colunas e apresentação. */
+  function openTabelaOpcoes() {
+    const R = window.sinapescRelatorio;
+    const naTela = filtrados();
+    const munis = [...new Set(S.socios.map((s) => (s.municipio || "").trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const meses = S.meta.meses_ordem || [];
+    const ck = (id, label, on) => `<label class="pacote-check filter-check"><input type="checkbox" id="${id}" ${on ? "checked" : ""} /> ${label}</label>`;
+    const sel = (id, opts) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
+    const backdrop = window.sinapescCreateModal(`
+      <div class="modal-head">Tabela HTML — Informe Mensal ${esc(S.ano)}</div>
+      <div class="modal-body" style="max-height:min(70vh,560px);overflow:auto">
+        <p class="rel-secao">Quem entra</p>
+        <label>Buscar (nome, CPF ou telefone) — opcional</label>
+        <input type="search" id="imt-busca" value="${esc(S.search || "")}" />
+        <div class="rel-grid">
+          <label class="filter-wrap">Situação ${sel("imt-situacao", [
+            ["todos", "Todos os sócios"], ["com_meses", "Com algum mês gerado"], ["sem_meses", "Sem nenhum mês"],
+            ["completos", "Completos (Mar–Out)"], ["pendentes", "Com meses pendentes"],
+          ])}</label>
+          <label class="filter-wrap">Ordenar por ${sel("imt-ordenar", [
+            ["nome", "Nome (A–Z)"], ["municipio", "Município"], ["kg", "Mais kg no ano"], ["gerados", "Mais meses gerados"],
+          ])}</label>
+          ${ck("imt-so-tela", `Só os ${naTela.length} sócio(s) filtrados na tela`, false)}
+        </div>
+        ${R.checksHtml("municipios", "Municípios (nada marcado = todos)", munis.map((m) => [m, m]))}
+        ${R.checksHtml("meses", "Meses (nada marcado = todos)", meses.map((m) => [m, titulo(m)]))}
+        <p class="rel-secao">O que sai</p>
+        <div class="rel-grid">
+          ${ck("imt-resumo", "Tabela resumo (1 linha por sócio)", true)}
+          ${ck("imt-detalhe", "Detalhe das espécies de cada mês", true)}
+          ${ck("imt-pagina", "Cada sócio em uma página", true)}
+        </div>
+        ${R.colunasHtml("informe", [
+          ["cpf", "CPF"], ["telefone", "Telefone"], ["municipio", "Município"], ["meses", "Meses"],
+          ["gerados", "Meses gerados"], ["kg", "Kg do ano"], ["faturamento", "Valor do ano (R$)"], ["plano", "Plano"],
+        ], ["cpf", "telefone", "municipio", "meses", "gerados", "kg", "plano"])}
+        ${R.apresentacaoHtml("informe", { agrupar: false })}
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="imt-gerar">Gerar e abrir HTML</button>
+      </div>`, "modal-wide");
+    R.bind(backdrop);
+    const q = (id) => backdrop.querySelector(id);
+    q("#imt-gerar").addEventListener("click", () => {
+      if (S.busy) return;
+      if (!q("#imt-resumo").checked && !q("#imt-detalhe").checked) {
+        toast("Marque a tabela resumo, o detalhe, ou os dois.", 4200);
+        return;
+      }
+      const dados = R.ler("informe", backdrop);
+      const payload = {
+        ano: S.ano,
+        busca: q("#imt-busca").value.trim(),
+        situacao: q("#imt-situacao").value,
+        ordenar: q("#imt-ordenar").value,
+        ids: q("#imt-so-tela").checked ? naTela.map((s) => s.id) : [],
+        municipios: R.lerChecks(backdrop, "municipios"),
+        meses: R.lerChecks(backdrop, "meses"),
+        resumo: q("#imt-resumo").checked,
+        detalhe: q("#imt-detalhe").checked,
+        pagina_por_socio: q("#imt-pagina").checked,
+        colunas: dados.colunas,
+        apresentacao: dados.apresentacao,
+      };
+      if (q("#imt-so-tela").checked && !naTela.length) {
+        toast("Não há sócios filtrados na tela.", 4200);
+        return;
+      }
+      S.busy = true;
+      toast("Gerando tabela HTML…", 2200);
+      backdrop._close(true);
+      api("abrir_informe_tabela", JSON.stringify(payload)).catch((e) => {
+        S.busy = false;
+        toast(String(e));
+      });
+    });
+  }
+
   function abrirTabelaSocio(id) {
     const s = socioById(id);
     if (!s) return;
@@ -799,6 +863,7 @@
         <td>${esc(e.nome)}</td>
         <td class="im-num">${e.kg}</td>
         <td class="im-num">R$ ${fmtMoney(e.valor)}</td>
+        <td class="im-num">R$ ${fmtMoney(e.kg * e.valor)}</td>
       </tr>`).join("");
     const alterado = r.atualizado_em && r.atualizado_em !== r.gerado_em;
     el.innerHTML = `
@@ -816,9 +881,9 @@
         <div><span>Ambiente / petrecho</span><strong>${esc(r.ambiente)} · ${esc(r.petrecho)}</strong></div>
       </div>
       <table class="im-esp-table">
-        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th class="im-num">Valor médio (R$/kg)</th></tr></thead>
+        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th class="im-num">Valor médio (R$/kg)</th><th class="im-num">Total</th></tr></thead>
         <tbody>${linhas}</tbody>
-        <tfoot><tr><td></td><td>Total do mês</td><td class="im-num">${r.peso_mes}</td><td></td></tr></tfoot>
+        <tfoot><tr><td></td><td>Total do mês</td><td class="im-num">${r.peso_mes} kg</td><td></td><td class="im-num">R$ ${fmtMoney(r.faturamento_mes)}</td></tr></tfoot>
       </table>
       <div class="im-det-actions">
         <button type="button" class="btn btn-primary btn-sm" id="im-whats-mes" ${dis} title="Abre o WhatsApp do pescador com o REAP deste mês detalhado">📲 Enviar este mês</button>
@@ -880,18 +945,41 @@
       }).join("");
   }
 
+  function catalogoDe(nome) {
+    return (S.meta.catalogo || []).find((c) => c.nome === nome) || {};
+  }
+
+  /** Limites de kg e de R$/kg do peixe: a faixa do admin ou o padrão. */
+  function limitesDe(nome) {
+    const c = catalogoDe(nome);
+    return {
+      kg: c.kg_lim || [S.meta.kg_min || 5, S.meta.kg_max || 22],
+      preco: c.preco_lim || [1, 200],
+    };
+  }
+
+  function dentro(v, [lo, hi]) {
+    return Math.min(Math.max(Math.round(Number(v) || 0), lo), hi);
+  }
+
+  function totaisEdicao(ed) {
+    const num = (v) => parseInt(v, 10) || 0;
+    return {
+      kg: ed.especies.reduce((a, e) => a + num(e.kg), 0),
+      valor: ed.especies.reduce((a, e) => a + num(e.kg) * num(e.valor), 0),
+    };
+  }
+
   function paintEdicao(el, s, m, r) {
     const ed = S.edit;
     const usados = new Set(ed.especies.map((e) => e.nome));
-    const kgMin = S.meta.kg_min || 5;
-    const kgMax = S.meta.kg_max || 22;
-    const total = ed.especies.reduce((a, e) => a + (parseInt(e.kg, 10) || 0), 0);
+    const tot = totaisEdicao(ed);
     const ativasN = especiesAtivasNomes();
     const podeAdd = ed.especies.length < ativasN.length;
     el.innerHTML = `
       <div class="im-det-head">
         <div class="im-det-title">Editar ${esc(titulo(m))}/${esc(S.ano)}</div>
-        <div class="im-det-meta">Regras do cérebro: ${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · ${kgMin}–${kgMax} kg inteiros · valor = preço varejo</div>
+        <div class="im-det-meta">Você decide dias, peixe, kg e preço: o que salvar aqui é o que fica gravado. ${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · limites de cada peixe ao lado</div>
       </div>
       <div class="im-edit-top">
         <label class="im-inline">Dias de pesca
@@ -902,20 +990,26 @@
         </label>
       </div>
       <table class="im-esp-table">
-        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th></th></tr></thead>
+        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th class="im-num">R$/kg</th><th class="im-num">Total</th><th>Limites</th><th></th></tr></thead>
         <tbody>
-          ${ed.especies.map((e, i) => `
+          ${ed.especies.map((e, i) => {
+            const lim = limitesDe(e.nome);
+            return `
             <tr>
               <td class="im-num">${i + 1}</td>
               <td><select data-ed-nome="${i}">${especieOpts(e.nome, usados)}</select></td>
-              <td class="im-num"><input type="number" data-ed-kg="${i}" min="${kgMin}" max="${kgMax}" value="${esc(e.kg)}" /></td>
+              <td class="im-num"><input type="number" data-ed-kg="${i}" min="${lim.kg[0]}" max="${lim.kg[1]}" step="1" value="${esc(e.kg)}" /></td>
+              <td class="im-num"><input type="number" data-ed-valor="${i}" min="${lim.preco[0]}" max="${lim.preco[1]}" step="1" value="${esc(Math.round(Number(e.valor) || 0))}" /></td>
+              <td class="im-num" data-ed-total="${i}">R$ ${fmtMoney((parseInt(e.kg, 10) || 0) * (parseInt(e.valor, 10) || 0))}</td>
+              <td class="im-ed-lim">${lim.kg[0]}–${lim.kg[1]} kg · R$ ${lim.preco[0]}–${lim.preco[1]}</td>
               <td>
                 <button type="button" class="btn btn-ghost btn-sm" data-ed-up="${i}" title="Subir">↑</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-ed-del="${i}" title="Remover">✕</button>
               </td>
-            </tr>`).join("")}
+            </tr>`;
+          }).join("")}
         </tbody>
-        <tfoot><tr><td></td><td>${ed.especies.length} espécie(s)</td><td class="im-num" id="im-ed-total">${total}</td><td></td></tr></tfoot>
+        <tfoot><tr><td></td><td>${ed.especies.length} espécie(s)</td><td class="im-num" id="im-ed-total">${tot.kg} kg</td><td></td><td class="im-num" id="im-ed-total-valor">R$ ${fmtMoney(tot.valor)}</td><td></td><td></td></tr></tfoot>
       </table>
       <div class="im-det-actions">
         ${podeAdd ? `<button type="button" class="btn btn-ghost btn-sm" id="im-ed-add">＋ Espécie</button>` : ""}
@@ -927,15 +1021,29 @@
     const syncFromDom = () => {
       ed.dias = el.querySelector("#im-ed-dias")?.value ?? ed.dias;
       ed.municipio = el.querySelector("#im-ed-mun")?.value || ed.municipio;
-      el.querySelectorAll("[data-ed-nome]").forEach((sel) => { ed.especies[+sel.dataset.edNome].nome = sel.value; });
       el.querySelectorAll("[data-ed-kg]").forEach((inp) => { ed.especies[+inp.dataset.edKg].kg = inp.value; });
+      el.querySelectorAll("[data-ed-valor]").forEach((inp) => { ed.especies[+inp.dataset.edValor].valor = inp.value; });
+      el.querySelectorAll("[data-ed-nome]").forEach((sel) => {
+        const e = ed.especies[+sel.dataset.edNome];
+        if (e.nome === sel.value) return;
+        // peixe trocado: o preço do peixe antigo não serve; entra o do peixe novo
+        e.nome = sel.value;
+        const lim = limitesDe(e.nome);
+        e.valor = dentro(catalogoDe(e.nome).preco, lim.preco);
+        e.kg = dentro(e.kg, lim.kg);
+      });
     };
     el.querySelectorAll("[data-ed-nome]").forEach((sel) => sel.addEventListener("change", () => { syncFromDom(); paintDetalhe(); }));
-    // Sem re-render no kg: o "change" dispara no blur e engoliria o clique em Salvar.
-    el.querySelectorAll("[data-ed-kg]").forEach((inp) => inp.addEventListener("input", () => {
+    // Sem re-render ao digitar: o "change" dispara no blur e engoliria o clique em Salvar.
+    el.querySelectorAll("[data-ed-kg], [data-ed-valor]").forEach((inp) => inp.addEventListener("input", () => {
       syncFromDom();
-      const tot = el.querySelector("#im-ed-total");
-      if (tot) tot.textContent = ed.especies.reduce((a, e) => a + (parseInt(e.kg, 10) || 0), 0);
+      const t = totaisEdicao(ed);
+      el.querySelector("#im-ed-total").textContent = `${t.kg} kg`;
+      el.querySelector("#im-ed-total-valor").textContent = `R$ ${fmtMoney(t.valor)}`;
+      ed.especies.forEach((e, i) => {
+        const cel = el.querySelector(`[data-ed-total="${i}"]`);
+        if (cel) cel.textContent = `R$ ${fmtMoney((parseInt(e.kg, 10) || 0) * (parseInt(e.valor, 10) || 0))}`;
+      });
     }));
     el.querySelectorAll("[data-ed-del]").forEach((b) => b.addEventListener("click", () => {
       syncFromDom();
@@ -952,7 +1060,10 @@
       syncFromDom();
       const ativas = new Set(especiesAtivasNomes());
       const livre = (S.meta.catalogo || []).find((c) => ativas.has(c.nome) && !ed.especies.some((e) => e.nome === c.nome));
-      if (livre) ed.especies.push({ nome: livre.nome, kg: 10 });
+      if (livre) {
+        const lim = limitesDe(livre.nome);
+        ed.especies.push({ nome: livre.nome, kg: dentro(10, lim.kg), valor: dentro(livre.preco, lim.preco) });
+      }
       paintDetalhe();
     });
     el.querySelector("#im-ed-cancel")?.addEventListener("click", () => {
@@ -969,7 +1080,7 @@
         mes: m,
         dias: parseInt(ed.dias, 10),
         municipio: ed.municipio,
-        especies: ed.especies.map((e) => ({ nome: e.nome, kg: parseInt(e.kg, 10), valor: e.valor })),
+        especies: ed.especies.map((e) => ({ nome: e.nome, kg: parseInt(e.kg, 10), valor: parseInt(e.valor, 10) })),
       };
       api("salvar_informe_mes", JSON.stringify(payload))
         .then((res) => { if (res && res.ok === false) { S.busy = false; paintDetalhe(); failed(res, "Falha ao salvar."); } })
@@ -1273,6 +1384,7 @@
       toast(`${d.nome} cadastrado (R$ ${fmtMoney(d.preco)}/kg) — já aparece para todos.`, 5200);
       if (S.modalPeixes) openConfigPeixes();
       if (onScreen() && S.tab === "socios") paintTable();
+      if (S.openId) paintDetalhe();
     });
     window.AppEvents.on("informe_precos_salvos", (r) => {
       S.busy = false;
@@ -1285,6 +1397,7 @@
       toast("Faixas salvas. O gerador já sorteia kg e preço dentro delas.", 5200);
       if (S.modalPeixes) openConfigPeixes({ precos: true });
       if (onScreen() && S.tab === "socios") paintTable();
+      if (S.openId) paintDetalhe();
     });
     window.AppEvents.on("informe_faixas_reaplicadas", (r) => {
       S.busy = false;
@@ -1322,6 +1435,7 @@
       );
       if (S.modalPeixes && S.modalPeixes._close) S.modalPeixes._close(false);
       if (onScreen() && S.tab === "socios") paintTable();
+      if (S.openId) paintDetalhe();
     });
   }
 

@@ -20,13 +20,19 @@ def agrupar_por_municipio(
     get_municipio: Callable[[T], Any],
     *,
     sort_nome: Callable[[T], str] | None = None,
+    manter_ordem: bool = False,
 ) -> List[Tuple[str, List[T]]]:
-    """Ordena por município e nome; devolve [(rótulo_município, [itens]), ...]."""
+    """Ordena por município e nome; devolve [(rótulo_município, [itens]), ...].
+
+    Com ``manter_ordem``, dentro de cada município vale a ordem recebida.
+    """
     keyed: List[Tuple[str, str, T]] = []
-    for item in itens:
+    for i, item in enumerate(itens):
         mun = municipio_rotulo(get_municipio(item))
         nome = ""
-        if sort_nome is not None:
+        if manter_ordem:
+            nome = f"{i:08d}"
+        elif sort_nome is not None:
             nome = str(sort_nome(item) or "").strip().lower()
         keyed.append((mun, nome, item))
     keyed.sort(key=lambda t: (t[0] == SEM_MUNICIPIO, t[0], t[1]))

@@ -409,6 +409,10 @@ class FakeClient:
             return [list(rows[0])] if rows else []
         return [list(r) for r in rows[row - 1:]]
 
+    def batch_update_values(self, data, chunk_size=100):
+        for item in data:
+            self.update_values(item["range"], item["values"])
+
     def update_values(self, range_a1, values):
         tab, row = self._split(range_a1)
         rows = self.tabs.setdefault(tab, [])
@@ -929,7 +933,7 @@ def test_api_salvar_informe_especies() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.2"' in theme
+    assert 'APP_VERSION = "2.1.0.3"' in theme
     assert "Pacu" in (ROOT / "controle" / "informe_mensal.py").read_text(encoding="utf-8")
     assert "defeso-pendentes" in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
 

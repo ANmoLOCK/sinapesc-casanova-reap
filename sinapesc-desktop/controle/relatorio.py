@@ -6,7 +6,7 @@ import base64
 import html
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, List, Sequence
+from typing import Any, Iterable, List, Sequence
 
 from controle.relatorio_municipio import (
     agrupar_por_municipio,
@@ -18,6 +18,7 @@ from sheets.models import MESES
 from ui.brand import asset_path
 from ui.formatters import format_cpf, format_nome
 
+from . import relatorio_opcoes as op
 from .calendario import meses_para_texto
 from .pendencias import SituacaoReap, meses_marcados
 
@@ -49,6 +50,80 @@ def _grid(meses: dict) -> str:
     return '<div class="months">' + "".join(cells) + "</div>"
 
 
+COLUNAS_REAP = ("nome", "cpf", "telefone", "municipio", "situacao", "faltando", "meses")
+COLUNAS_REAP_PADRAO = ("nome", "cpf", "telefone", "municipio", "situacao", "meses")
+ROTULOS_REAP = {
+    "nome": "Sócio",
+    "cpf": "CPF",
+    "telefone": "Telefone",
+    "municipio": "Município",
+    "situacao": "Situação",
+    "faltando": "Meses que faltam",
+}
+
+
+def normalizar_colunas_reap(colunas: Any = None) -> List[str]:
+    """Colunas da lista, na ordem do relatório. O nome sempre entra."""
+    if not isinstance(colunas, (list, tuple, set)):
+        return list(COLUNAS_REAP_PADRAO)
+    pedidas = {str(c or "").strip().lower() for c in colunas} | {"nome"}
+    return [c for c in COLUNAS_REAP if c in pedidas]
+
+
+def _tabela_reap(itens: Sequence[SituacaoReap], ano: int, cols: List[str], ap: op.Apresentacao) -> str:
+    def celulas(s: SituacaoReap) -> str:
+        out: List[str] = []
+        for c in cols:
+            if c == "nome":
+                out.append(f'<td class="l">{html.escape(format_nome(s.pessoa.nome))}</td>')
+            elif c == "cpf":
+                out.append(f"<td>{html.escape(format_cpf(s.pessoa.cpf))}</td>")
+            elif c == "telefone":
+                out.append(f"<td>{html.escape(str(getattr(s.pessoa, 'telefone', '') or '') or '—')}</td>")
+            elif c == "municipio":
+                out.append(f'<td class="l">{html.escape(str(getattr(s.pessoa, "municipio", "") or "") or "—")}</td>')
+            elif c == "situacao":
+                out.append(
+                    f'<td class="{"ok" if s.regular else "warn"}">{"Regular" if s.regular else "Pendente"}</td>'
+                )
+            elif c == "faltando":
+                falta = " ".join(m.upper() for m in s.faltando) or "—"
+                out.append(f'<td class="l">{html.escape(falta)}</td>')
+            elif c == "meses":
+                marks = meses_marcados(s.pessoa, ano)
+                out.extend(
+                    f'<td class="{"on" if marks[m] else "off"}">{"✓" if marks[m] else "·"}</td>' for m in MESES
+                )
+        return "".join(out)
+
+    ths = "".join(
+        "".join(f"<th>{m.upper()}</th>" for m in MESES) if c == "meses" else f"<th>{ROTULOS_REAP[c]}</th>"
+        for c in cols
+    )
+    colspan = len(cols) + (len(MESES) - 1 if "meses" in cols else 0) + op.n_colunas_extras(ap)
+    linhas: List[str] = []
+    n = 0
+
+    def linha(s: SituacaoReap) -> None:
+        nonlocal n
+        n += 1
+        linhas.append(f"<tr>{op.td_antes(ap, n)}{celulas(s)}{op.td_depois(ap)}</tr>")
+
+    if op.agrupar(ap, True):
+        grupos = agrupar_por_municipio(
+            list(itens), lambda s: getattr(s.pessoa, "municipio", "") or "", manter_ordem=True
+        )
+        for mun_label, grupo in grupos:
+            linhas.append(html_cabecalho_municipio(mun_label, colspan=colspan))
+            for s in grupo:
+                linha(s)
+    else:
+        for s in itens:
+            linha(s)
+    thead = f"<tr>{op.th_antes(ap)}{ths}{op.th_depois(ap)}</tr>"
+    return f"<table><thead>{thead}</thead><tbody>{''.join(linhas)}</tbody></table>"
+
+
 def montar_html(
     *,
     org_short: str,
@@ -59,8 +134,13 @@ def montar_html(
     titulo: str,
     gerado_em: datetime | None = None,
     individual: bool = False,
+    colunas: Any = None,
+    apresentacao: Any = None,
 ) -> str:
+    """Lista (na ordem recebida) ou comprovante individual."""
     gerado_em = gerado_em or datetime.now()
+    ap = op.normalizar_apresentacao(apresentacao)
+    titulo = op.titulo(ap, titulo)
     logo = logo_data_uri()
     logo_tag = f'<img class="logo" src="{logo}" alt="{html.escape(org_short)}">' if logo else ""
     cal = meses_para_texto(calendario)
@@ -68,14 +148,12 @@ def montar_html(
     n_reg = sum(1 for i in itens if i.regular)
     n_pen = n - n_reg
 
-    rows_html: List[str] = []
     if individual and itens:
         s = itens[0]
         sit = "REGULAR" if s.regular else "PENDENTE"
         sit_cls = "ok" if s.regular else "warn"
         extra = "" if s.regular else f"<p class='faltando'>{html.escape(s.rotulo_faltando)}</p>"
-        rows_html.append(
-            f"""
+        corpo = f"""
             <section class="card">
               <h2>{html.escape(format_nome(s.pessoa.nome))}</h2>
               <p>CPF: {html.escape(format_cpf(s.pessoa.cpf))}</p>
@@ -84,46 +162,8 @@ def montar_html(
               {_grid(meses_marcados(s.pessoa, ano))}
             </section>
             """
-        )
     else:
-        body_rows: List[str] = []
-        grupos = agrupar_por_municipio(
-            list(itens),
-            lambda s: getattr(s.pessoa, "municipio", "") or "",
-            sort_nome=lambda s: format_nome(s.pessoa.nome),
-        )
-        # Sócio | CPF | Telefone | Município | Situação | meses…
-        colspan = 5 + len(MESES)
-        for mun_label, grupo in grupos:
-            body_rows.append(html_cabecalho_municipio(mun_label, colspan=colspan))
-            for s in grupo:
-                sit = "Regular" if s.regular else "Pendente"
-                sit_cls = "ok" if s.regular else "warn"
-                marks = meses_marcados(s.pessoa, ano)
-                tds = "".join(
-                    f'<td class="{"on" if marks[m] else "off"}">{"✓" if marks[m] else "·"}</td>'
-                    for m in MESES
-                )
-                tel = str(getattr(s.pessoa, "telefone", "") or "") or "—"
-                mun = str(getattr(s.pessoa, "municipio", "") or "") or "—"
-                body_rows.append(
-                    "<tr>"
-                    f"<td>{html.escape(format_nome(s.pessoa.nome))}</td>"
-                    f"<td>{html.escape(format_cpf(s.pessoa.cpf))}</td>"
-                    f"<td>{html.escape(tel)}</td>"
-                    f"<td>{html.escape(mun)}</td>"
-                    f'<td class="{sit_cls}">{html.escape(sit)}</td>'
-                    f"{tds}"
-                    "</tr>"
-                )
-        thead = (
-            "<tr><th>Sócio</th><th>CPF</th><th>Telefone</th><th>Município</th><th>Situação</th>"
-            + "".join(f"<th>{m.upper()}</th>" for m in MESES)
-            + "</tr>"
-        )
-        rows_html.append(
-            f"<table><thead>{thead}</thead><tbody>{''.join(body_rows)}</tbody></table>"
-        )
+        corpo = _tabela_reap(itens, ano, normalizar_colunas_reap(colunas), ap)
 
     aviso = (
         "Uso interno da secretaria (somente administrador). "
@@ -152,7 +192,7 @@ def montar_html(
     table {{ border-collapse: collapse; width: 100%; font-size: 12px; }}
     th, td {{ border: 1px solid #B7CDDD; padding: 6px 8px; text-align: center; }}
     th {{ background: #0A2F52; color: #EAF6FC; }}
-    td:first-child, td:nth-child(4) {{ text-align: left; }}
+    td.l {{ text-align: left; }}
     {css_grupo_municipio()}
     .foot {{ margin-top: 18px; color: #5A7388; font-size: 12px; }}
     .disclaimer {{ margin-top: 10px; font-size: 11px; color: #5A7388; }}
@@ -160,6 +200,7 @@ def montar_html(
       body {{ margin: 12px; }}
       .noprint {{ display: none; }}
     }}
+    {op.css(ap)}
   </style>
 </head>
 <body>
@@ -171,10 +212,12 @@ def montar_html(
   Gerado em {html.escape(gerado_em.strftime("%d/%m/%Y %H:%M"))} · CPF completo · uso interno</p>
   </div></div>
   <hr class="gold">
-  {''.join(rows_html)}
+  {corpo}
   <p class="foot">Sócios neste relatório: {n} · Regulares: {n_reg} · Pendentes: {n_pen}</p>
+  {op.rodape_html(ap)}
   <p class="disclaimer">{html.escape(aviso)}</p>
   <p class="noprint sub">Use Imprimir do navegador → «Salvar como PDF» se quiser arquivo.</p>
+  {op.script_imprimir(ap)}
 </body>
 </html>
 """

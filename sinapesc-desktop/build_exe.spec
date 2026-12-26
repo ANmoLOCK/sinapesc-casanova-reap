@@ -23,6 +23,7 @@ hiddenimports = [
     "controle.calendario",
     "controle.pendencias",
     "controle.relatorio",
+    "controle.relatorio_opcoes",
     "controle.defeso",
     "controle.defeso_anexos",
     "controle.defeso_declaracao",

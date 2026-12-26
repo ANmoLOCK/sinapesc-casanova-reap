@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from controle.auditoria import parse_em
 from controle.backup import backup_root
 from controle.consulta_rgp import normalize_situacao, situacao_match_filtro
+from controle import relatorio_opcoes as op
 from controle.relatorio import logo_data_uri
 from controle.relatorio_municipio import (
     agrupar_por_municipio,
@@ -34,7 +35,12 @@ COLUNAS_HTML: List[tuple[str, str]] = [
     ("email", "E-mail"),
     ("uf", "UF"),
     ("codigo_rgp", "Código RGP"),
+    ("atualizado_em", "Atualizado em"),
+    ("reap", "No REAP"),
+    ("defeso", "Entrada no Defeso"),
 ]
+# colunas que dependem das outras planilhas (lidas só quando escolhidas)
+COLUNAS_CRUZADAS = ("reap", "defeso")
 
 COLUNAS_PADRAO_GERAL = ["nome", "cpf", "municipio", "telefone", "situacao", "govbr_senha"]
 COLUNAS_PADRAO_EXPORT = [
@@ -119,8 +125,12 @@ def filtrar_registros_export(
     situacoes: Optional[Sequence[str]] = None,
     com_senha: str = "",
     consulta_periodo: str = "",
+    telefone: str = "",
+    observacao: str = "",
 ) -> List[Any]:
     """Filtra registros para export/relatório.
+
+    ``telefone`` / ``observacao``: "" | "com" | "sem"
 
     ``com_senha``: "" | "any" | "com" | "sem"
     ``consulta_periodo``: "" | "hoje" | "recentes" | "nao_consultados"
@@ -215,6 +225,15 @@ def filtrar_registros_export(
             if not ok:
                 continue
 
+        fora = False
+        for campo, modo in (("telefone", telefone), ("observacao", observacao)):
+            tem = bool(str(getattr(r, campo, "") or "").strip())
+            modo = str(modo or "").strip().lower()
+            if (modo == "com" and not tem) or (modo == "sem" and tem):
+                fora = True
+        if fora:
+            continue
+
         if senha_mode in ("com", "com_senha", "sim"):
             if not str(getattr(r, "govbr_senha", "") or "").strip():
                 continue
@@ -234,7 +253,21 @@ def filtrar_registros_export(
     )
     return out
 
-def _celula(reg: Any, col: str, *, senha_fallback: str = "") -> str:
+def _celula(reg: Any, col: str, *, senha_fallback: str = "", cruz: Optional[Dict[str, Any]] = None) -> str:
+    if col in COLUNAS_CRUZADAS:
+        dados = (cruz or {}).get(col)
+        if dados is None:
+            return "—"
+        from controle.cruzamento import chave_cpf
+
+        cpf = chave_cpf(getattr(reg, "cpf", ""))
+        if col == "reap":
+            return "Sim" if cpf in dados else "Não"
+        if cpf not in dados:
+            return "Sem ficha"
+        return "Com entrada" if dados[cpf] else "Sem entrada"
+    if col == "atualizado_em":
+        return str(getattr(reg, "atualizado_em", "") or "")[:16] or "—"
     if col == "nome":
         return format_nome(str(getattr(reg, "nome", "") or "")) or "—"
     if col == "cpf":
@@ -291,10 +324,17 @@ _CSV_COL_SPECS: List[tuple[str, str]] = [
     ("codigo_rgp", "codigoRgp"),
     ("email", "email"),
     ("govbr_senha", "govbrSenha"),
+    ("atualizado_em", "atualizadoEm"),
+    ("reap", "noReap"),
+    ("defeso", "entradaDefeso"),
 ]
 
 
-def _rows_csv(regs: Sequence[Any], colunas: Optional[Sequence[str]] = None) -> List[List[str]]:
+def _rows_csv(
+    regs: Sequence[Any],
+    colunas: Optional[Sequence[str]] = None,
+    cruz: Optional[Dict[str, Any]] = None,
+) -> List[List[str]]:
     """CSV respeita as mesmas colunas escolhidas no modal (quando informadas)."""
     if colunas is None:
         keys = [k for k, _ in _CSV_COL_SPECS]
@@ -330,7 +370,7 @@ def _rows_csv(regs: Sequence[Any], colunas: Optional[Sequence[str]] = None) -> L
         # CSV: vazio em vez de "—" do HTML
         cells = []
         for k, _ in specs:
-            val = _celula(r, k)
+            val = _celula(r, k, cruz=cruz)
             cells.append("" if val == "—" else val)
         rows.append(cells)
     return rows
@@ -346,7 +386,11 @@ def _html_export(
     modo_geral: bool = False,
     colunas: Optional[Sequence[str]] = None,
     auto_print: bool = True,
+    apresentacao: Any = None,
+    ordenar: str = "",
+    cruz: Optional[Dict[str, Any]] = None,
 ) -> str:
+    ap = op.normalizar_apresentacao(apresentacao)
     logo = logo_data_uri()
     logo_tag = f'<img class="logo" src="{logo}" alt="">' if logo else ""
     cols = _resolver_colunas(colunas, modo_geral=modo_geral)
@@ -364,6 +408,8 @@ def _html_export(
         ("ultima_de", "Última consulta de"),
         ("ultima_ate", "até"),
         ("com_senha", "Senha Gov.br"),
+        ("telefone", "Telefone"),
+        ("observacao", "Observação"),
         ("ids_count", "Selecionados"),
     ):
         v = filtros.get(k)
@@ -377,6 +423,8 @@ def _html_export(
             continue
         if k == "com_senha":
             text = {"com": "somente com senha", "sem": "somente sem senha"}.get(text, text)
+        if k in ("telefone", "observacao"):
+            text = {"com": "somente com", "sem": "somente sem"}.get(text, text)
         if k == "consulta_periodo":
             text = {
                 "hoje": "consultados hoje",
@@ -402,42 +450,35 @@ def _html_export(
             "cada sócio tem a própria senha (quando cadastrada).</p>"
         )
 
-    thead = "".join(f"<th>{html.escape(labels.get(c, c))}</th>" for c in cols)
-    colspan = max(1, len(cols))
+    thead = op.th_antes(ap) + "".join(f"<th>{html.escape(labels.get(c, c))}</th>" for c in cols) + op.th_depois(ap)
+    colspan = max(1, len(cols)) + op.n_colunas_extras(ap)
     trs: List[str] = []
-    # Agrupa por município só quando a coluna município está ativa
-    agrupar = "municipio" in cols
-    regs_list = list(regs)
-    if agrupar:
-        grupos = agrupar_por_municipio(
-            regs_list,
-            lambda r: getattr(r, "municipio", ""),
-            sort_nome=lambda r: format_nome(str(getattr(r, "nome", "") or "")),
+    # Por padrão agrupa por município só quando a coluna município está ativa
+    agrupar = op.agrupar(ap, "municipio" in cols)
+    regs_list = _ordenar_registros(regs, ordenar)
+    n = 0
+
+    def linha(r: Any) -> None:
+        nonlocal n
+        n += 1
+        cells = "".join(
+            f"<td>{html.escape(_celula(r, c, senha_fallback=senha_modulo, cruz=cruz))}</td>" for c in cols
         )
+        trs.append(f"<tr>{op.td_antes(ap, n)}{cells}{op.td_depois(ap)}</tr>")
+
+    if agrupar:
+        grupos = agrupar_por_municipio(regs_list, lambda r: getattr(r, "municipio", ""), manter_ordem=True)
         for mun_label, grupo in grupos:
             trs.append(html_cabecalho_municipio(mun_label, colspan=colspan))
             for r in grupo:
-                cells = "".join(
-                    f"<td>{html.escape(_celula(r, c, senha_fallback=senha_modulo))}</td>" for c in cols
-                )
-                trs.append(f"<tr>{cells}</tr>")
+                linha(r)
     else:
-        regs_list.sort(
-            key=lambda r: format_nome(str(getattr(r, "nome", "") or "")).casefold()
-        )
         for r in regs_list:
-            cells = "".join(
-                f"<td>{html.escape(_celula(r, c, senha_fallback=senha_modulo))}</td>" for c in cols
-            )
-            trs.append(f"<tr>{cells}</tr>")
+            linha(r)
     body = "\n".join(trs) if trs else f'<tr><td colspan="{colspan}">Nenhum registro com os filtros escolhidos.</td></tr>'
     gerado = datetime.now().strftime("%d/%m/%Y %H:%M")
-    titulo = "Relatório geral" if modo_geral else "exportação"
-    print_script = (
-        '<script>window.addEventListener("load", () => setTimeout(() => window.print(), 400));</script>'
-        if auto_print
-        else ""
-    )
+    titulo = op.titulo(ap, "Relatório geral" if modo_geral else "exportação")
+    print_script = op.script_imprimir(ap, padrao=auto_print)
     # filtro_txt é texto puro — escapar só aqui (evita double-escape)
     return f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
@@ -460,6 +501,7 @@ def _html_export(
     .gov {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
     tr:nth-child(even) td {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
   }}
+  {op.css(ap)}
 </style></head><body>
 <div class="head">{logo_tag}<div>
   <h1>{html.escape(org_short)} — Consulta RGP ({html.escape(titulo)})</h1>
@@ -475,8 +517,27 @@ def _html_export(
 {body}
 </tbody>
 </table>
+{op.rodape_html(ap)}
 {print_script}
 </body></html>"""
+
+
+ORDENS = ("nome", "situacao", "ultima_consulta")
+
+
+def _ordenar_registros(regs: Sequence[Any], ordenar: str = "") -> List[Any]:
+    """nome (padrão) · situacao · ultima_consulta (mais recente primeiro)."""
+    nome = lambda r: format_nome(str(getattr(r, "nome", "") or "")).casefold()  # noqa: E731
+    lista = sorted(regs, key=nome)
+    if ordenar == "situacao":
+        lista.sort(key=lambda r: normalize_situacao(getattr(r, "situacao_rgp", "") or "").casefold())
+    elif ordenar == "ultima_consulta":
+        vazio = datetime.min
+        lista.sort(
+            key=lambda r: _parse_stamp_registro(str(getattr(r, "ultima_consulta_em", "") or "")) or vazio,
+            reverse=True,
+        )
+    return lista
 
 
 def exportar_consulta_rgp(
@@ -500,6 +561,11 @@ def exportar_consulta_rgp(
     govbr_senha: str = "",
     modo_geral: bool = False,
     escopo: str = "",
+    telefone: str = "",
+    observacao: str = "",
+    ordenar: str = "",
+    apresentacao: Any = None,
+    cruz: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Gera CSV e/ou HTML. Retorna paths e contagem."""
     formatos = [str(f).lower() for f in (formatos or ("csv", "html"))]
@@ -517,7 +583,10 @@ def exportar_consulta_rgp(
         situacoes=situacoes,
         com_senha=com_senha,
         consulta_periodo=consulta_periodo,
+        telefone=telefone,
+        observacao=observacao,
     )
+    filtrados = _ordenar_registros(filtrados, ordenar)
     cols = _resolver_colunas(colunas, modo_geral=modo_geral)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
     pasta = pasta_export_consulta()
@@ -541,6 +610,8 @@ def exportar_consulta_rgp(
             "ultima_de": ultima_de or "",
             "ultima_ate": ultima_ate or "",
             "com_senha": (com_senha or "").strip(),
+            "telefone": (telefone or "").strip(),
+            "observacao": (observacao or "").strip(),
             "ids_count": len(id_list) if id_list else "",
         },
     }
@@ -548,7 +619,7 @@ def exportar_consulta_rgp(
         csv_path = pasta / f"consulta-rgp-{stamp}.csv"
         with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
             writer = csv.writer(fh)
-            for row in _rows_csv(filtrados, colunas=cols):
+            for row in _rows_csv(filtrados, colunas=cols, cruz=cruz):
                 writer.writerow(row)
         out["csv_path"] = str(csv_path)
     if "html" in formatos:
@@ -564,6 +635,9 @@ def exportar_consulta_rgp(
                 modo_geral=modo_geral,
                 colunas=cols,
                 auto_print=bool(auto_print),
+                apresentacao=apresentacao,
+                ordenar=ordenar,
+                cruz=cruz,
             ),
             encoding="utf-8",
         )

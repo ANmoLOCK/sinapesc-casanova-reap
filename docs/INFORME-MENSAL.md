@@ -103,11 +103,12 @@ O sistema **não salva** se a edição quebrar uma regra do mês:
 - dias entre **16 e 21**;
 - **4, 5, 6 ou 8** espécies (a quantidade pode sair do plano; se ficar igual à do mês vizinho ou passar do limite do ano, aparece aviso);
 - só peixes do catálogo, sem repetir no mesmo mês;
-- kg **inteiro entre 5 e 22**;
+- kg **inteiro entre 5 e 22**, ou dentro da faixa que o admin salvou para o peixe;
+- preço (R$/kg) **inteiro entre R$ 11 e R$ 200**, ou dentro da faixa do admin;
 - os kg não podem ser todos iguais;
 - o conjunto espécies + kg não pode ser igual ao de outro mês do mesmo sócio.
 
-O **valor** não se digita: ao editar, o preço gerado é mantido se estiver na faixa do mês; senão volta ao preço de referência do mês.
+O **preço** de cada peixe se digita na coluna **R$/kg**, ao lado do kg, e o que for salvo é o que fica gravado. A coluna **Limites** mostra o que aquele peixe aceita. Ao trocar o peixe da linha, o preço passa a ser o do peixe novo. Se um valor estiver fora do limite, o programa avisa e não salva (antes trocava o preço sem avisar).
 
 ## 5. Regras do cérebro
 

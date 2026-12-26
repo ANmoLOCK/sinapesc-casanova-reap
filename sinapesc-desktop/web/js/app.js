@@ -1502,7 +1502,8 @@
       const cpf = String(parts[1] || "").replace(/^"|"$/g, "").trim();
       const municipio = String(parts[2] || "").replace(/^"|"$/g, "").trim();
       const telefone = String(parts[3] || "").replace(/^"|"$/g, "").trim();
-      if (nome || cpf) itens.push({ nome, cpf, municipio, telefone });
+      const senha = String(parts[4] || "").replace(/^"|"$/g, "").trim();
+      if (nome || cpf) itens.push({ nome, cpf, municipio, telefone, senha });
     });
     return itens;
   }
@@ -1511,20 +1512,20 @@
     const backdrop = createModal(`
       <div class="modal-head">Cadastro em lote — Consulta RGP</div>
       <div class="modal-body">
-        <p class="page-sub">Uma linha = um sócio. Município e número são opcionais. Gravação em lote (não estoura cota do Sheets em ~500).</p>
+        <p class="page-sub">Uma linha = um sócio. Município, número e senha Gov.br são opcionais; em branco, não apagam o que já está cadastrado. Gravação em lote (não estoura cota do Sheets em ~500).</p>
         <div class="btn-row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-primary btn-sm" id="rgp-l-file">📂 Importar PDF / XLS / TXT…</button>
           <span class="page-sub" style="margin:0">ou cole/edite abaixo</span>
         </div>
-        <label>Colar lista (Nome;CPF;Município;Número — uma pessoa por linha)</label>
-        <textarea id="rgp-l-paste" placeholder="Maria Silva;105.205.585-45;Casa Nova;(74) 99999-0000"></textarea>
+        <label>Colar lista (Nome;CPF;Município;Número;Senha Gov.br — uma pessoa por linha)</label>
+        <textarea id="rgp-l-paste" placeholder="Maria Silva;105.205.585-45;Casa Nova;(74) 99999-0000;senha123"></textarea>
         <div class="btn-row" style="margin:6px 0 8px">
           <button type="button" class="btn btn-ghost btn-sm" id="rgp-l-paste-btn">Colar nas linhas</button>
           <button type="button" class="btn btn-ghost btn-sm" id="rgp-l-add">+ Linha</button>
           <button type="button" class="btn btn-ghost btn-sm" id="rgp-l-add-10">+ 10 linhas</button>
         </div>
-        <div class="lote-head">
-          <span>Nome completo</span><span>CPF</span><span>Município</span><span>Número</span><span></span>
+        <div class="lote-head lote-6">
+          <span>Nome completo</span><span>CPF</span><span>Município</span><span>Número</span><span>Senha Gov.br</span><span></span>
         </div>
         <div class="lote-rows" id="rgp-l-rows"></div>
         <p class="page-sub" id="rgp-l-status"></p>
@@ -1548,31 +1549,32 @@
           : String(r.querySelector(".l-cpf").value || "").replace(/\D/g, "").slice(0, 11)),
         municipio: (r.querySelector(".l-mun")?.value || "").trim(),
         telefone: (r.querySelector(".l-tel")?.value || "").trim(),
+        govbr_senha: (r.querySelector(".l-senha")?.value || "").trim(),
       })).filter((r) => r.nome.trim() || r.cpf.trim());
     }
 
     function persistDraft() {
       try {
-        localStorage.setItem("sinapesc_rgp_lote_draft", JSON.stringify({ rows: collectRows() }));
+        // a senha não vai para o rascunho guardado neste computador
+        const rows = collectRows().map(({ govbr_senha: _s, ...resto }) => resto);
+        localStorage.setItem("sinapesc_rgp_lote_draft", JSON.stringify({ rows }));
       } catch (_e) {}
     }
 
-    function addRow(nome = "", cpf = "", municipio = "", telefone = "") {
+    function addRow(nome = "", cpf = "", municipio = "", telefone = "", senha = "") {
       const row = document.createElement("div");
-      row.className = "lote-row";
+      row.className = "lote-row lote-6";
       row.innerHTML = `
         <input class="l-nome" value="${esc(formatNome(nome))}" placeholder="Nome completo" />
         <input class="l-cpf" value="${esc(formatCpfInput(cpf))}" placeholder="000.000.000-00" maxlength="14" />
         <input class="l-mun" value="${esc(municipio)}" placeholder="Município" />
         <input class="l-tel" value="${esc(telefone)}" placeholder="Número" />
+        <input class="l-senha" value="${esc(senha)}" placeholder="Senha Gov.br" autocomplete="off" spellcheck="false" />
         <button type="button" class="icon-btn danger l-del">🗑</button>
       `;
       row.querySelector(".l-del").addEventListener("click", () => {
         if (host.children.length <= 1) {
-          row.querySelector(".l-nome").value = "";
-          row.querySelector(".l-cpf").value = "";
-          if (row.querySelector(".l-mun")) row.querySelector(".l-mun").value = "";
-          if (row.querySelector(".l-tel")) row.querySelector(".l-tel").value = "";
+          row.querySelectorAll("input").forEach((inp) => { inp.value = ""; });
           persistDraft();
           return;
         }
@@ -1605,11 +1607,11 @@
     backdrop.querySelector("#rgp-l-paste-btn").addEventListener("click", () => {
       const itens = parseLoteText(backdrop.querySelector("#rgp-l-paste").value);
       if (!itens.length) {
-        toast("Cole linhas no formato Nome;CPF;Município;Número.");
+        toast("Cole linhas no formato Nome;CPF;Município;Número;Senha Gov.br.");
         return;
       }
       host.innerHTML = "";
-      itens.forEach((r) => addRow(r.nome, r.cpf, r.municipio || "", r.telefone || ""));
+      itens.forEach((r) => addRow(r.nome, r.cpf, r.municipio || "", r.telefone || "", r.senha || ""));
       persistDraft();
       statusEl.textContent = `${itens.length} linha(s) coladas.`;
     });
@@ -2012,48 +2014,204 @@
     api("marcar_meses_massa", data.ano, data.calendario, ids, false);
   }
 
+  // ---- relatórios HTML: colunas e bloco «Apresentação» iguais em todos os módulos ----
+
+  function relLembrado(modulo) {
+    try { return JSON.parse(localStorage.getItem(`sinapesc_rel_${modulo}`) || "{}") || {}; } catch (_e) { return {}; }
+  }
+
+  /** opcoes.agrupar / opcoes.tabela = false escondem o que não existe naquele relatório. */
+  function relApresentacaoHtml(modulo, opcoes = {}) {
+    const m = relLembrado(modulo).apresentacao || {};
+    const ck = (id, label, on) => `<label class="pacote-check filter-check"><input type="checkbox" data-rel="${id}" ${on ? "checked" : ""} /> ${label}</label>`;
+    const letra = m.letra || "normal";
+    return `
+      <div class="rel-ap">
+        <p class="rel-secao">Apresentação</p>
+        <label>Título do relatório (opcional)</label>
+        <input type="text" data-rel="titulo" maxlength="120" placeholder="Em branco, usa o título padrão" />
+        <div class="rel-grid">
+          ${opcoes.agrupar === false ? "" : ck("agrupar", "Agrupar por município", m.agrupar ?? true)}
+          ${opcoes.tabela === false ? "" : ck("numerar", "Numerar as linhas", !!m.numerar)}
+          ${opcoes.tabela === false ? "" : ck("assinatura", "Coluna em branco para assinatura", !!m.assinatura)}
+          ${ck("paisagem", "Folha deitada (paisagem)", !!m.paisagem)}
+          ${ck("imprimir", "Abrir já na impressão", m.imprimir ?? !!opcoes.imprimirPadrao)}
+          <label class="filter-wrap">Tamanho da letra
+            <select data-rel="letra">
+              ${[["pequena", "Pequena"], ["normal", "Normal"], ["grande", "Grande"]].map(([v, t]) => `<option value="${v}" ${v === letra ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        <label>Texto no rodapé (opcional)</label>
+        <input type="text" data-rel="rodape" maxlength="300" placeholder="Ex.: Conferido por ________ em __/__/____" value="${esc(m.rodape || "")}" />
+      </div>`;
+  }
+
+  function relLerApresentacao(root) {
+    const campo = (id) => root.querySelector(`.rel-ap [data-rel="${id}"]`);
+    const ap = {
+      titulo: campo("titulo").value.trim(),
+      letra: campo("letra").value,
+      rodape: campo("rodape").value.trim(),
+    };
+    ["agrupar", "numerar", "assinatura", "paisagem", "imprimir"].forEach((k) => {
+      if (campo(k)) ap[k] = campo(k).checked;
+    });
+    return ap;
+  }
+
+  /** defs: [[id, rótulo, obrigatória?]]. Lembra a última escolha do módulo. */
+  function relColunasHtml(modulo, defs, padrao) {
+    const salvas = relLembrado(modulo).colunas;
+    const validas = new Set(defs.map((d) => d[0]));
+    const on = new Set((Array.isArray(salvas) && salvas.some((c) => validas.has(c)) ? salvas : padrao));
+    return `
+      <div class="rel-cols" data-rel-padrao="${esc(padrao.join(","))}">
+        <p class="rel-secao">Colunas
+          <button type="button" class="rgp-link" data-rel-cols="todas">todas</button> ·
+          <button type="button" class="rgp-link" data-rel-cols="padrao">padrão</button>
+        </p>
+        <div class="rel-grid">
+          ${defs.map(([id, label, fixa]) => `
+            <label class="pacote-check filter-check">
+              <input type="checkbox" data-rel-col="${id}" ${fixa ? "checked disabled" : (on.has(id) ? "checked" : "")} /> ${esc(label)}${fixa ? " (sempre)" : ""}
+            </label>`).join("")}
+        </div>
+      </div>`;
+  }
+
+  function relBindColunas(root) {
+    const box = root.querySelector(".rel-cols");
+    if (!box) return;
+    const padrao = new Set((box.dataset.relPadrao || "").split(","));
+    box.querySelectorAll("[data-rel-cols]").forEach((b) => b.addEventListener("click", () => {
+      box.querySelectorAll("[data-rel-col]:not(:disabled)").forEach((c) => {
+        c.checked = b.dataset.relCols === "todas" || padrao.has(c.dataset.relCol);
+      });
+    }));
+  }
+
+  function relLerColunas(root) {
+    return [...root.querySelectorAll(".rel-cols [data-rel-col]:checked")].map((c) => c.dataset.relCol);
+  }
+
+  /** Lê apresentação (e colunas, se houver) e guarda como padrão da próxima vez. */
+  function relLer(modulo, root) {
+    const dados = { apresentacao: relLerApresentacao(root) };
+    if (root.querySelector(".rel-cols")) dados.colunas = relLerColunas(root);
+    try {
+      localStorage.setItem(`sinapesc_rel_${modulo}`, JSON.stringify({
+        ...dados, apresentacao: { ...dados.apresentacao, titulo: "" },
+      }));
+    } catch (_e) { /* sem espaço: só não lembra */ }
+    return dados;
+  }
+
+  /** Lista de caixas de marcar com «todos · limpar». Nada marcado = sem filtro. */
+  function relChecksHtml(nome, titulo, itens) {
+    return `
+      <p class="rel-secao">${titulo}
+        <button type="button" class="rgp-link" data-rel-marcar="${nome}:1">todos</button> ·
+        <button type="button" class="rgp-link" data-rel-marcar="${nome}:0">limpar</button>
+      </p>
+      <div class="rel-grid rel-grid-compacta">
+        ${itens.length
+          ? itens.map(([v, t]) => `<label class="pacote-check filter-check"><input type="checkbox" data-rel-lista="${nome}" value="${esc(v)}" /> ${esc(t)}</label>`).join("")
+          : `<span class="page-sub">Nada cadastrado.</span>`}
+      </div>`;
+  }
+
+  function relBindChecks(root) {
+    root.querySelectorAll("[data-rel-marcar]").forEach((b) => b.addEventListener("click", () => {
+      const [nome, on] = b.dataset.relMarcar.split(":");
+      root.querySelectorAll(`[data-rel-lista="${nome}"]`).forEach((c) => { c.checked = on === "1"; });
+    }));
+  }
+
+  function relLerChecks(root, nome) {
+    return [...root.querySelectorAll(`[data-rel-lista="${nome}"]:checked`)].map((c) => c.value);
+  }
+
+  window.sinapescRelatorio = {
+    apresentacaoHtml: relApresentacaoHtml,
+    colunasHtml: relColunasHtml,
+    checksHtml: relChecksHtml,
+    bind(root) { relBindColunas(root); relBindChecks(root); },
+    ler: relLer,
+    lerChecks: relLerChecks,
+  };
+  window.sinapescBusca = combinaBusca;
+
   function renderRelatorio() {
     const ano = new Date().getFullYear();
     if (!state.adminLocalidades?.length && state.loggedIn) loadPessoas();
     const locs = state.adminLocalidades || [];
+    const sel = (id, opts) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
     setPage(`
       <h1 class="page-title">Relatório de conformidade REAP</h1>
-      <p class="page-sub">Somente administrador. CPF completo. Imprimir → PDF. Consulta pública continua mascarada.</p>
-      <div class="form-panel" style="margin-top:10px">
+      <p class="page-sub">Somente administrador. CPF completo. Abre no navegador para imprimir ou salvar em PDF. Consulta pública continua mascarada.</p>
+      <div class="form-panel rel-painel" style="margin-top:10px">
         <div class="inline-row">
           <label>Ano</label>
           <input type="number" id="rel-ano" value="${ano}" />
-          <label><input type="radio" name="rel-modo" value="diretoria" checked /> Diretoria (todos)</label>
+          <label><input type="radio" name="rel-modo" value="diretoria" checked /> Lista de sócios</label>
           <label><input type="radio" name="rel-modo" value="individual" /> Comprovante individual</label>
         </div>
-        <div class="inline-row" style="margin-top:8px">
-          <label class="filter-wrap">Localidade
-            <select id="rel-localidade">
-              <option value="">Todas</option>
-              ${locs.map((loc) => `
-                <option value="${esc(loc)}" ${loc === state.relLocalidade ? "selected" : ""}>${esc(loc)}</option>
-              `).join("")}
-            </select>
-          </label>
+        <label id="rel-busca-label">Buscar (nome, CPF ou telefone) — opcional</label>
+        <input id="rel-busca" type="search" />
+        <div id="rel-lista-opcoes">
+          <p class="rel-secao">Quem entra</p>
+          <div class="rel-grid">
+            <label class="filter-wrap">Situação ${sel("rel-situacao", [["todos", "Todos"], ["pendentes", "Só pendentes"], ["regulares", "Só regulares"]])}</label>
+            <label class="filter-wrap">Telefone ${sel("rel-telefone", [["todos", "Todos"], ["com", "Com telefone"], ["sem", "Sem telefone"]])}</label>
+            <label class="filter-wrap">Ordenar por ${sel("rel-ordenar", [["nome", "Nome (A–Z)"], ["pendentes", "Mais meses faltando primeiro"]])}</label>
+          </div>
+          ${relChecksHtml("localidades", "Localidades (nada marcado = todas)", locs.map((l) => [l, l]))}
+          ${relChecksHtml("falta", "Está faltando o mês (nada marcado = não filtra)", mesesKeys().map((m) => [m, m.toUpperCase()]))}
+          ${relColunasHtml("reap", [
+            ["nome", "Sócio", true], ["cpf", "CPF"], ["telefone", "Telefone"], ["municipio", "Município"],
+            ["situacao", "Situação"], ["faltando", "Meses que faltam (texto)"], ["meses", "Grade dos 12 meses"],
+          ], ["nome", "cpf", "telefone", "municipio", "situacao", "meses"])}
         </div>
-        <label>Buscar sócio (comprovante individual)</label>
-        <input id="rel-busca" />
+        ${relApresentacaoHtml("reap")}
         <div class="form-actions">
           <button type="button" class="btn btn-primary" id="rel-gerar">Gerar e abrir HTML</button>
         </div>
       </div>
     `);
-    $("#rel-localidade")?.addEventListener("change", (e) => {
-      state.relLocalidade = e.target.value || "";
-    });
+    const painel = document.querySelector(".rel-painel");
+    window.sinapescRelatorio.bind(painel);
+    const modo = () => document.querySelector('input[name="rel-modo"]:checked')?.value || "diretoria";
+    const pintarModo = () => {
+      const individual = modo() === "individual";
+      $("#rel-lista-opcoes").hidden = individual;
+      $("#rel-busca-label").textContent = individual
+        ? "Buscar o sócio (nome, CPF ou telefone)"
+        : "Buscar (nome, CPF ou telefone) — opcional";
+      ["agrupar", "numerar", "assinatura"].forEach((k) => {
+        const lab = painel.querySelector(`.rel-ap [data-rel="${k}"]`)?.closest("label");
+        if (lab) lab.hidden = individual;
+      });
+    };
+    document.querySelectorAll('input[name="rel-modo"]').forEach((r) => r.addEventListener("change", pintarModo));
+    pintarModo();
     $("#rel-gerar").addEventListener("click", () => {
-      const modo = document.querySelector('input[name="rel-modo"]:checked')?.value || "diretoria";
+      const dados = relLer("reap", painel);
       api(
         "generate_relatorio",
         parseInt($("#rel-ano").value, 10),
-        modo,
+        modo(),
         $("#rel-busca").value,
-        state.relLocalidade || ""
+        "",
+        JSON.stringify({
+          situacao: $("#rel-situacao").value,
+          telefone: $("#rel-telefone").value,
+          ordenar: $("#rel-ordenar").value,
+          localidades: relLerChecks(painel, "localidades"),
+          falta_meses: relLerChecks(painel, "falta"),
+          colunas: dados.colunas,
+          apresentacao: dados.apresentacao,
+        })
       );
     });
   }
@@ -2773,16 +2931,13 @@
       <select id="${id}" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:13px;background:#fff">
         ${opts.map(([v, lab]) => `<option value="${esc(v)}" ${String(cur) === String(v) ? "selected" : ""}>${esc(lab)}</option>`).join("")}
       </select>`;
-    const colOpts = [
-      { id: "nome", label: "Nome", locked: true },
-      { id: "cpf", label: "CPF" },
-      { id: "telefone", label: "Telefone (REAP)" },
-      { id: "municipio", label: "Município (REAP)" },
-      { id: "endereco", label: "Endereço (Defeso)" },
-      { id: "parcelas", label: "Parcelas" },
-      { id: "entrada", label: "Entrada confirmada" },
-      { id: "observacao", label: "Observação" },
+    const colDefs = [
+      ["nome", "Nome", true], ["cpf", "CPF"], ["telefone", "Telefone (REAP)"], ["municipio", "Município (REAP)"],
+      ["endereco", "Endereço (Defeso)"], ["parcelas", "Parcelas"], ["entrada", "Entrada confirmada"],
+      ["observacao", "Observação"], ["rg", "RG"], ["email", "E-mail"], ["status", "Status da ficha"],
+      ["lotes", "Lotes"], ["documentos", "Documentos anexos"], ["atualizado", "Atualizado em"],
     ];
+    const lotes = (state.lotes?.defeso || []).map((x) => x.nome);
     const entradaCur = state.defesoSomenteConfirmadas
       ? "sim"
       : (state.defesoSomentePendentesEntrada ? "nao" : "todas");
@@ -2830,7 +2985,15 @@
           </div>
           <div>
             <label>Ordenar por</label>
-            ${sel("dr-ordenar", [["nome", "Nome (A–Z)"], ["recente", "Mais recente"]], "nome")}
+            ${sel("dr-ordenar", [["nome", "Nome (A–Z)"], ["recente", "Alterados por último"], ["pendentes", "Entrada pendente primeiro"]], "nome")}
+          </div>
+          <div>
+            <label>Lote</label>
+            ${sel("dr-lote", [["", "Todos os lotes"], ...lotes.map((l) => [l, l])], state.defesoLote || "")}
+          </div>
+          <div>
+            <label>Ficha</label>
+            ${sel("dr-ficha", [["todas", "Todos"], ["com", "Só quem tem ficha"], ["sem", "Só quem não tem ficha"]], "todas")}
           </div>
         </div>
         <label style="margin-top:10px">Busca (nome, CPF ou observação)</label>
@@ -2841,29 +3004,21 @@
           <label class="pacote-check filter-check"><input type="checkbox" id="dr-doc-pesca" /> Carteira de pesca</label>
           <label class="pacote-check filter-check"><input type="checkbox" id="dr-doc-caf" /> CAF</label>
         </div>
-        <p style="margin:14px 0 6px;font-size:12px;font-weight:700;color:var(--muted)">Colunas no relatório</p>
-        <p class="page-sub" style="margin:0 0 8px">Desmarcar Município remove a coluna e o agrupamento «MUNICÍPIO — …» do HTML.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px">
-          ${colOpts.map((c) => `
-            <label class="pacote-check filter-check">
-              <input type="checkbox" class="dr-col" value="${c.id}" ${c.locked ? "checked disabled" : "checked"} />
-              ${esc(c.label)}${c.locked ? " (obrigatório)" : ""}
-            </label>
-          `).join("")}
-        </div>
+        ${relColunasHtml("defeso", colDefs, ["nome", "cpf", "telefone", "municipio", "endereco", "parcelas", "entrada", "observacao"])}
+        ${relApresentacaoHtml("defeso")}
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
         <button type="button" class="btn btn-primary" id="dr-gerar">Gerar relatório</button>
       </div>
     `, "modal-wide");
+    window.sinapescRelatorio.bind(backdrop);
     backdrop.querySelector("#dr-gerar")?.addEventListener("click", () => {
-      const colunas = {};
-      backdrop.querySelectorAll(".dr-col").forEach((cb) => {
-        colunas[cb.value] = !!cb.checked || cb.value === "nome";
-      });
-      colunas.nome = true;
+      const dados = relLer("defeso", backdrop);
+      const colunas = dados.colunas;
       const filtros = {
+        lote: backdrop.querySelector("#dr-lote")?.value || "",
+        ficha: backdrop.querySelector("#dr-ficha")?.value || "todas",
         localidade: backdrop.querySelector("#dr-localidade")?.value || "",
         uf: (backdrop.querySelector("#dr-uf")?.value || "").trim().toUpperCase(),
         entrada: backdrop.querySelector("#dr-entrada")?.value || "todas",
@@ -2885,7 +3040,8 @@
         filtros.entrada === "sim",
         filtros.parcela === "com",
         JSON.stringify(colunas),
-        JSON.stringify(filtros)
+        JSON.stringify(filtros),
+        JSON.stringify(dados.apresentacao)
       );
     });
   }

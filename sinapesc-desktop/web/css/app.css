@@ -2190,3 +2190,22 @@ body.screen-rgp .footer-legal {
   white-space: nowrap;
 }
 .cruz-tag.on { background: #FFC857; border-color: #E0A526; color: #4A3200; }
+
+/* Cadastro em lote da Consulta RGP: coluna a mais para a senha Gov.br */
+.lote-head.lote-6, .lote-row.lote-6 {
+  grid-template-columns: minmax(120px, 1.4fr) 130px minmax(80px, 0.9fr) minmax(90px, 0.9fr) minmax(90px, 0.9fr) 36px;
+}
+
+/* Relatórios HTML: seções, colunas e «Apresentação» (iguais em todos os módulos) */
+.rel-secao { margin: 14px 0 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.rel-secao .rgp-link { font-weight: 600; font-size: 12px; padding: 0 2px; }
+.rel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; align-items: center; }
+.rel-grid-compacta { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); max-height: 132px; overflow: auto; }
+.rel-grid .filter-wrap { display: flex; align-items: center; gap: 6px; }
+.rel-grid .filter-wrap select { flex: 1; min-width: 0; }
+.rel-ap input[type="text"], .rel-painel input[type="search"] { width: 100%; }
+.rel-ap [hidden], .rel-painel [hidden] { display: none !important; }
+.rel-grid .pacote-check, .rel-ap .pacote-check, .rgp-rel-body .rel-grid label.pacote-check {
+  display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-weight: 400;
+}
+.rel-grid .pacote-check input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; }

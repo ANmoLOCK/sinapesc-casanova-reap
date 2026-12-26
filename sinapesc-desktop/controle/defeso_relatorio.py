@@ -16,6 +16,8 @@ from controle.defeso import (
     parcelas_para_relatorio,
     tem_parcela_preenchida,
 )
+from controle import relatorio_opcoes as op
+from controle.lotes import lotes_efetivos, normalizar_nome_lote
 from controle.relatorio import logo_data_uri, pasta_relatorios
 from controle.relatorio_municipio import (
     agrupar_por_municipio,
@@ -24,7 +26,7 @@ from controle.relatorio_municipio import (
 )
 from ui.formatters import display_nome, format_cpf, only_digits
 
-COLUNAS_DEFESO_TODAS = (
+COLUNAS_DEFESO_PADRAO = (
     "nome",
     "cpf",
     "telefone",
@@ -34,6 +36,31 @@ COLUNAS_DEFESO_TODAS = (
     "entrada",
     "observacao",
 )
+COLUNAS_DEFESO_TODAS = COLUNAS_DEFESO_PADRAO + (
+    "rg",
+    "email",
+    "status",
+    "lotes",
+    "documentos",
+    "atualizado",
+)
+ROTULOS_DEFESO = {
+    "nome": "Nome",
+    "cpf": "CPF",
+    "telefone": "Telefone (REAP)",
+    "municipio": "Município (REAP)",
+    "endereco": "Endereço (Defeso)",
+    "parcelas": "Parcelas",
+    "entrada": "Entrada",
+    "observacao": "Observação",
+    "rg": "RG",
+    "email": "E-mail",
+    "status": "Status da ficha",
+    "lotes": "Lotes",
+    "documentos": "Documentos anexos",
+    "atualizado": "Atualizado em",
+}
+STATUS_ROTULO = {"sem_ficha": "Sem ficha", "rascunho": "Rascunho", "salvo": "Salvo"}
 COLUNA_DEFESO_OBRIGATORIA = "nome"
 
 
@@ -43,7 +70,7 @@ def normalize_colunas_defeso(colunas: Any = None) -> List[str]:
     selected: List[str] = []
 
     if colunas is None or colunas == "" or colunas is False:
-        return list(COLUNAS_DEFESO_TODAS)
+        return list(COLUNAS_DEFESO_PADRAO)
 
     if isinstance(colunas, str):
         parts = [p.strip().lower() for p in colunas.replace(";", ",").split(",") if p.strip()]
@@ -62,13 +89,13 @@ def normalize_colunas_defeso(colunas: Any = None) -> List[str]:
             if key in allowed and key not in selected:
                 selected.append(key)
     else:
-        return list(COLUNAS_DEFESO_TODAS)
+        return list(COLUNAS_DEFESO_PADRAO)
 
     if COLUNA_DEFESO_OBRIGATORIA not in selected:
         selected.insert(0, COLUNA_DEFESO_OBRIGATORIA)
     order = {k: i for i, k in enumerate(COLUNAS_DEFESO_TODAS)}
     selected = sorted(set(selected), key=lambda k: order.get(k, 99))
-    return selected or list(COLUNAS_DEFESO_TODAS)
+    return selected or list(COLUNAS_DEFESO_PADRAO)
 
 
 def _flag_doc_on(valor: Any) -> bool:
@@ -129,8 +156,12 @@ def normalize_filtros_defeso(
         observacao = "todos"
 
     ordenar = str(raw.get("ordenar") or "nome").strip().lower()
-    if ordenar not in ("nome", "recente"):
+    if ordenar not in ("nome", "recente", "pendentes"):
         ordenar = "nome"
+
+    ficha = str(raw.get("ficha") or "todas").strip().lower()
+    if ficha not in ("todas", "com", "sem"):
+        ficha = "todas"
 
     return {
         "localidade": loc,
@@ -146,6 +177,8 @@ def normalize_filtros_defeso(
         "doc_carteira": bool(raw.get("doc_carteira")),
         "doc_caf": bool(raw.get("doc_caf")),
         "ordenar": ordenar,
+        "lote": normalizar_nome_lote(raw.get("lote")),
+        "ficha": ficha,
     }
 
 
@@ -189,6 +222,12 @@ def resumo_filtros_defeso(filtros: Dict[str, Any]) -> str:
         docs.append("CAF")
     if docs:
         parts.append("docs: " + "+".join(docs))
+    if filtros.get("lote"):
+        parts.append(str(filtros["lote"]))
+    if filtros.get("ficha") == "com":
+        parts.append("com ficha")
+    elif filtros.get("ficha") == "sem":
+        parts.append("sem ficha")
     if filtros.get("busca"):
         parts.append(f"busca «{filtros['busca']}»")
     return " · ".join(parts)
@@ -213,8 +252,13 @@ def montar_html_defeso(
     gerado_em: datetime | None = None,
     colunas: Any = None,
     filtros_resumo: str = "",
+    apresentacao: Any = None,
+    manter_ordem: bool = False,
 ) -> str:
+    """``manter_ordem``: usa a ordem recebida em vez de reordenar por nome."""
     gerado_em = gerado_em or datetime.now()
+    ap = op.normalizar_apresentacao(apresentacao)
+    titulo = op.titulo(ap, titulo)
     cols = normalize_colunas_defeso(colunas)
     logo = logo_data_uri()
     logo_tag = f'<img class="logo" src="{logo}" alt="{html.escape(org_short)}">' if logo else ""
@@ -222,19 +266,10 @@ def montar_html_defeso(
     if not filtro_txt and localidade:
         filtro_txt = f"Localidade: {localidade}"
     loc_txt = f" · {html.escape(filtro_txt)}" if filtro_txt else ""
-    n = len(itens)
+    n_total = len(itens)
     n_ent = sum(1 for i in itens if i.get("entrada_confirmada"))
 
-    headers = {
-        "nome": "Nome",
-        "cpf": "CPF",
-        "telefone": "Telefone (REAP)",
-        "municipio": "Município (REAP)",
-        "endereco": "Endereço (Defeso)",
-        "parcelas": "Parcelas",
-        "entrada": "Entrada",
-        "observacao": "Observação",
-    }
+    headers = ROTULOS_DEFESO
 
     def cell_for(item: Dict[str, Any], col: str) -> str:
         if col == "nome":
@@ -258,31 +293,53 @@ def montar_html_defeso(
         if col == "observacao":
             obs = html.escape(str(item.get("observacao") or "—")).replace("\n", "<br>")
             return f'<td class="obs">{obs}</td>'
+        if col == "status":
+            st = str(item.get("status") or "")
+            return f"<td>{html.escape(STATUS_ROTULO.get(st, st.capitalize() or '—'))}</td>"
+        if col == "atualizado":
+            return f"<td>{html.escape(str(item.get('atualizado_em') or '—')[:16])}</td>"
+        if col in ("rg", "email", "lotes", "documentos"):
+            return f"<td>{html.escape(str(item.get(col) or '—'))}</td>"
         return "<td>—</td>"
 
     rows: List[str] = []
-    colspan = max(1, len(cols))
-    # Agrupa por município SÓ se a coluna município estiver selecionada.
-    # Caso contrário o cabeçalho «MUNICÍPIO — …» vazava no HTML mesmo com a coluna desligada.
-    agrupar = "municipio" in cols
+    colspan = max(1, len(cols)) + op.n_colunas_extras(ap)
+    # Por padrão agrupa por município só se a coluna município estiver no relatório
+    # (senão o cabeçalho «MUNICÍPIO — …» aparecia com a coluna desligada).
+    agrupar = op.agrupar(ap, "municipio" in cols)
     itens_ord = list(itens)
+    n = 0
+
+    def linha(item: Dict[str, Any]) -> None:
+        nonlocal n
+        n += 1
+        rows.append(
+            f"<tr>{op.td_antes(ap, n)}" + "".join(cell_for(item, c) for c in cols) + f"{op.td_depois(ap)}</tr>"
+        )
+
     if agrupar:
         grupos = agrupar_por_municipio(
             itens_ord,
             lambda item: item.get("municipio") or "",
             sort_nome=lambda item: display_nome(str(item.get("nome") or "")),
+            manter_ordem=manter_ordem,
         )
         for mun_label, grupo in grupos:
             rows.append(html_cabecalho_municipio(mun_label, colspan=colspan))
             for item in grupo:
-                rows.append("<tr>" + "".join(cell_for(item, c) for c in cols) + "</tr>")
+                linha(item)
     else:
-        itens_ord.sort(key=lambda item: display_nome(str(item.get("nome") or "")).casefold())
+        if not manter_ordem:
+            itens_ord.sort(key=lambda item: display_nome(str(item.get("nome") or "")).casefold())
         for item in itens_ord:
-            rows.append("<tr>" + "".join(cell_for(item, c) for c in cols) + "</tr>")
+            linha(item)
 
     ths = "".join(f"<th>{html.escape(headers[c])}</th>" for c in cols if c in headers)
-    table = "<table><thead><tr>" + ths + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+    table = (
+        f"<table><thead><tr>{op.th_antes(ap)}{ths}{op.th_depois(ap)}</tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
 
     aviso_bits = ["Uso interno. Só entram sócios cadastrados na planilha REAP (Pessoas)."]
     if "municipio" in cols or "telefone" in cols:
@@ -321,6 +378,7 @@ def montar_html_defeso(
     .foot {{ margin-top: 18px; color: #5A7388; font-size: 12px; }}
     .disclaimer {{ margin-top: 10px; font-size: 11px; color: #5A7388; }}
     @media print {{ body {{ margin: 12px; }} .noprint {{ display: none; }} }}
+    {op.css(ap)}
   </style>
 </head>
 <body>
@@ -332,9 +390,11 @@ def montar_html_defeso(
   </div></div>
   <hr class="gold">
   {table}
-  <p class="foot">Registros: {n} · Entrada confirmada: {n_ent}</p>
+  <p class="foot">Registros: {n_total} · Entrada confirmada: {n_ent}</p>
+  {op.rodape_html(ap)}
   <p class="disclaimer">{html.escape(aviso)}</p>
   <p class="noprint sub">Use Imprimir do navegador → «Salvar como PDF» se quiser arquivo.</p>
+  {op.script_imprimir(ap)}
 </body>
 </html>
 """
@@ -454,6 +514,14 @@ def itens_defeso_para_relatorio(
         if fcfg["doc_caf"] and not (f and _flag_doc_on(f.tem_caf)):
             continue
 
+        if fcfg["ficha"] == "com" and f is None:
+            continue
+        if fcfg["ficha"] == "sem" and f is not None:
+            continue
+        lotes_f = lotes_efetivos(f.lotes) if f else []
+        if fcfg["lote"] and fcfg["lote"].lower() not in {x.lower() for x in lotes_f}:
+            continue
+
         obs = str(getattr(f, "observacao", "") or "").strip() if f else ""
         if fcfg["observacao"] == "com" and not obs:
             continue
@@ -482,6 +550,14 @@ def itens_defeso_para_relatorio(
                 "atualizado_em": str((f.atualizado_em or f.criado_em) if f else "") or "",
                 "uf": str(f.uf or "").strip().upper()[:2] if f else "",
                 "tem_ficha": bool(f),
+                "rg": str(f.rg or "").strip() if f else "",
+                "email": str(f.email or "").strip() if f else "",
+                "lotes": ", ".join(lotes_f),
+                "documentos": " · ".join(
+                    rotulo
+                    for rotulo, campo in (("Identidade", "tem_identidade"), ("Carteira de pesca", "tem_carteira_pesca"), ("CAF", "tem_caf"))
+                    if f and _flag_doc_on(getattr(f, campo, ""))
+                ),
             }
         )
 
@@ -495,6 +571,8 @@ def itens_defeso_para_relatorio(
             ),
             reverse=True,
         )
+    elif fcfg["ordenar"] == "pendentes":
+        out.sort(key=lambda r: (bool(r.get("entrada_confirmada")), str(r.get("nome") or "").lower()))
     else:
         out.sort(key=lambda r: str(r.get("nome") or "").lower())
     return out
