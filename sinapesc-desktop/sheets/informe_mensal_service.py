@@ -123,10 +123,11 @@ class InformeMensalService:
             if not r or not str(r[0]).strip():
                 continue
             k = _chave_peixe(r[0])
-            if not k or k in por:
+            if not k:
                 continue
-            por[k] = list(r)
-            ordem.append(k)
+            if k not in por:
+                ordem.append(k)
+            por[k] = list(r)  # peixe repetido na aba: vale a última linha, como na leitura
         espelho: List[Tuple[str, float]] = []
         for item in itens:
             if isinstance(item, dict):
@@ -145,7 +146,9 @@ class InformeMensalService:
                 return str(linha[i]) if len(linha) > i and linha[i] is not None else ""
 
             if preco is None or str(preco).strip() == "":
-                preco_txt = antigo_cel(1)
+                # faixa de preço apagada: o meio dela não pode sobrar como preço base
+                apagou = tem_faixa and faixas.get("preco_min") in (None, "") and antigo_cel(6)
+                preco_txt = "" if apagou else antigo_cel(1)
             else:
                 preco_txt = str(int(round(float(preco))))
             if tem_faixa:
@@ -162,7 +165,10 @@ class InformeMensalService:
             if preco_txt:
                 espelho.append((nome, float(preco_txt)))
         if ordem:
-            self.client.update_values(f"{PRECOS_TAB}!A2", [por[k][:8] for k in ordem])
+            linhas = [(list(por[k]) + [""] * 8)[:8] for k in ordem]
+            # limpa as linhas que sobraram (repetidas), senão o valor antigo voltaria a valer
+            linhas += [[""] * 8 for _ in range(len(rows) - len(linhas))]
+            self.client.update_values(f"{PRECOS_TAB}!A2", linhas)
         if espelho:
             self._espelhar_preco_cadastro(espelho)
 

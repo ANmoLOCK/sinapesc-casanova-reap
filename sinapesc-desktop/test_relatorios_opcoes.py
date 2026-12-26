@@ -237,20 +237,21 @@ class InformeTest(unittest.TestCase):
 
     def test_fora_do_limite_avisa_e_nao_troca_calado(self) -> None:
         esp = [dict(e) for e in self.mes["especies"]]
-        esp[0]["valor"] = 3
+        esp[0]["valor"] = 500
         r, _ = self._salvar(esp)
         self.assertFalse(r["ok"])
         self.assertIn("preço deve ficar entre", r["error"])
         self.api.salvar_informe_precos(json.dumps({"precos": [
             {"nome": esp[0]["nome"], "kg_min": 1, "kg_max": 40, "preco_min": 2, "preco_max": 5},
         ]}))
+        esp[0]["valor"] = 90  # fora da tabela: o digitado manda
         esp[0]["kg"] = 33
         _, res = self._salvar(esp)
         self.assertTrue(res["ok"], res)
         primeiro = res["data"]["socio"]["meses"]["mar"]["especies"][0]
-        self.assertEqual((primeiro["kg"], primeiro["valor"]), (33, 3.0))
+        self.assertEqual((primeiro["kg"], primeiro["valor"]), (33, 90.0))
         cat = {c["nome"]: c for c in self.eventos[-2][1]["data"]["catalogo"]}
-        self.assertEqual((cat[esp[0]["nome"]]["kg_lim"], cat[esp[0]["nome"]]["preco_lim"]), ([1, 40], [2, 5]))
+        self.assertEqual((cat[esp[0]["nome"]]["kg_lim"], cat[esp[0]["nome"]]["preco_lim"]), ([1, 40], [1, 200]))
 
     def test_tabela_com_opcoes(self) -> None:
         with mock.patch("controle.informe_mensal_relatorio.salvar_html_informe") as salvar:

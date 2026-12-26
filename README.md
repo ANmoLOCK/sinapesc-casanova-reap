@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.3 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.3/SinapescREAP-Windows-v2.1.0.3.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.4 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.4/SinapescREAP-Windows-v2.1.0.4.zip)
 
 **Já usa o programa?** Feche-o, extraia o ZIP e troque só o `SinapescREAP.exe` da sua pasta pelo novo. As configurações continuam.
 
@@ -18,13 +18,13 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
 
-## Novidades da v2.1.0.3
+## Novidades da v2.1.0.4
 
-- **Relatórios em HTML sob medida** em todos os módulos: você escolhe quem entra, as colunas, a ordem e a apresentação (título, numeração, coluna de assinatura, folha deitada, tamanho da letra, rodapé).
-- **Consulta RGP**: o cadastro em lote aceita a senha Gov.br.
-- **Informe Mensal**: ao editar um mês, o preço e o kg que você definir são os que ficam gravados e aparecem em toda a tela.
+- **Precificar peixes** (Informe Mensal) foi refeito: tela própria, preço e kg de cada peixe, valor fixo ou faixa. O programa confere na planilha se o valor novo ficou gravado e avisa se não ficou.
+- **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem. Meses editados à mão não mudam.
+- **Editar mês**: o preço e o kg digitados valem, mesmo fora da tabela.
 
-Da v2.1.0.2: botão **Sincronizar planilhas**, lotes de não cadastrados no Abrir REAP, etiquetas REAP/Defeso na Consulta RGP e cadastro pelo EmitirDec. Da v2.1.0.1: auditoria nos três módulos.
+Da v2.1.0.3: relatórios em HTML sob medida e senha Gov.br no cadastro em lote. Da v2.1.0.2: botão **Sincronizar planilhas**, lotes de não cadastrados no Abrir REAP, etiquetas REAP/Defeso na Consulta RGP e cadastro pelo EmitirDec. Da v2.1.0.1: auditoria nos três módulos.
 
 Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORICO-VERSOES`](./docs/HISTORICO-VERSOES.md)
 

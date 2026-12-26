@@ -3170,22 +3170,21 @@ class SinapescApi:
 
     @staticmethod
     def _carregar_peixes_informe(inf: InformeMensalService) -> None:
-        """Peixes cadastrados na planilha entram no catálogo de todos os PCs."""
+        """Peixes, preços e kg gravados na planilha valem em todos os PCs.
+
+        Se a leitura falhar, avisa: seguir com os preços de fábrica faria parecer
+        que o valor salvo não mudou (e o REAP sairia com o preço errado).
+        """
         try:
             extras = inf.listar_peixes()
-        except Exception:  # noqa: BLE001
-            extras = []
+            tabela = inf.listar_faixas()
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(
+                f"Não consegui ler a tabela de preços dos peixes na planilha. Tente de novo. ({exc})"
+            ) from exc
         im.definir_peixes_extras(extras)
-        try:
-            precos = inf.listar_precos()
-        except Exception:  # noqa: BLE001
-            precos = []
-        im.aplicar_precos(precos)
-        try:
-            faixas = inf.listar_faixas()
-        except Exception:  # noqa: BLE001
-            faixas = []
-        im.aplicar_faixas(faixas)
+        im.aplicar_precos([(t["nome"], t["preco"]) for t in tabela])
+        im.aplicar_faixas(tabela)
 
     def _erro_nao_admin_informe(self) -> Optional[Dict[str, Any]]:
         try:
@@ -3505,37 +3504,88 @@ class SinapescApi:
         return self._run_async("informe_peixe_cadastrado", work, "Cadastrando peixe…")
 
     def salvar_informe_precos(self, payload: Any = None) -> Dict[str, Any]:
-        """Admin grava o preço base (R$/kg). O gerador usa esse valor na hora."""
+        """Admin grava preço e kg de cada peixe. O gerador usa esses valores na hora.
+
+        ``precos``: só os peixes alterados. ``aplicar_ano``: se vier, também leva a
+        tabela para os REAPs já gerados daquele ano (menos os editados à mão).
+        """
         data = _informe_args(payload)
         bloqueio = self._erro_nao_admin_informe()
         if bloqueio:
             return bloqueio
+        aplicar_ano = _informe_ano(data["aplicar_ano"]) if data.get("aplicar_ano") else None
 
         def work():
             inf = self._ensure_informe(require_write=True)
             self._carregar_peixes_informe(inf)
-            itens = im.validar_config_peixes(data.get("precos"))
-            inf.salvar_precos(itens)
-            self._carregar_peixes_informe(inf)
-            partes = []
-            for item in itens:
-                pedaco = item["nome"]
-                if item.get("kg_min") is not None:
-                    pedaco += f" {item['kg_min']}–{item['kg_max']} kg"
-                if item.get("preco_min") is not None:
-                    pedaco += f" R$ {item['preco_min']}–{item['preco_max']}"
-                elif item.get("preco") is not None:
-                    pedaco += f" R$ {item['preco']:.0f}"
-                partes.append(pedaco)
-            inf.registrar_auditoria("precificar_informe", "Precificou: " + ", ".join(partes))
-            return {"precos": itens, **self._informe_meta()}
+            itens: List[Dict[str, Any]] = []
+            if data.get("precos") or aplicar_ano is None:
+                itens = im.validar_config_peixes(data.get("precos"))
+                inf.salvar_precos(itens)
+                self._carregar_peixes_informe(inf)
+                self._conferir_precos_informe(itens)
+                partes = []
+                for item in itens:
+                    pedaco = item["nome"]
+                    if item.get("kg_min") is not None:
+                        pedaco += f" {item['kg_min']}–{item['kg_max']} kg"
+                    if item.get("preco_min") is not None:
+                        pedaco += f" R$ {item['preco_min']}–{item['preco_max']}"
+                    elif item.get("preco") is not None:
+                        pedaco += f" R$ {item['preco']:.0f}"
+                    partes.append(pedaco)
+                inf.registrar_auditoria("precificar_informe", "Precificou: " + ", ".join(partes))
+            out: Dict[str, Any] = {"precos": itens}
+            if aplicar_ano is not None:
+                out["aplicado"] = self._aplicar_tabela_nos_reaps(inf, aplicar_ano)
+            return {**out, **self._informe_meta()}
 
         return self._run_async("informe_precos_salvos", work, "Salvando preços dos peixes…")
 
+    @staticmethod
+    def _conferir_precos_informe(itens: List[Dict[str, Any]]) -> None:
+        """Compara o que foi pedido com o que a planilha devolveu depois de gravar."""
+        errados = []
+        for item in itens:
+            if "kg_min" not in item:
+                continue
+            kg = (item["kg_min"], item["kg_max"]) if item["kg_min"] is not None else None
+            preco = (item["preco_min"], item["preco_max"]) if item["preco_min"] is not None else None
+            if im.faixa_kg(item["nome"]) != kg or im.faixa_preco_propria(item["nome"]) != preco:
+                errados.append(item["nome"])
+        if errados:
+            raise RuntimeError(
+                f"A planilha não guardou o valor novo de: {', '.join(errados)}. Tente salvar de novo."
+            )
+
+    def _aplicar_tabela_nos_reaps(self, inf: InformeMensalService, ano_i: int) -> Dict[str, Any]:
+        """Leva a tabela atual aos REAPs já gerados. Mês editado à mão fica como está."""
+        if not im.FAIXAS:
+            return {"atualizados": 0, "socios": 0, "manuais": 0, "ano": ano_i, "sem_faixa": True}
+        regs = inf.listar(ano_i)
+        manuais = [r for r in regs if str(r.motor or "").endswith("+manual")]
+        mudados = [
+            r for r in regs
+            if not str(r.motor or "").endswith("+manual")
+            and im.reajustar_mes_para_faixas(r, self._admin_user)
+        ]
+        inf.salvar_varios(mudados)
+        socios = {r.person_id for r in mudados}
+        if mudados:
+            inf.registrar_auditoria(
+                "reaplicar_faixas_informe",
+                f"Aplicou a tabela de kg/preço a {len(mudados)} mês(es) já gerado(s) "
+                f"de {len(socios)} sócio(s) em {ano_i}.",
+                ano=str(ano_i),
+            )
+        return {
+            "atualizados": len(mudados), "socios": len(socios),
+            "manuais": len(manuais), "ano": ano_i,
+        }
+
     def reaplicar_informe_faixas(self, payload: Any = None) -> Dict[str, Any]:
-        """Empurra as faixas atuais para os REAPs já gerados (kg e preço) de todos os sócios."""
-        data = _informe_args(payload)
-        ano_i = _informe_ano(data.get("ano"))
+        """Leva a tabela atual aos REAPs já gerados, sem mexer na tabela."""
+        ano_i = _informe_ano(_informe_args(payload).get("ano"))
         bloqueio = self._erro_nao_admin_informe()
         if bloqueio:
             return bloqueio
@@ -3543,28 +3593,9 @@ class SinapescApi:
         def work():
             inf = self._ensure_informe(require_write=True)
             self._carregar_peixes_informe(inf)
-            if not im.FAIXAS:
-                return {"atualizados": 0, "socios": 0, "sem_faixa": True, **self._informe_meta()}
-            regs = inf.listar(ano_i)
-            mudados = [reg for reg in regs if im.reajustar_mes_para_faixas(reg, self._admin_user)]
-            inf.salvar_varios(mudados)
-            atualizados = len(mudados)
-            socios = {reg.person_id for reg in mudados}
-            if atualizados:
-                inf.registrar_auditoria(
-                    "reaplicar_faixas_informe",
-                    f"Aplicou as faixas de kg/preço a {atualizados} mês(es) já gerado(s) "
-                    f"de {len(socios)} sócio(s) em {ano_i}.",
-                    ano=str(ano_i),
-                )
-            return {
-                "atualizados": atualizados,
-                "socios": len(socios),
-                "ano": ano_i,
-                **self._informe_meta(),
-            }
+            return {**self._aplicar_tabela_nos_reaps(inf, ano_i), **self._informe_meta()}
 
-        return self._run_async("informe_faixas_reaplicadas", work, "Aplicando faixas aos REAPs…")
+        return self._run_async("informe_faixas_reaplicadas", work, "Aplicando a tabela aos REAPs…")
 
     def gerar_informe_mes(self, payload: Any) -> Dict[str, Any]:
         data = _informe_args(payload)

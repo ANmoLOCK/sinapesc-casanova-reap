@@ -6,6 +6,30 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.4] — 2026-12-26 — Precificação dos peixes refeita
+
+**Tag:** [`v2.1.0.4`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.4)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.4/SinapescREAP-Windows-v2.1.0.4.zip
+
+**Informe Mensal — Precificar**
+
+- Tela própria, com botão no alto do módulo: preço e kg de cada peixe. Um campo só = valor fixo; «de» e «até» = faixa. A linha alterada fica amarela até ser salva
+- Depois de salvar, o programa lê a planilha de novo e confere. Se o valor não ficou gravado, avisa e mantém o que foi digitado
+- **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem, com confirmação. Meses editados à mão não mudam
+- Editar mês: preço (R$ 1 a 200) e kg (1 a 40) digitados valem mesmo fora da tabela
+
+**Corrigido (o valor «não mudava»)**
+
+- Uma recusa imediata ao salvar, como sessão vencida, travava a tela sem aviso e os cliques seguintes não faziam nada
+- Peixe repetido na aba `InformePrecos` fazia o valor antigo voltar
+- Falha ao ler a planilha trocava os preços salvos pelos de fábrica, sem avisar
+- Valor com centavos podia ser lido como vazio e manter o preço antigo. Agora avisa
+- O botão «Salvar seleção» descartava os preços digitados
+- Apagar o preço não voltava ao padrão
+- Os avisos apareciam um em cima do outro, e o de erro se confundia com o anterior. Agora ficam empilhados
+
+---
+
 ## [v2.1.0.3] — 2026-12-26 — Relatórios sob medida, senha Gov.br em lote e preço no Informe
 
 **Tag:** [`v2.1.0.3`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.3)  

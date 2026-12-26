@@ -258,6 +258,7 @@
           <div class="im-bar-actions">
             <label class="im-ano">Ano <select id="im-ano">${anos}</select></label>
             <button type="button" class="btn btn-outline-dark btn-sm" id="im-peixes" title="Escolhe quais peixes entram na geração do REAP (vale para todos os sócios)">Peixes</button>
+            <button type="button" class="btn btn-outline-dark btn-sm" id="im-precificar" title="Define o preço e o kg de cada peixe (vale para todos os sócios)">Precificar</button>
             <button type="button" class="btn btn-primary btn-sm" id="im-tabela" title="Abre no navegador uma tabela HTML com cada sócio e os meses preenchidos">Abrir tabela no navegador</button>
             <button type="button" class="btn btn-outline-dark btn-sm" id="im-refresh">Atualizar</button>
           </div>
@@ -295,7 +296,8 @@
     bindTabs();
     document.querySelector("#im-ano")?.addEventListener("change", (e) => load(e.target.value));
     document.querySelector("#im-refresh")?.addEventListener("click", () => load());
-    document.querySelector("#im-peixes")?.addEventListener("click", openConfigPeixes);
+    document.querySelector("#im-peixes")?.addEventListener("click", () => openConfigPeixes());
+    document.querySelector("#im-precificar")?.addEventListener("click", () => openPrecificar());
     document.querySelector("#im-tabela")?.addEventListener("click", openTabelaOpcoes);
     document.querySelector("#im-search")?.addEventListener("input", (e) => {
       S.search = e.target.value || "";
@@ -394,45 +396,204 @@
     });
   }
 
-  function openConfigPeixes(opts) {
+  /** Envia uma gravação e nunca deixa a tela presa: recusa imediata também libera e avisa. */
+  function enviar(metodo, dados, aviso, aoFalhar) {
+    if (S.busy) {
+      toast("Aguarde: outra ação do Informe Mensal ainda está terminando.", 3600);
+      return false;
+    }
+    S.busy = true;
+    if (aviso) toast(aviso, 2000);
+    const falha = (r) => {
+      S.busy = false;
+      failed(r, "Não foi possível salvar.");
+      if (aoFalhar) aoFalhar((r && r.error) || "Não foi possível salvar.");
+    };
+    api(metodo, JSON.stringify(dados))
+      .then((r) => { if (r && r.ok === false) falha(r); })
+      .catch((e) => falha({ error: String(e) }));
+    return true;
+  }
+
+  /** Número inteiro digitado: {vazio} | {n} | {erro}. Aceita "R$ 12" e "12,00". */
+  function lerInteiro(texto) {
+    const t = String(texto == null ? "" : texto).replace(/R\$|kg|\s/gi, "").replace(",", ".");
+    if (!t) return { vazio: true };
+    if (!/^\d+(\.0*)?$/.test(t)) return { erro: true };
+    return { n: parseInt(t, 10) };
+  }
+
+  const tem = (v) => v !== "" && v != null;
+  const par = (a, b) => (Number(a) === Number(b) ? `${a}` : `${a}–${b}`);
+
+  /** O que vale hoje para o peixe, em texto curto. */
+  function resumoTabela(c) {
+    const preco = tem(c.preco_de)
+      ? `R$ ${par(c.preco_de, c.preco_ate)}/kg`
+      : `R$ ${par(Math.round(c.preco_min || c.preco || 0), Math.round(c.preco_max || c.preco || 0))}/kg (padrão)`;
+    return tem(c.kg_min) ? `${preco} · ${par(c.kg_min, c.kg_max)} kg` : preco;
+  }
+
+  /** Tabela de preço e kg por peixe. Só o que foi alterado é enviado. */
+  function openPrecificar(avisoInicial) {
+    const nomes = S.meta.especies_todas || (S.meta.catalogo || []).map((c) => c.nome);
+    if (!nomes.length) {
+      toast("Espere a lista carregar para precificar.", 3600);
+      return;
+    }
+    const admin = ehAdmin();
+    if (S.modalPrecos && S.modalPrecos.isConnected) S.modalPrecos.remove();
+    const campos = [
+      ["pmin", "preco_de", "Preço de"], ["pmax", "preco_ate", "Preço até"],
+      ["kgmin", "kg_min", "Kg de"], ["kgmax", "kg_max", "Kg até"],
+    ];
+    const linhas = nomes.map((n) => {
+      const c = catalogoDe(n);
+      return `<div class="im-precos-linha" data-im-preco-linha="${esc(n)}">
+        <span class="im-peixe-nome">${esc(n)}</span>
+        ${campos.map(([id, chave, rot]) => `<input type="text" inputmode="numeric" maxlength="8" autocomplete="off" data-im-${id}="${esc(n)}" aria-label="${rot} — ${esc(n)}" value="${tem(c[chave]) ? esc(c[chave]) : ""}" ${admin ? "" : "disabled"} />`).join("")}
+        <span class="im-precos-faixa" data-im-preco-vale></span>
+      </div>`;
+    }).join("");
+    const m = S.modalPrecos = window.sinapescCreateModal(`
+      <div class="modal-head im-head">
+        <div>
+          <div class="im-head-nome">Precificar peixes</div>
+          <div class="im-head-meta">Vale para <strong>todos</strong> os sócios e em todos os computadores</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-modal-close="">✕</button>
+      </div>
+      <div class="modal-body im-precos-corpo" id="im-precos-painel">
+        <p class="im-det-help">${admin
+          ? "Para um <strong>valor fixo</strong>, preencha só o primeiro campo («de»). Para uma faixa, preencha «de» e «até». Em branco, vale o padrão do programa. Use números inteiros, sem centavos."
+          : "Só o admin altera. Estes são os valores em uso."}</p>
+        <div class="im-precos-head"><span>Peixe</span><span>R$/kg de</span><span>R$/kg até</span><span>Kg de</span><span>Kg até</span><span>Vai valer</span></div>
+        <div class="im-precos-lista">${linhas}</div>
+      </div>
+      <div class="im-precos-pe">
+        <div class="im-precos-status" id="im-precos-status" role="status">${esc(avisoInicial || "")}</div>
+        <div class="im-precos-acoes">
+          <button type="button" class="btn btn-outline-dark btn-sm" data-modal-close="">Fechar</button>
+          ${admin ? `<button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Salva e leva a tabela aos meses que já foram gerados em ${esc(S.ano)}">Salvar e atualizar REAPs já gerados</button>
+          <button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar</button>` : ""}
+        </div>
+      </div>`, "modal-wide im-modal im-precos-modal");
+    m._onClose = () => { if (S.modalPrecos === m) S.modalPrecos = null; };
+
+    const status = (txt, erro) => {
+      const el = m.querySelector("#im-precos-status");
+      el.textContent = txt;
+      el.classList.toggle("im-peixes-warn", !!erro);
+    };
+    const lerPar = (a, b, rotulo, hi) => {
+      const x = lerInteiro(a.value);
+      const y = lerInteiro(b.value);
+      if (x.erro || y.erro) return { erro: `${rotulo}: use número inteiro, sem centavos` };
+      if (x.vazio && y.vazio) return { a: "", b: "" };
+      // um campo só = valor fixo
+      const de = x.vazio ? y.n : x.n;
+      const ate = y.vazio ? x.n : y.n;
+      if (de < 1 || ate < 1 || de > hi || ate > hi) return { erro: `${rotulo}: use de 1 a ${hi}` };
+      if (de > ate) return { erro: `${rotulo}: «de» (${de}) está maior que «até» (${ate})` };
+      return { a: de, b: ate };
+    };
+    const lerLinha = (linha) => {
+      const inp = (id) => linha.querySelector(`[data-im-${id}]`);
+      const nome = linha.dataset.imPrecoLinha;
+      const c = catalogoDe(nome);
+      const preco = lerPar(inp("pmin"), inp("pmax"), "Preço", 200);
+      const kg = lerPar(inp("kgmin"), inp("kgmax"), "Kg", 40);
+      const igual = (v, atual) => String(v) === (tem(atual) ? String(Number(atual)) : "");
+      const erro = preco.erro || kg.erro || "";
+      const mudou = !!erro || !(igual(preco.a, c.preco_de) && igual(preco.b, c.preco_ate)
+        && igual(kg.a, c.kg_min) && igual(kg.b, c.kg_max));
+      return { nome, c, preco, kg, erro, mudou };
+    };
+    const pintar = (linha) => {
+      const l = lerLinha(linha);
+      const vale = linha.querySelector("[data-im-preco-vale]");
+      linha.classList.toggle("im-precos-mudou", l.mudou && !l.erro);
+      linha.classList.toggle("im-precos-erro", !!l.erro);
+      if (l.erro) vale.textContent = l.erro;
+      else if (!l.mudou) vale.textContent = resumoTabela(l.c);
+      else {
+        const p = tem(l.preco.a) ? `R$ ${par(l.preco.a, l.preco.b)}/kg` : "preço padrão";
+        const k = tem(l.kg.a) ? `${par(l.kg.a, l.kg.b)} kg` : "kg padrão";
+        vale.textContent = `${p} · ${k} — não salvo`;
+      }
+      return l;
+    };
+    const todasLinhas = [...m.querySelectorAll("[data-im-preco-linha]")];
+    todasLinhas.forEach((linha) => {
+      pintar(linha);
+      linha.addEventListener("input", () => { pintar(linha); status(""); });
+    });
+    const travar = (on) => {
+      m.querySelectorAll("#im-precos-salvar, #im-precos-reaplicar").forEach((b) => { b.disabled = on; });
+    };
+    const salvar = async (aplicar) => {
+      const lidas = todasLinhas.map(pintar);
+      const ruim = lidas.find((l) => l.erro);
+      if (ruim) {
+        status(`${ruim.nome} — ${ruim.erro}. Nada foi salvo.`, true);
+        m.querySelector(".im-precos-erro input")?.focus();
+        return;
+      }
+      const precos = lidas.filter((l) => l.mudou).map((l) => ({
+        nome: l.nome, kg_min: l.kg.a, kg_max: l.kg.b, preco_min: l.preco.a, preco_max: l.preco.b,
+      }));
+      if (!precos.length && !aplicar) {
+        status("Nenhum valor foi alterado.");
+        return;
+      }
+      if (aplicar) {
+        const sim = await confirmar(
+          `Atualizar os REAPs já gerados de ${S.ano}?`,
+          `Os meses já gerados de TODOS os sócios em ${S.ano} passam a seguir esta tabela de preço e kg. Os valores atuais são substituídos e não dá para desfazer.\n\nMeses editados à mão não mudam. Se um mês já foi enviado ao governo, o programa vai ficar diferente do que foi declarado.`
+        );
+        if (!sim) return;
+      }
+      const dados = { precos };
+      if (aplicar) dados.aplicar_ano = S.ano;
+      status("Salvando na planilha…");
+      travar(true);
+      const foi = enviar("salvar_informe_precos", dados, "", (msg) => {
+        travar(false);
+        status(`Não salvou: ${msg}`, true);
+      });
+      if (!foi) {
+        travar(false);
+        status("Não salvou: outra ação ainda está terminando. Tente de novo.", true);
+      }
+    };
+    m._falhou = (msg) => { travar(false); status(`Não salvou: ${msg}`, true); };
+    m.querySelector("#im-precos-salvar")?.addEventListener("click", () => salvar(false));
+    m.querySelector("#im-precos-reaplicar")?.addEventListener("click", () => salvar(true));
+  }
+
+  /** Mensagem do que aconteceu com os REAPs que já existiam. */
+  function textoAplicado(a) {
+    const manuais = a.manuais ? ` ${a.manuais} mês(es) editado(s) à mão foram mantidos.` : "";
+    if (a.sem_faixa) return "Nenhum peixe tem preço ou kg definido; os REAPs não mudaram.";
+    if (!a.atualizados) return `Os REAPs já gerados já seguiam a tabela.${manuais}`;
+    return `${a.atualizados} mês(es) de ${a.socios} sócio(s) atualizados em ${a.ano}.${manuais}`;
+  }
+
+  function openConfigPeixes() {
     const todas = S.meta.especies_todas || (S.meta.catalogo || []).map((c) => c.nome);
     const ativas = new Set(S.meta.especies_ativas || todas);
     const min = S.meta.especies_minimo || 4;
-    const precos = {};
     const extras = new Set();
     (S.meta.catalogo || []).forEach((c) => {
-      precos[c.nome] = c.preco;
       if (c.extra) extras.add(c.nome);
     });
     if (S.modalPeixes && S.modalPeixes.isConnected) S.modalPeixes.remove();
-    const faixaTxt = (n) => {
-      const c = (S.meta.catalogo || []).find((x) => x.nome === n) || {};
-      const kg = c.kg_min !== "" && c.kg_min != null ? `${c.kg_min}–${c.kg_max} kg · ` : "";
-      if (!c.preco_min || !c.preco_max) return kg ? ` · gera ${kg.slice(0, -3)}` : "";
-      return ` · gera ${kg}R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`;
-    };
     const boxes = todas.map((n) => `
       <label class="im-peixe-item">
         <input type="checkbox" data-im-peixe="${esc(n)}" ${ativas.has(n) ? "checked" : ""} />
         <span class="im-peixe-nome">${esc(n)}</span>
-        <span class="im-peixe-preco">R$ ${fmtMoney(precos[n] || 0)}/kg${faixaTxt(n)}${extras.has(n) ? " · novo" : ""}</span>
+        <span class="im-peixe-preco"><span data-im-peixe-tabela="${esc(n)}">${esc(resumoTabela(catalogoDe(n)))}</span>${extras.has(n) ? " · novo" : ""}</span>
       </label>`).join("");
-    const linhasPreco = todas.map((n) => {
-      const c = (S.meta.catalogo || []).find((x) => x.nome === n) || {};
-      const propria = c.kg_min !== "" && c.kg_min != null || c.preco_de !== "" && c.preco_de != null;
-      const hoje = c.preco_min && c.preco_max
-        ? `gera ${propria ? "nesta faixa" : "hoje"} ${c.kg_min ? `${c.kg_min}–${c.kg_max} kg · ` : ""}R$ ${Math.round(c.preco_min)}–${Math.round(c.preco_max)}`
-        : "";
-      const num = (campo, val) => `<input type="number" data-im-${campo}="${esc(n)}" min="1" max="${campo.startsWith("kg") ? 40 : 200}" step="1" value="${val === "" || val == null ? "" : Math.round(Number(val))}" />`;
-      return `<div class="im-precos-linha">
-        <span class="im-peixe-nome">${esc(n)}</span>
-        ${num("kgmin", c.kg_min)}
-        ${num("kgmax", c.kg_max)}
-        ${num("pmin", c.preco_de)}
-        ${num("pmax", c.preco_ate)}
-        <span class="im-precos-faixa">${hoje}</span>
-      </div>`;
-    }).join("");
     const admin = ehAdmin();
     S.modalPeixes = window.sinapescCreateModal(`
       <div class="im-peixes-box">
@@ -446,21 +607,9 @@
         <div class="modal-body">
           <p class="im-det-help">Marque os peixes que podem ser usados ao <strong>Gerar REAP</strong>.
           Precisa de pelo menos <strong>${min}</strong>. Se marcar menos de 8, o mês com 8 espécies não entra no plano.
-          A faixa de kg e de preço que você salvar entra direto no gerador, para todos os sócios.
-          ${admin ? "" : "<br><strong>Só o admin altera a seleção, cadastra e precifica. Você pode ver os preços.</strong>"}</p>
+          O preço e o kg de cada peixe ficam no botão <strong>Precificar</strong>.
+          ${admin ? "" : "<br><strong>Só o admin altera a seleção e cadastra. Você pode ver os preços.</strong>"}</p>
           <div class="im-peixes-grid" id="im-peixes-grid">${boxes}</div>
-          <div id="im-precos-painel" hidden>
-            <p class="im-det-help">Para cada peixe: kg de / até e preço de / até (R$ inteiro). Exemplo: piranha gera de 12 a 16 kg e de R$ 10 a R$ 13. Vale para peixe novo também. Deixe em branco para o cérebro decidir. O gerador sorteia só dentro da faixa — não muda mais por época.</p>
-            <div class="im-precos-head"><span>Peixe</span><span>Kg de</span><span>Kg até</span><span>R$ de</span><span>R$ até</span><span></span></div>
-            <div class="im-precos-lista">${linhasPreco}</div>
-            ${admin
-              ? `<div class="im-precos-acoes">
-                   <button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar preços</button>
-                   <button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Puxa o kg e o preço dos REAPs que já foram gerados para dentro das faixas atuais">Atualizar REAPs já gerados</button>
-                 </div>
-                 <p class="im-det-help im-precos-aviso">Salvar vale para os próximos meses gerados. Para mudar também os REAPs que já estão salvos, clique em «Atualizar REAPs já gerados».</p>`
-              : `<p class="im-det-help">Só o admin grava. Estes são os preços que o gerador está usando.</p>`}
-          </div>
           ${admin ? `
           <div class="im-peixes-novo">
             <input type="text" id="im-peixe-novo-nome" maxlength="40" placeholder="Nome do peixe novo" />
@@ -497,59 +646,7 @@
     S.modalPeixes.querySelector("#im-peixes-close")?.addEventListener("click", () => {
       if (S.modalPeixes && S.modalPeixes._close) S.modalPeixes._close(false);
     });
-    if (opts && opts.precos) {
-      const painelIni = S.modalPeixes.querySelector("#im-precos-painel");
-      if (painelIni) painelIni.hidden = false;
-    }
-    S.modalPeixes.querySelector("#im-precos-abrir")?.addEventListener("click", () => {
-      const painel = S.modalPeixes.querySelector("#im-precos-painel");
-      if (!painel) return;
-      painel.hidden = !painel.hidden;
-      if (!painel.hidden) painel.scrollIntoView({ block: "nearest" });
-    });
-    if (!admin) {
-      S.modalPeixes.querySelectorAll(".im-precos-linha input").forEach((inp) => { inp.disabled = true; });
-    }
-    const lerPar = (nome, aSel, bSel, rotulo, lo, hi) => {
-      const bruto = (sel) => (S.modalPeixes.querySelector(`${sel}="${CSS.escape(nome)}"]`)?.value || "").trim().replace(",", ".");
-      const aTxt = bruto(aSel);
-      const bTxt = bruto(bSel);
-      if (!aTxt && !bTxt) return { ok: true, a: "", b: "" };
-      const a = aTxt ? Math.round(Number(aTxt)) : null;
-      const b = bTxt ? Math.round(Number(bTxt)) : null;
-      if ((aTxt && !Number.isFinite(a)) || (bTxt && !Number.isFinite(b))) return { ok: false, erro: `${nome}: ${rotulo} precisa ser número inteiro.` };
-      if (a == null || b == null) return { ok: false, erro: `${nome}: preencha ${rotulo} dos dois lados (de e até).` };
-      if (a < lo || b > hi || a > hi || b < lo) return { ok: false, erro: `${nome}: ${rotulo} entre ${lo} e ${hi}.` };
-      if (a > b) return { ok: false, erro: `${nome}: ${rotulo} «de» não pode ser maior que «até».` };
-      return { ok: true, a, b };
-    };
-    S.modalPeixes.querySelector("#im-precos-salvar")?.addEventListener("click", () => {
-      const nomes = [...S.modalPeixes.querySelectorAll("[data-im-kgmin]")].map((inp) => inp.dataset.imKgmin);
-      const precosNovos = [];
-      for (const nome of nomes) {
-        const kg = lerPar(nome, "[data-im-kgmin", "[data-im-kgmax", "o kg", 1, 40);
-        if (!kg.ok) { toast(kg.erro, 4600); return; }
-        const preco = lerPar(nome, "[data-im-pmin", "[data-im-pmax", "o preço", 1, 200);
-        if (!preco.ok) { toast(preco.erro, 4600); return; }
-        precosNovos.push({ nome, kg_min: kg.a, kg_max: kg.b, preco_min: preco.a, preco_max: preco.b });
-      }
-      if (S.busy) return;
-      S.busy = true;
-      toast("Salvando faixas…", 2000);
-      api("salvar_informe_precos", JSON.stringify({ precos: precosNovos })).catch((e) => {
-        S.busy = false;
-        toast(String(e));
-      });
-    });
-    S.modalPeixes.querySelector("#im-precos-reaplicar")?.addEventListener("click", () => {
-      if (S.busy) return;
-      S.busy = true;
-      toast("Aplicando faixas aos REAPs já gerados…", 2600);
-      api("reaplicar_informe_faixas", JSON.stringify({ ano: S.ano })).catch((e) => {
-        S.busy = false;
-        toast(String(e));
-      });
-    });
+    S.modalPeixes.querySelector("#im-precos-abrir")?.addEventListener("click", () => openPrecificar());
     S.modalPeixes.querySelector("#im-peixes-todos")?.addEventListener("click", () => {
       S.modalPeixes.querySelectorAll("[data-im-peixe]").forEach((c) => { c.checked = true; });
       syncCount();
@@ -582,17 +679,11 @@
         toast("O valor «de» não pode ser maior que o «até».", 4200);
         return;
       }
-      if (S.busy) return;
-      S.busy = true;
-      toast("Cadastrando peixe…", 2000);
-      api("cadastrar_informe_peixe", JSON.stringify({
+      enviar("cadastrar_informe_peixe", {
         nome,
         kg_min: nums[0], kg_max: nums[1],
         preco_min: nums[2], preco_max: nums[3],
-      })).catch((e) => {
-        S.busy = false;
-        toast(String(e));
-      });
+      }, "Cadastrando peixe…");
     });
     S.modalPeixes.querySelector("#im-peixes-salvar")?.addEventListener("click", () => {
       const sel = [...S.modalPeixes.querySelectorAll("[data-im-peixe]:checked")].map((c) => c.dataset.imPeixe);
@@ -600,13 +691,7 @@
         toast(`Selecione pelo menos ${min} peixes.`, 4200);
         return;
       }
-      if (S.busy) return;
-      S.busy = true;
-      toast("Salvando peixes…", 2000);
-      api("salvar_informe_especies", JSON.stringify({ especies: sel })).catch((e) => {
-        S.busy = false;
-        toast(String(e));
-      });
+      enviar("salvar_informe_especies", { especies: sel }, "Salvando peixes…");
     });
     syncCount();
   }
@@ -949,21 +1034,21 @@
     return (S.meta.catalogo || []).find((c) => c.nome === nome) || {};
   }
 
-  /** Limites de kg e de R$/kg do peixe: a faixa do admin ou o padrão. */
+  /** Sugestão ao trocar ou incluir peixe: a tabela do admin ou o padrão. */
   function limitesDe(nome) {
     const c = catalogoDe(nome);
     return {
-      kg: c.kg_lim || [S.meta.kg_min || 5, S.meta.kg_max || 22],
-      preco: c.preco_lim || [1, 200],
+      kg: tem(c.kg_min) ? [c.kg_min, c.kg_max] : [S.meta.kg_min || 5, S.meta.kg_max || 22],
+      preco: tem(c.preco_de) ? [c.preco_de, c.preco_ate] : [1, 200],
     };
   }
 
   function dentro(v, [lo, hi]) {
-    return Math.min(Math.max(Math.round(Number(v) || 0), lo), hi);
+    return Math.min(Math.max(Math.round(Number(String(v).replace(",", ".")) || 0), lo), hi);
   }
 
   function totaisEdicao(ed) {
-    const num = (v) => parseInt(v, 10) || 0;
+    const num = (v) => lerInteiro(v).n || 0;
     return {
       kg: ed.especies.reduce((a, e) => a + num(e.kg), 0),
       valor: ed.especies.reduce((a, e) => a + num(e.kg) * num(e.valor), 0),
@@ -979,7 +1064,7 @@
     el.innerHTML = `
       <div class="im-det-head">
         <div class="im-det-title">Editar ${esc(titulo(m))}/${esc(S.ano)}</div>
-        <div class="im-det-meta">Você decide dias, peixe, kg e preço: o que salvar aqui é o que fica gravado. ${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · limites de cada peixe ao lado</div>
+        <div class="im-det-meta">Você decide dias, peixe, kg e preço: o que salvar aqui é o que fica gravado, mesmo fora da tabela. ${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · kg e preço em número inteiro</div>
       </div>
       <div class="im-edit-top">
         <label class="im-inline">Dias de pesca
@@ -990,24 +1075,21 @@
         </label>
       </div>
       <table class="im-esp-table">
-        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th class="im-num">R$/kg</th><th class="im-num">Total</th><th>Limites</th><th></th></tr></thead>
+        <thead><tr><th class="im-num">#</th><th>Espécie</th><th class="im-num">Kg</th><th class="im-num">R$/kg</th><th class="im-num">Total</th><th>Tabela</th><th></th></tr></thead>
         <tbody>
-          ${ed.especies.map((e, i) => {
-            const lim = limitesDe(e.nome);
-            return `
+          ${ed.especies.map((e, i) => `
             <tr>
               <td class="im-num">${i + 1}</td>
               <td><select data-ed-nome="${i}">${especieOpts(e.nome, usados)}</select></td>
-              <td class="im-num"><input type="number" data-ed-kg="${i}" min="${lim.kg[0]}" max="${lim.kg[1]}" step="1" value="${esc(e.kg)}" /></td>
-              <td class="im-num"><input type="number" data-ed-valor="${i}" min="${lim.preco[0]}" max="${lim.preco[1]}" step="1" value="${esc(Math.round(Number(e.valor) || 0))}" /></td>
-              <td class="im-num" data-ed-total="${i}">R$ ${fmtMoney((parseInt(e.kg, 10) || 0) * (parseInt(e.valor, 10) || 0))}</td>
-              <td class="im-ed-lim">${lim.kg[0]}–${lim.kg[1]} kg · R$ ${lim.preco[0]}–${lim.preco[1]}</td>
+              <td class="im-num"><input type="text" inputmode="numeric" maxlength="8" data-ed-kg="${i}" value="${esc(e.kg)}" /></td>
+              <td class="im-num"><input type="text" inputmode="numeric" maxlength="8" data-ed-valor="${i}" value="${esc(typeof e.valor === "number" ? Math.round(e.valor) : e.valor)}" /></td>
+              <td class="im-num" data-ed-total="${i}">R$ ${fmtMoney((lerInteiro(e.kg).n || 0) * (lerInteiro(e.valor).n || 0))}</td>
+              <td class="im-ed-lim">${esc(resumoTabela(catalogoDe(e.nome)))}</td>
               <td>
                 <button type="button" class="btn btn-ghost btn-sm" data-ed-up="${i}" title="Subir">↑</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-ed-del="${i}" title="Remover">✕</button>
               </td>
-            </tr>`;
-          }).join("")}
+            </tr>`).join("")}
         </tbody>
         <tfoot><tr><td></td><td>${ed.especies.length} espécie(s)</td><td class="im-num" id="im-ed-total">${tot.kg} kg</td><td></td><td class="im-num" id="im-ed-total-valor">R$ ${fmtMoney(tot.valor)}</td><td></td><td></td></tr></tfoot>
       </table>
@@ -1042,7 +1124,7 @@
       el.querySelector("#im-ed-total-valor").textContent = `R$ ${fmtMoney(t.valor)}`;
       ed.especies.forEach((e, i) => {
         const cel = el.querySelector(`[data-ed-total="${i}"]`);
-        if (cel) cel.textContent = `R$ ${fmtMoney((parseInt(e.kg, 10) || 0) * (parseInt(e.valor, 10) || 0))}`;
+        if (cel) cel.textContent = `R$ ${fmtMoney((lerInteiro(e.kg).n || 0) * (lerInteiro(e.valor).n || 0))}`;
       });
     }));
     el.querySelectorAll("[data-ed-del]").forEach((b) => b.addEventListener("click", () => {
@@ -1072,6 +1154,13 @@
     });
     el.querySelector("#im-ed-save")?.addEventListener("click", () => {
       syncFromDom();
+      // campo vazio ou com centavos não pode virar "mantém o antigo" sem aviso
+      const ruim = ed.especies.find((e) => lerInteiro(e.kg).n == null || lerInteiro(e.valor).n == null);
+      if (ruim) {
+        const campo = lerInteiro(ruim.kg).n == null ? "o kg" : "o preço";
+        toast(`${ruim.nome}: preencha ${campo} com número inteiro, sem centavos. Nada foi salvo.`, 5200);
+        return;
+      }
       S.busy = true;
       paintDetalhe();
       const payload = {
@@ -1080,7 +1169,7 @@
         mes: m,
         dias: parseInt(ed.dias, 10),
         municipio: ed.municipio,
-        especies: ed.especies.map((e) => ({ nome: e.nome, kg: parseInt(e.kg, 10), valor: parseInt(e.valor, 10) })),
+        especies: ed.especies.map((e) => ({ nome: e.nome, kg: lerInteiro(e.kg).n, valor: lerInteiro(e.valor).n })),
       };
       api("salvar_informe_mes", JSON.stringify(payload))
         .then((res) => { if (res && res.ok === false) { S.busy = false; paintDetalhe(); failed(res, "Falha ao salvar."); } })
@@ -1390,32 +1479,29 @@
       S.busy = false;
       if (!r.ok) {
         failed(r, "Falha ao salvar os preços.");
+        if (S.modalPrecos && S.modalPrecos._falhou) S.modalPrecos._falhou(r.error || "falha na planilha");
         return;
       }
       const d = r.data || {};
       if (d.catalogo) S.meta.catalogo = d.catalogo;
-      toast("Faixas salvas. O gerador já sorteia kg e preço dentro delas.", 5200);
-      if (S.modalPeixes) openConfigPeixes({ precos: true });
+      const n = (d.precos || []).length;
+      const partes = [];
+      if (n) partes.push(`Salvo e conferido na planilha: ${n} peixe(s).`);
+      partes.push(d.aplicado ? textoAplicado(d.aplicado) : "Vale para os próximos REAPs gerados.");
+      const msg = partes.join(" ");
+      toast(msg, 6000);
+      if (S.modalPrecos) openPrecificar(msg);
+      if (S.modalPeixes) {
+        S.modalPeixes.querySelectorAll("[data-im-peixe-tabela]").forEach((el) => {
+          el.textContent = resumoTabela(catalogoDe(el.dataset.imPeixeTabela));
+        });
+      }
+      if (d.aplicado && d.aplicado.atualizados) {
+        load(S.ano);
+        return;
+      }
       if (onScreen() && S.tab === "socios") paintTable();
-      if (S.openId) paintDetalhe();
-    });
-    window.AppEvents.on("informe_faixas_reaplicadas", (r) => {
-      S.busy = false;
-      if (!r.ok) {
-        failed(r, "Falha ao aplicar as faixas aos REAPs já gerados.");
-        return;
-      }
-      const d = r.data || {};
-      if (d.catalogo) S.meta.catalogo = d.catalogo;
-      if (d.sem_faixa) {
-        toast("Nenhuma faixa salva ainda — salve as faixas de kg e preço primeiro.", 5200);
-      } else if (!d.atualizados) {
-        toast("Os REAPs já gerados já estão dentro das faixas. Nada a mudar.", 5200);
-      } else {
-        toast(`Pronto: ${d.atualizados} mês(es) de ${d.socios} sócio(s) agora seguem as faixas.`, 6000);
-      }
-      if (S.openId) { closeSocio(); }
-      load(S.ano);
+      if (S.openId && !S.edit) paintDetalhe();
     });
     window.AppEvents.on("informe_especies_salvas", (r) => {
       S.busy = false;

@@ -35,7 +35,7 @@ Módulo novo do SINAPESC que gera o **REAP do Informe Mensal** de cada sócio, *
 - Clique na linha (ou em **Abrir**) para abrir a caixa do sócio.
 - Botão **Peixes**: configuração exclusiva desta aba. Marque quais peixes do catálogo (11 espécies, incl. **Pacu**, **Pirambeba** e **Cascudo**) podem ser usados ao Gerar REAP. A seleção é **universal** (vale para todos os sócios), fica em `config.json` e exige no mínimo 4 peixes. Com 4 ou 5 peixes a alternância 4/5/6 é impossível: o plano usa só as quantidades que cabem, nunca 3 meses seguidos iguais, e o alvo de kg do ano se ajusta. Com menos de 8, o mês de 8 espécies não entra no plano. **Só o admin** altera a seleção.
 - **Cadastrar peixe** (só admin, dentro da janela Peixes): nome + preço R$/kg (inteiro, mínimo R$ 11). O peixe vai para a aba `InformePeixes` da planilha REAP e aparece para **todos** os computadores na próxima vez que abrirem o Informe Mensal, já ligado no cérebro. Fica registrado na auditoria ("Peixe cadastrado").
-- **Precificar** (mesmo lugar, todo mundo vê; só o admin grava): preço base de cada peixe, em real inteiro, mínimo R$ 11. A faixa ao lado ("gera R$ …") é o que o gerador pode sortear na época cara e na época barata. Ao salvar, a aba `InformePrecos` é atualizada e o **próximo Gerar REAP já usa esse preço**. Auditoria: "Precificou".
+- **Precificar** (botão no alto da tela; todo mundo vê, só o admin grava): preço (R$ 1 a 200) e kg (1 a 40) de cada peixe, em número inteiro. Preencha só «de» para valor fixo, ou «de» e «até» para faixa; em branco vale o padrão. **Salvar** grava na aba `InformePrecos`, confere e vale para os próximos meses. **Salvar e atualizar REAPs já gerados** também muda os meses que já existem no ano, menos os editados à mão. Auditoria: "Precificou".
 
 ![Peixes](previews/informe-mensal/informe_17_config_peixes.png)
 
@@ -103,12 +103,12 @@ O sistema **não salva** se a edição quebrar uma regra do mês:
 - dias entre **16 e 21**;
 - **4, 5, 6 ou 8** espécies (a quantidade pode sair do plano; se ficar igual à do mês vizinho ou passar do limite do ano, aparece aviso);
 - só peixes do catálogo, sem repetir no mesmo mês;
-- kg **inteiro entre 5 e 22**, ou dentro da faixa que o admin salvou para o peixe;
-- preço (R$/kg) **inteiro entre R$ 11 e R$ 200**, ou dentro da faixa do admin;
+- kg **inteiro entre 1 e 40**, mesmo fora da tabela;
+- preço (R$/kg) **inteiro entre R$ 1 e R$ 200**, mesmo fora da tabela;
 - os kg não podem ser todos iguais;
 - o conjunto espécies + kg não pode ser igual ao de outro mês do mesmo sócio.
 
-O **preço** de cada peixe se digita na coluna **R$/kg**, ao lado do kg, e o que for salvo é o que fica gravado. A coluna **Limites** mostra o que aquele peixe aceita. Ao trocar o peixe da linha, o preço passa a ser o do peixe novo. Se um valor estiver fora do limite, o programa avisa e não salva (antes trocava o preço sem avisar).
+O **preço** de cada peixe se digita na coluna **R$/kg**, ao lado do kg, e o que for salvo é o que fica gravado. A coluna **Tabela** mostra o valor definido em Precificar. Ao trocar o peixe da linha, o preço passa a ser o do peixe novo. Campo vazio, com centavos ou fora do limite: o programa avisa e não salva.
 
 ## 5. Regras do cérebro
 

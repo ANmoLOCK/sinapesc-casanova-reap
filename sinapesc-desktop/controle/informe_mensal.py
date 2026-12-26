@@ -1844,13 +1844,13 @@ def validar_ano(
 
 
 def limites_kg(nome: str) -> Tuple[int, int]:
-    """Kg aceito para o peixe: a faixa do admin ou o padrão."""
-    return faixa_kg(nome) or (KG_MIN, KG_MAX)
+    """Kg aceito na edição do mês. O que o operador digita manda, mesmo fora da tabela."""
+    return KG_FAIXA_MIN, KG_FAIXA_MAX
 
 
 def limites_preco(nome: str) -> Tuple[int, int]:
-    """R$/kg aceito para o peixe: a faixa do admin ou do piso ao teto."""
-    return faixa_preco_propria(nome) or (int(PRECO_PISO), int(PEIXE_PRECO_MAX))
+    """R$/kg aceito na edição do mês. O que o operador digita manda, mesmo fora da tabela."""
+    return PRECO_FAIXA_MIN, PRECO_FAIXA_MAX
 
 
 def _valor_digitado(raw: Any) -> Optional[float]:

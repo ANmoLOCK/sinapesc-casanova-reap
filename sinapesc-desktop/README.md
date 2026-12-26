@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.3** — Relatórios HTML sob medida em todos os módulos, senha Gov.br no cadastro em lote e preço editável no Informe Mensal.
+**v2.1.0.4** — Precificação dos peixes refeita no Informe Mensal: preço e kg por peixe, valor fixo ou faixa, com conferência ao salvar.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.3.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.3/SinapescREAP-Windows-v2.1.0.3.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.4.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.4/SinapescREAP-Windows-v2.1.0.4.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -66,7 +66,7 @@ Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.3.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.3/SinapescREAP-Windows-v2.1.0.3.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.4.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.4/SinapescREAP-Windows-v2.1.0.4.zip)
 
 ## Estrutura
 

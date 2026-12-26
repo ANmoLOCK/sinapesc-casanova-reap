@@ -194,10 +194,95 @@ def test_tela_tem_as_faixas() -> None:
     from pathlib import Path
 
     js = Path(__file__).resolve().parent.joinpath("web/js/informe_mensal.js").read_text(encoding="utf-8")
-    assert "data-im-kgmin" in js and "data-im-pmin" in js
+    assert "data-im-preco-linha" in js and '"kgmin"' in js and '"pmin"' in js
     assert "kg_min" in js and "preco_max" in js
-    assert "entra direto no gerador" in js
-    assert "reaplicar_informe_faixas" in js and "im-precos-reaplicar" in js
+    assert "aplicar_ano" in js and "im-precos-reaplicar" in js
+
+
+def test_linha_repetida_nao_ressuscita_o_valor_antigo() -> None:
+    api, cli, eventos = _api()
+    try:
+        cli.tabs[im.PRECOS_TAB] = [
+            list(im.PRECOS_HEADER),
+            ["Piau", "14", "", "", "", "", "14", "14"],
+            ["Pacu", "17", "", "", "", "", "17", "17"],
+            ["piau", "30", "", "", "", "", "30", "30"],
+        ]
+        api.salvar_informe_precos(json.dumps({"precos": [
+            {"nome": "Piau", "kg_min": 9, "kg_max": 9, "preco_min": 22, "preco_max": 22},
+        ]}))
+        assert eventos[-1][1]["ok"], eventos[-1]
+        im.definir_peixes_extras([])
+        api.load_informe_mensal(2026)
+        assert im.faixa_preco_propria("Piau") == (22, 22) and im.faixa_kg("Piau") == (9, 9)
+        assert im.faixa_preco_propria("Pacu") == (17, 17)
+    finally:
+        im.definir_peixes_extras([])
+
+
+def test_apagar_preco_volta_ao_padrao() -> None:
+    api, _cli, eventos = _api()
+    try:
+        for a, b in ((50, 50), ("", "")):
+            api.salvar_informe_precos(json.dumps({"precos": [
+                {"nome": "Piau", "kg_min": "", "kg_max": "", "preco_min": a, "preco_max": b},
+            ]}))
+            assert eventos[-1][1]["ok"]
+        assert im.PRECOS_VAREJO["Piau"] == im.PRECOS_BASE["Piau"]
+    finally:
+        im.definir_peixes_extras([])
+
+
+def test_falha_na_planilha_avisa_em_vez_de_usar_preco_de_fabrica() -> None:
+    api, cli, eventos = _api()
+    try:
+        api.load_informe_mensal(2026)
+        ler = cli.get_values
+        def quebrado(rng):
+            if rng.startswith(im.PRECOS_TAB):
+                raise RuntimeError("429 quota")
+            return ler(rng)
+        cli.get_values = quebrado
+        api.load_informe_mensal(2026)
+        assert not eventos[-1][1]["ok"] and "tabela de preços" in eventos[-1][1]["error"]
+        cli.get_values = ler
+        gravar = cli.update_values
+        cli.update_values = lambda *a: None  # a planilha "aceita" mas não guarda
+        api.salvar_informe_precos(json.dumps({"precos": [
+            {"nome": "Piau", "kg_min": "", "kg_max": "", "preco_min": 33, "preco_max": 33},
+        ]}))
+        assert not eventos[-1][1]["ok"] and "Piau" in eventos[-1][1]["error"]
+        cli.update_values = gravar
+    finally:
+        im.definir_peixes_extras([])
+
+
+def test_salvar_e_aplicar_nos_gerados_menos_os_manuais() -> None:
+    api, _cli, eventos = _api()
+    try:
+        for mes in ("mar", "abr"):
+            api.gerar_informe_mes(json.dumps({"person_id": "p1", "ano": 2026, "mes": mes}))
+            assert eventos[-1][1]["ok"]
+        abr = eventos[-1][1]["data"]["socio"]["meses"]["abr"]
+        abr["especies"][0]["valor"] = 77
+        api.salvar_informe_mes(json.dumps({
+            "person_id": "p1", "ano": 2026, "mes": "abr", "dias": abr["dias"], "especies": abr["especies"],
+        }))
+        assert eventos[-1][1]["ok"], eventos[-1]
+        tabela = [{"nome": n, "kg_min": "", "kg_max": "", "preco_min": 60, "preco_max": 60} for n in im.PRECOS_BASE]
+        api.salvar_informe_precos(json.dumps({"precos": tabela}))
+        inf = api._ensure_informe()
+        assert all(e.valor != 60 for e in inf.meses_do_socio("p1", 2026)["mar"].especies)
+        api.salvar_informe_precos(json.dumps({"precos": [], "aplicar_ano": 2026}))
+        ap = eventos[-1][1]["data"]["aplicado"]
+        assert (ap["atualizados"], ap["socios"], ap["manuais"]) == (1, 1, 1), ap
+        meses = inf.meses_do_socio("p1", 2026)
+        assert all(e.valor == 60 for e in meses["mar"].especies)
+        assert [e.valor for e in meses["abr"].especies] == [e["valor"] for e in abr["especies"]]
+        api.gerar_informe_mes(json.dumps({"person_id": "p1", "ano": 2026, "mes": "mai"}))
+        assert all(e["valor"] == 60 for e in eventos[-1][1]["data"]["socio"]["meses"]["mai"]["especies"])
+    finally:
+        im.definir_peixes_extras([])
 
 
 if __name__ == "__main__":

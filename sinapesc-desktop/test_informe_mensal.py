@@ -343,7 +343,7 @@ def test_validar_mes_regras() -> None:
     assert im.validar_mes("mar", 18, ok[:3] + [im.Especie("Tilápia", 8, 16.0)])
     assert im.validar_mes("mar", 18, [im.Especie(e.nome, 10, e.valor) for e in ok])
     assert im.validar_mes("mar", 18, ok[:3] + [im.Especie("Bagre", 8, 10.0)])
-    assert im.validar_mes("mar", 18, ok[:3] + [im.Especie("Piranha", 30, 15.0)])
+    assert im.validar_mes("mar", 18, ok[:3] + [im.Especie("Piranha", 41, 15.0)])
     esp = im.especies_de_payload([{"nome": "Piau", "kg": "11"}, {"nome": "Tambaqui", "kg": 9.6}])
     assert [(e.nome, e.kg, e.valor) for e in esp] == [("Piau", 11, 14.0), ("Tambaqui", 10, 21.0)]
 
@@ -933,7 +933,7 @@ def test_api_salvar_informe_especies() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.3"' in theme
+    assert 'APP_VERSION = "2.1.0.4"' in theme
     assert "Pacu" in (ROOT / "controle" / "informe_mensal.py").read_text(encoding="utf-8")
     assert "defeso-pendentes" in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
 
