@@ -93,6 +93,7 @@
     defesoLoteEscolhido: false,
     defesoAba: "pescadores",
     defesoAgenda: null,
+    auditoriaModulo: {}, // defeso | emitir_dec → eventos
     defesoAgendaLote: "",
     whatsapp: null,
     defesoSelecionados: {},
@@ -805,7 +806,9 @@
       toast("Módulo EmitirDec indisponível.");
       return;
     }
-    window.SinapescEmitirDec.open({});
+    window.SinapescEmitirDec.open({}, {
+      onAuditoria: state.podeAdminUsuarios ? openAuditoriaEmitirDec : null,
+    });
   }
 
   function renderLogin() {
@@ -2043,6 +2046,60 @@
     });
   }
 
+  /** Lista de auditoria (Defeso Fácil / EmitirDec) dentro de qualquer caixa. Só admin. */
+  function montarAuditoriaModulo(box, modulo) {
+    if (!box) return;
+    box.innerHTML = `
+      <div data-aud-modulo="${esc(modulo)}">
+        <div class="toolbar">
+          <input type="search" data-aud-busca placeholder="Buscar pescador ou ação" style="flex:0 1 220px;padding:6px 8px;border:1px solid var(--border)" />
+          <label class="filter-wrap">Usuário <select data-aud-usuario></select></label>
+          <button type="button" class="btn btn-ghost btn-sm" data-aud-atualizar>Atualizar</button>
+          <span class="page-meta" data-aud-total>Carregando…</span>
+        </div>
+        <div data-aud-lista></div>
+      </div>`;
+    const carregar = () => api("load_auditoria_modulo", modulo);
+    box.querySelector("[data-aud-busca]").addEventListener("input", () => paintAuditoriaModulo(modulo));
+    box.querySelector("[data-aud-usuario]").addEventListener("change", () => paintAuditoriaModulo(modulo));
+    box.querySelector("[data-aud-atualizar]").addEventListener("click", carregar);
+    carregar();
+  }
+
+  const AUDITORIA_MAX_TELA = 300;
+
+  function paintAuditoriaModulo(modulo) {
+    const box = document.querySelector(`[data-aud-modulo="${modulo}"]`);
+    const eventos = state.auditoriaModulo[modulo];
+    if (!box || !eventos) return;
+    const sel = box.querySelector("[data-aud-usuario]");
+    const user = sel.value || "";
+    sel.innerHTML = `<option value="">Todos</option>${usuariosDaAuditoria(eventos).map((u) =>
+      `<option value="${esc(u)}" ${u === user ? "selected" : ""}>${esc(u)}</option>`).join("")}`;
+    const q = box.querySelector("[data-aud-busca]").value.trim().toLowerCase();
+    const itens = eventos.filter((e) => (!user || e.usuario === user)
+      && (!q || `${e.em} ${e.usuario} ${e.detalhe} ${e.nome}`.toLowerCase().includes(q)));
+    box.querySelector("[data-aud-total]").textContent = `${itens.length} registro(s)`
+      + (itens.length > AUDITORIA_MAX_TELA ? ` · mostrando os ${AUDITORIA_MAX_TELA} mais recentes, use a busca` : "");
+    box.querySelector("[data-aud-lista]").innerHTML = itens.length
+      ? itens.slice(0, AUDITORIA_MAX_TELA).map((e) => `
+        <div class="audit-card">
+          <div class="audit-meta">${esc(e.em)} · <strong>${esc(e.usuario || "(sem usuário)")}</strong></div>
+          <div class="audit-text">${esc(e.detalhe || e.acao)}</div>
+        </div>`).join("")
+      : `<div class="empty-msg">Nenhum registro.</div>`;
+  }
+
+  function openAuditoriaEmitirDec() {
+    const backdrop = createModal(`
+      <div class="modal-head">Auditoria — EmitirDec</div>
+      <div class="modal-body" id="ed-auditoria"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline-dark" data-modal-close="">Fechar</button>
+      </div>`, "modal-wide");
+    montarAuditoriaModulo(backdrop.querySelector("#ed-auditoria"), "emitir_dec");
+  }
+
   function renderUsuarios() {
     if (!state.podeAdminUsuarios) {
       toast("Só o papel admin gerencia usuários.");
@@ -2503,6 +2560,14 @@
       api("load_defeso_agenda", JSON.stringify({ lote: state.defesoAgendaLote || "" }));
       return;
     }
+    if (state.defesoAba === "auditoria" && state.podeAdminUsuarios) {
+      setPage(`${defesoMenuHtml()}
+        <div><span class="page-title">Auditoria · Defeso Fácil</span></div>
+        <div id="defeso-auditoria"></div>`);
+      bindDefesoMenu();
+      montarAuditoriaModulo($("#defeso-auditoria"), "defeso");
+      return;
+    }
     if (state.defesoAba === "notificacoes") {
       setPage(`${defesoMenuHtml()}<div id="pedidos-panel"></div>`);
       bindDefesoMenu();
@@ -2860,13 +2925,15 @@
 
   function defesoMenuHtml() {
     const n = pedidosPendentes("defeso");
-    const aba = ["notificacoes", "agenda"].includes(state.defesoAba) ? state.defesoAba : "pescadores";
+    const abas = ["notificacoes", "agenda", ...(state.podeAdminUsuarios ? ["auditoria"] : [])];
+    const aba = abas.includes(state.defesoAba) ? state.defesoAba : "pescadores";
     const semana = state.defesoAgenda ? state.defesoAgenda.semana : 0;
     return `
       <div class="sub-menu" role="tablist">
         <button type="button" class="sub-menu-item ${aba === "pescadores" ? "active" : ""}" data-defeso-aba="pescadores">Pescadores</button>
         <button type="button" class="sub-menu-item ${aba === "notificacoes" ? "active" : ""}" data-defeso-aba="notificacoes">Notificações${n ? ` <span class="notif-badge">${n}</span>` : ""}</button>
         <button type="button" class="sub-menu-item ${aba === "agenda" ? "active" : ""}" data-defeso-aba="agenda">📅 Parcelas${semana ? ` <span class="notif-badge">${semana}</span>` : ""}</button>
+        ${state.podeAdminUsuarios ? `<button type="button" class="sub-menu-item ${aba === "auditoria" ? "active" : ""}" data-defeso-aba="auditoria">Auditoria</button>` : ""}
       </div>`;
   }
 
@@ -4801,7 +4868,12 @@
         return blob.includes(q);
       });
     }
-    if (hint) hint.textContent = `${items.length} registro(s) · aba Auditoria da planilha Consulta RGP`;
+    const total = items.length;
+    items = items.slice(0, AUDITORIA_MAX_TELA);
+    if (hint) {
+      hint.textContent = `${total} registro(s) · aba Auditoria da planilha Consulta RGP`
+        + (total > items.length ? ` · mostrando os ${items.length} mais recentes, use a busca` : "");
+    }
     if (!items.length) {
       list.innerHTML = `<div class="empty-msg">Nenhuma alteração registrada ainda.</div>`;
       return;
@@ -5249,6 +5321,15 @@
         const modal = state._rgpLoteModal;
         if (modal?.statusEl) modal.statusEl.textContent = r.error || "Erro.";
       }
+    });
+    AppEvents.on("auditoria_falhou", (p) => toast(p.msg, 8000));
+    AppEvents.on("auditoria_modulo", (r) => {
+      if (!r.ok) {
+        if (!sessionExpired(r.error)) toast(r.error, 6000);
+        return;
+      }
+      state.auditoriaModulo[r.data.modulo] = r.data.itens || [];
+      paintAuditoriaModulo(r.data.modulo);
     });
     AppEvents.on("consulta_rgp_auditoria", (r) => {
       if (r.ok) {

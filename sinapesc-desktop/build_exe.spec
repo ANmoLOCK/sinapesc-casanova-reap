@@ -46,6 +46,7 @@ hiddenimports = [
     "controle.exclusoes",
     "sheets",
     "sheets.client",
+    "sheets.auditoria_modulo",
     "sheets.models",
     "sheets.service",
     "sheets.informe_mensal_service",

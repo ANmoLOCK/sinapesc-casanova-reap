@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Any, Collection, Dict, Iterable, List, Optional, Sequence
 
 
 AUDITORIA_COLUNAS = [
@@ -67,6 +68,44 @@ def evento_para_row(evt: EventoAuditoria) -> List[str]:
         evt.ano,
         evt.meses,
     ]
+
+
+def novo_evento(
+    usuario: str, acao: str, detalhe: str, *, person_id: str = "", nome: str = ""
+) -> EventoAuditoria:
+    return EventoAuditoria(
+        id=str(uuid.uuid4()),
+        em=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+        usuario=(usuario or "").strip() or "(sem login)",
+        acao=acao,
+        detalhe=detalhe,
+        person_id=person_id or "",
+        nome=nome or "",
+    )
+
+
+def mudancas(
+    antes: Any, depois: Any, rotulos: Dict[str, str], *, sem_valor: Collection[str] = ()
+) -> List[str]:
+    """O que mudou, campo a campo: ``município: Remanso → Casa Nova``.
+
+    Campos em ``sem_valor`` (senhas, listas) só dizem que mudaram.
+    """
+
+    def curto(v: str) -> str:
+        return (v if len(v) <= 60 else v[:57] + "…") or "(vazio)"
+
+    out: List[str] = []
+    for campo, rotulo in rotulos.items():
+        a = str(getattr(antes, campo, "") or "").strip()
+        d = str(getattr(depois, campo, "") or "").strip()
+        if a == d:
+            continue
+        if campo in sem_valor:
+            out.append(f"{rotulo}: alterado" if a and d else f"{rotulo}: {'preenchido' if d else 'apagado'}")
+        else:
+            out.append(f"{rotulo}: {curto(a)} → {curto(d)}")
+    return out
 
 
 def combina_busca(evt: EventoAuditoria, query: str) -> bool:

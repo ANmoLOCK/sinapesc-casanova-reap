@@ -76,6 +76,11 @@ CAMPOS_ENDERECO: Dict[str, Tuple[float, float, float]] = {
     "email": (136.0, 355.7, 545.0),
 }
 
+ROTULOS_DEC = {
+    "endereco": "Declaração de Residência",
+    "filiacao": "Declaração de Filiação",
+}
+
 CAMPOS_FILIACAO: Dict[str, Tuple[float, float, float]] = {
     "nome": (54.0, 140.5, 408.0),
     "cpf": (452.0, 140.5, 568.0),

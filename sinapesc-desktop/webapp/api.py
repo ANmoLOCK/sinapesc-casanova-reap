@@ -57,7 +57,7 @@ from drive import DriveDefesoClient
 from sheets import MESES, MESES_LABEL, MesKey, SheetsConfigError, SheetsService
 from sheets.client import normalize_sheet_id
 from sheets.defeso_service import DefesoService
-from sheets.consulta_rgp_service import ConsultaRgpService
+from sheets.consulta_rgp_service import ConsultaRgpService, mudancas_registro
 from sheets.informe_mensal_service import InformeMensalService
 from controle import informe_mensal as im
 from ui.formatters import (
@@ -981,7 +981,52 @@ class SinapescApi:
             raise SheetsConfigError("Google Sheets ainda não configurado.")
         if self._defeso_service is None:
             self._defeso_service = DefesoService.from_config(cfg)
+        for aud in (self._defeso_service.auditoria, self._defeso_service.auditoria_dec):
+            aud.actor = self._admin_user
+            aud.on_falha = self._aviso_auditoria
         return self._defeso_service
+
+    def _aviso_auditoria(self, exc: BaseException) -> None:
+        """A ação do usuário valeu, mas não ficou registrada: grava no log e avisa a tela."""
+        _log_erro_silencioso("auditoria", exc)
+        self._dispatch(
+            "auditoria_falhou",
+            {"msg": "Atenção: a ação foi feita, mas não ficou registrada na Auditoria."},
+        )
+
+    def _auditar_modulo(
+        self, modulo: str, acao: str, detalhe: str, *, person_id: str = "", nome: str = ""
+    ) -> None:
+        """Registra na auditoria do Defeso ou do EmitirDec, sem interromper a ação."""
+        try:
+            defeso = self._ensure_defeso()
+        except Exception as exc:  # noqa: BLE001
+            self._aviso_auditoria(exc)
+            return
+        aud = defeso.auditoria_dec if modulo == "emitir_dec" else defeso.auditoria
+        aud.registrar(acao, detalhe, person_id=person_id, nome=nome)
+
+    def load_auditoria_modulo(self, modulo: str = "") -> Dict[str, Any]:
+        """Quem fez o quê no Defeso Fácil ou no EmitirDec. Só o admin vê."""
+        mod = str(modulo or "").strip()
+        if mod not in ("defeso", "emitir_dec"):
+            return err("Módulo de auditoria inválido.")
+
+        def work():
+            self._revalidar_sessao()
+            if not self._pode_admin_usuarios:
+                raise SheetsConfigError("Só o papel admin vê esta auditoria.")
+            defeso = self._ensure_defeso()
+            aud = defeso.auditoria_dec if mod == "emitir_dec" else defeso.auditoria
+            return {
+                "modulo": mod,
+                "itens": [
+                    {"em": e.em, "usuario": e.usuario, "acao": e.acao, "detalhe": e.detalhe, "nome": e.nome}
+                    for e in aud.listar()
+                ],
+            }
+
+        return self._run_async("auditoria_modulo", work, "Carregando auditoria…")
 
     def _ensure_consulta_rgp(self, *, require_write: bool = False) -> ConsultaRgpService:
         if not self._logged_in:
@@ -996,6 +1041,7 @@ class SinapescApi:
         self._consulta_rgp_service.actor = (
             self._admin_user if self._logged_in else str(cfg.get("admin_email") or "")
         )
+        self._consulta_rgp_service.on_audit_falha = self._aviso_auditoria
         return self._consulta_rgp_service
 
     def _sync_site_config_js(self, spreadsheet_id: str) -> None:
@@ -1569,6 +1615,9 @@ class SinapescApi:
             nome_arq = nome_arquivo_defeso_relatorio(localidade=loc)
             path = salvar_html_defeso(html_txt, nome_arquivo=nome_arq)
             reap.registrar_evento("relatorio_defeso", f"gerou {path.name}")
+            self._auditar_modulo(
+                "defeso", "defeso_relatorio", f"Gerou relatório com {len(itens)} ficha(s): {path.name}"
+            )
             return {
                 "path": str(path),
                 "html": html_txt,
@@ -2269,6 +2318,14 @@ class SinapescApi:
                 _abrir_no_navegador(path)
             except OSError as exc:
                 raise ValueError(f"Não foi possível abrir a declaração: {exc}") from exc
+            finally:
+                self._auditar_modulo(
+                    "defeso",
+                    "defeso_imprimir",
+                    f"Gerou a declaração de {ficha.nome}",
+                    person_id=ficha.person_id or ficha.id,
+                    nome=ficha.nome,
+                )
             return {"path": str(path), "ficha_id": ficha.id, "fonte": fonte}
 
         return self._run_async("defeso_print", work, "Gerando declaração…")
@@ -2313,6 +2370,14 @@ class SinapescApi:
                 _abrir_no_navegador(path)
             except OSError as exc:
                 raise ValueError(f"Não foi possível abrir o pacote PDF: {exc}") from exc
+            finally:
+                self._auditar_modulo(
+                    "defeso",
+                    "defeso_pacote",
+                    f"Gerou o pacote PDF de {ficha.nome} ({', '.join(map(str, result.get('incluidos') or []))})",
+                    person_id=ficha.person_id or ficha.id,
+                    nome=ficha.nome,
+                )
             result["ficha_id"] = ficha.id
             return result
 
@@ -2612,6 +2677,7 @@ class SinapescApi:
             senha = None
             if "govbr_senha" in local:
                 senha = str(local.get("govbr_senha") or "")
+            antes = svc.por_cpf(cpf)
             reg = svc.upsert_manual(
                 nome=nome,
                 cpf=cpf,
@@ -2622,9 +2688,12 @@ class SinapescApi:
                 observacao=str(local.get("observacao") or "").strip(),
                 govbr_senha=senha,
             )
+            difs = mudancas_registro(antes, reg) if antes else []
             svc.registrar_auditoria(
                 "consulta_rgp_cadastro",
-                f"Cadastrou/atualizou sócio: {reg.nome} ({reg.cpf})",
+                f"Atualizou sócio: {reg.nome} ({reg.cpf}): {'; '.join(difs) or 'nenhum dado mudou'}"
+                if antes
+                else f"Cadastrou sócio: {reg.nome} ({reg.cpf})",
                 person_id=reg.id,
                 nome=reg.nome,
             )
@@ -2643,7 +2712,9 @@ class SinapescApi:
 
         def work():
             svc = self._ensure_consulta_rgp(require_write=True)
+            existing = None
             if not str(local.get("id") or "").strip():
+                existing = svc.por_cpf(normalize_cpf(local.get("cpf") or ""))
                 senha = None
                 if "govbr_senha" in local:
                     senha = str(local.get("govbr_senha") or "")
@@ -2674,9 +2745,10 @@ class SinapescApi:
                         local["govbr_senha"] = existing.govbr_senha
                 # govbr_senha é coluna individual do registro (T)
                 reg = svc.salvar(local)
+            difs = mudancas_registro(existing, reg) if existing else ["cadastro novo"]
             svc.registrar_auditoria(
                 "consulta_rgp_salvar",
-                f"Alterou cadastro: {reg.nome} ({reg.cpf})",
+                f"Alterou cadastro: {reg.nome} ({reg.cpf}): {'; '.join(difs) or 'nenhum dado mudou'}",
                 person_id=reg.id,
                 nome=reg.nome,
             )
@@ -3652,7 +3724,13 @@ class SinapescApi:
 
         def work():
             self._revalidar_sessao()
-            from controle.emitir_dec import gerar_pdf, normalize_fonte as fonte_dec, normalize_tamanho
+            from controle.emitir_dec import (
+                ROTULOS_DEC,
+                gerar_pdf,
+                normalize_fonte as fonte_dec,
+                normalize_tamanho,
+                quais_de,
+            )
 
             fonte = fonte_dec(fonte_arg)
             tamanho = normalize_tamanho(data.get("tamanho"))
@@ -3661,6 +3739,15 @@ class SinapescApi:
                 _abrir_no_navegador(path)
             except OSError as exc:
                 raise ValueError(f"Não foi possível abrir a declaração: {exc}") from exc
+            finally:
+                tipos = [ROTULOS_DEC[k] for k in quais_de(data.get("quais"))]
+                nome = format_nome(str(data.get("nome") or ""))
+                self._auditar_modulo(
+                    "emitir_dec",
+                    "emitir_dec",
+                    f"Emitiu {' e '.join(tipos)} de {nome} (CPF {format_cpf(only_digits(data.get('cpf')))})",
+                    nome=nome,
+                )
             return {"path": str(path), "fonte": fonte, "tamanho": tamanho}
 
         return self._run_async("emitir_dec", work, "Gerando declarações…")
@@ -3764,6 +3851,14 @@ class SinapescApi:
                     person_id=person_id,
                     nome=nome,
                 )
+                if origem.startswith(("entrada Defeso", "parcela")):
+                    self._auditar_modulo(
+                        "defeso",
+                        "defeso_whatsapp",
+                        f"Abriu WhatsApp para {nome or 'pescador'} — {origem}",
+                        person_id=person_id,
+                        nome=nome,
+                    )
             except Exception as exc:  # noqa: BLE001
                 _log_erro_silencioso("abrir_whatsapp", exc)
 

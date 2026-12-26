@@ -6,6 +6,16 @@ Formato: mais recente primeiro.
 
 ---
 
+## Ainda não lançado — Auditoria nos três módulos
+
+- **Defeso Fácil** > aba «Auditoria» (só admin): quem criou ou alterou a ficha, com o valor antes e depois, anexou documento, imprimiu declaração ou pacote, mexeu em lote, sincronizou, gerou relatório ou abriu o WhatsApp
+- **EmitirDec** > botão «Auditoria» (só admin): quem emitiu, qual declaração e para qual pescador
+- **Consulta RGP**: edição mostra o que mudou em cada campo; edição, importação e exclusão em lote ganham uma linha por sócio. A senha Gov.br nunca aparece, só que foi alterada
+- Se a auditoria não puder ser gravada, a tela avisa (antes a falha passava calada)
+- Abas novas na planilha do Defeso, criadas sozinhas: `DefesoAuditoria` e `EmitirDecAuditoria`
+
+---
+
 ## [v2.0.0.7] — 2026-12-02 — Faixas valem também para os REAPs já gerados
 
 **Tag:** [`v2.0.0.7`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.0.0.7)  

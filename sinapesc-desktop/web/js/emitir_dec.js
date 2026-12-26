@@ -63,9 +63,12 @@
     return backdrop;
   }
 
+  let onAuditoria = null; // só o admin recebe
+
   /** Abre o módulo: primeiro escolhe qual declaração emitir. */
-  function open(reg) {
+  function open(reg, opcoes) {
     const r = reg || {};
+    if (opcoes) onAuditoria = opcoes.onAuditoria || null;
     const backdrop = modal(`
       <div class="modal">
         <div class="modal-head">EmitirDec</div>
@@ -77,10 +80,15 @@
           </div>
         </div>
         <div class="modal-foot">
+          ${onAuditoria ? `<button type="button" class="btn btn-outline-dark" data-ed-auditoria="">Auditoria</button>` : ""}
           <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
         </div>
       </div>`);
     if (!backdrop) return;
+    backdrop.querySelector("[data-ed-auditoria]")?.addEventListener("click", () => {
+      backdrop.remove();
+      onAuditoria();
+    });
     backdrop.querySelectorAll("[data-ed-tipo]").forEach((btn) => {
       btn.addEventListener("click", () => {
         backdrop.remove();

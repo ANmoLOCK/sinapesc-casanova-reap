@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import time
-import uuid
-from datetime import datetime
-from typing import Dict, List, Optional
+from dataclasses import replace
+from typing import Callable, Dict, List, Optional
 
-from controle.auditoria import EventoAuditoria, evento_para_row, row_to_evento
+from controle.auditoria import EventoAuditoria, mudancas, novo_evento, row_to_evento
 from controle.consulta_rgp import (
     CONSULTA_RGP_AUDITORIA_TAB,
     CONSULTA_RGP_CONFIG_HEADER,
@@ -23,8 +22,27 @@ from controle.consulta_rgp import (
     payload_to_registro,
     row_to_registro,
 )
+from sheets.auditoria_modulo import gravar_eventos
 from sheets.client import GoogleSheetsClient, SheetsConfigError, normalize_sheet_id
 from ui.formatters import format_nome, normalize_cpf
+
+
+CAMPOS_AUDITADOS = {
+    "nome": "nome",
+    "cpf": "CPF",
+    "telefone": "telefone",
+    "municipio": "município",
+    "uf": "UF",
+    "email": "e-mail",
+    "observacao": "observação",
+    "situacao_rgp": "situação RGP",
+    "govbr_senha": "senha Gov.br",
+}
+
+
+def mudancas_registro(antes: RegistroConsultaRgp, depois: RegistroConsultaRgp) -> List[str]:
+    """Campos alterados. A senha nunca aparece, só o fato de ter mudado."""
+    return mudancas(antes, depois, CAMPOS_AUDITADOS, sem_valor=("govbr_senha",))
 
 
 class ConsultaRgpService:
@@ -32,7 +50,7 @@ class ConsultaRgpService:
         self.client = client
         self.actor: str = ""
         self._ready = False
-        self._audit_silent = False
+        self.on_audit_falha: Optional[Callable[[BaseException], None]] = None
 
     @classmethod
     def from_config(cls, cfg: dict) -> "ConsultaRgpService":
@@ -199,32 +217,28 @@ class ConsultaRgpService:
         nome: str = "",
     ) -> None:
         """Grava na aba Auditoria da planilha Consulta RGP. Nunca interrompe a ação."""
-        if self._audit_silent:
-            return
-        evt = EventoAuditoria(
-            id=str(uuid.uuid4()),
-            em=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
-            usuario=(self.actor or "").strip() or "(sem login)",
-            acao=acao,
-            detalhe=detalhe,
-            person_id=person_id or "",
-            nome=nome or "",
-            ano="",
-            meses="",
-        )
-        self._audit_silent = True
+        self._gravar_auditoria([novo_evento(self.actor, acao, detalhe, person_id=person_id, nome=nome)])
+
+    def registrar_auditoria_lote(self, acao: str, resumo: str, alterados: List[Dict[str, str]]) -> None:
+        """Resumo do lote e, junto, uma linha por sócio com o que mudou nele."""
+        por_socio = [
+            novo_evento(
+                self.actor, acao, f"{a['nome']}: {a['detalhe']}", person_id=a["id"], nome=a["nome"]
+            )
+            for a in alterados
+        ]
+        # a lista mostra do último para o primeiro: o resumo fica em cima
+        self._gravar_auditoria([*por_socio, novo_evento(self.actor, acao, resumo)])
+
+    def _gravar_auditoria(self, eventos: List[EventoAuditoria]) -> None:
         try:
             self.ensure()
-            self.client.append_values(
-                f"{CONSULTA_RGP_AUDITORIA_TAB}!A2",
-                [evento_para_row(evt)],
-            )
-        except Exception:  # noqa: BLE001
-            pass
-        finally:
-            self._audit_silent = False
+            gravar_eventos(self.client, CONSULTA_RGP_AUDITORIA_TAB, eventos)
+        except Exception as exc:  # noqa: BLE001
+            if self.on_audit_falha:
+                self.on_audit_falha(exc)
 
-    def listar_auditoria(self, limite: int = 400) -> List[EventoAuditoria]:
+    def listar_auditoria(self, limite: int = 3000) -> List[EventoAuditoria]:
         self.ensure()
         rows = self.client.get_values(f"{CONSULTA_RGP_AUDITORIA_TAB}!A2:I")
         eventos: List[EventoAuditoria] = []
@@ -394,6 +408,7 @@ class ConsultaRgpService:
         updates: List[dict] = []
         criados = 0
         atualizados = 0
+        alterados: List[Dict[str, str]] = []
         erros: List[str] = []
         vistos: set[str] = set()
 
@@ -420,6 +435,7 @@ class ConsultaRgpService:
 
             existing = by_cpf.get(cpf)
             if existing:
+                antes = replace(existing)
                 # não sobrescrever nome bom com placeholder «CPF 000…»
                 if nome and not nome.lower().startswith("cpf "):
                     existing.nome = nome
@@ -440,6 +456,11 @@ class ConsultaRgpService:
                         }
                     )
                     atualizados += 1
+                    difs = mudancas_registro(antes, existing)
+                    if difs:
+                        alterados.append(
+                            {"id": existing.id, "nome": existing.nome, "detalhe": "; ".join(difs)}
+                        )
                 else:
                     erros.append(f"Linha {i} ({nome}): registro sem linha na planilha.")
             else:
@@ -457,6 +478,7 @@ class ConsultaRgpService:
                 novos_rows.append(reg.to_row())
                 by_cpf[cpf] = reg
                 criados += 1
+                alterados.append({"id": reg.id, "nome": reg.nome, "detalhe": "cadastro novo"})
 
         # Append em fatias para lotes muito grandes (evita timeout 500)
         APPEND_CHUNK = 400
@@ -470,6 +492,7 @@ class ConsultaRgpService:
             self.client.batch_update_values(updates, chunk_size=80)
 
         return {
+            "alterados": alterados,
             "criados": criados,
             "atualizados": atualizados,
             "erros": erros,
@@ -500,6 +523,7 @@ class ConsultaRgpService:
         agora = now_stamp()
         updates: List[dict] = []
         atualizados = 0
+        alterados: List[Dict[str, str]] = []
         erros: List[str] = []
         vistos_cpf: set[str] = set()
 
@@ -512,6 +536,7 @@ class ConsultaRgpService:
                 erros.append(f"Linha {i}: registro não encontrado.")
                 continue
             reg = by_id[rid]
+            antes = replace(reg)
             nome = format_nome(str(raw.get("nome") or "").strip())
             cpf = normalize_cpf(raw.get("cpf") or reg.cpf)
             tel = str(raw.get("telefone") or "").strip()
@@ -558,11 +583,15 @@ class ConsultaRgpService:
                 }
             )
             atualizados += 1
+            difs = mudancas_registro(antes, reg)
+            if difs:
+                alterados.append({"id": reg.id, "nome": reg.nome, "detalhe": "; ".join(difs)})
 
         if updates:
             self.client.batch_update_values(updates, chunk_size=80)
 
         return {
+            "alterados": alterados,
             "atualizados": atualizados,
             "erros": erros,
             "ok": atualizados,
@@ -627,6 +656,7 @@ class ConsultaRgpService:
             "ok": len(to_delete),
             "ids": [t[2] for t in to_delete],
             "nomes": nomes,
+            "alterados": [{"id": t[2], "nome": t[1], "detalhe": "excluído"} for t in to_delete],
         }
 
     def marcar_import_reap(self, registro_id: str) -> RegistroConsultaRgp:

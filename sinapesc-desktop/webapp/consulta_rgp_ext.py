@@ -291,10 +291,11 @@ def importar_lote_batch_payload(svc: Any, itens: Sequence[tuple]) -> Dict[str, A
     atualizados = int(result.get("atualizados") or 0)
     erros = list(result.get("erros") or [])
     try:
-        svc.registrar_auditoria(
+        svc.registrar_auditoria_lote(
             "consulta_rgp_lote",
             f"Lote Consulta RGP (batch): {criados} novos, {atualizados} atualizados"
             + (f", {len(erros)} aviso(s)" if erros else ""),
+            list(result.get("alterados") or []),
         )
     except Exception:  # noqa: BLE001
         pass
@@ -364,15 +365,17 @@ def editar_lote_payload(
                 row["govbr_senha"] = comum
 
     result = svc.editar_lote_batch(limpos)
+    alterados = list(result.get("alterados") or [])
     atualizados = int(result.get("atualizados") or 0)
     erros = list(result.get("erros") or [])
 
     try:
-        svc.registrar_auditoria(
+        svc.registrar_auditoria_lote(
             "consulta_rgp_editar_lote",
             f"Correção em lote: {atualizados} atualizado(s)"
             + (f", {len(erros)} aviso(s)" if erros else "")
-            + (" · senhas Gov.br por sócio" if any("govbr_senha" in x for x in limpos) else ""),
+            + (f" · {len(alterados)} com mudança" if alterados else " · nenhum dado mudou"),
+            alterados,
         )
     except Exception:  # noqa: BLE001
         pass
@@ -401,10 +404,11 @@ def excluir_payload(svc: Any, ids: Any) -> Dict[str, Any]:
     ok_n = int(result.get("ok") or 0)
     nomes = list(result.get("nomes") or [])
     try:
-        svc.registrar_auditoria(
+        svc.registrar_auditoria_lote(
             "consulta_rgp_excluir",
             f"Excluiu {ok_n} registro(s) da Consulta RGP"
             + (f": {', '.join(nomes[:8])}" if nomes else ""),
+            list(result.get("alterados") or []),
         )
     except Exception:  # noqa: BLE001
         pass

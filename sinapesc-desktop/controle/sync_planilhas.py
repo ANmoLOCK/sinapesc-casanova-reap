@@ -58,6 +58,7 @@ def sync_municipios_reap_para_defeso(
     batch: List[dict] = []
     novos_rows: List[List[Any]] = []
     stamp = now_stamp()
+    eventos: List[tuple] = []  # (ficha, ação, detalhe) para a Auditoria do Defeso
 
     for p in pessoas:
         tel = _tel_key(getattr(p, "telefone", ""))
@@ -79,6 +80,13 @@ def sync_municipios_reap_para_defeso(
                 continue
             batch.append({"range": f"{DEFESO_TAB}!V{row_idx}", "values": [[tel]]})
             batch.append({"range": f"{DEFESO_TAB}!T{row_idx}", "values": [[stamp]]})
+            eventos.append(
+                (
+                    ficha,
+                    "defeso_sync",
+                    f"Sincronizou {ficha.nome}: telefone REAP: {ficha.telefone_reap or '(vazio)'} → {tel}",
+                )
+            )
             ficha.telefone_reap = tel
             atualizados += 1
             detalhes.append(f"tel REAP→Defeso: {p.nome} → {tel}")
@@ -96,6 +104,7 @@ def sync_municipios_reap_para_defeso(
             novos_rows.append(nova.to_row())
             by_cpf[cpf] = nova
             criados += 1
+            eventos.append((nova, "defeso_criar", f"Criou a ficha de {nova.nome} (sincronização com o REAP)"))
             detalhes.append(f"criado (tel): {p.nome} → {tel}")
 
     if batch:
@@ -106,6 +115,12 @@ def sync_municipios_reap_para_defeso(
         defeso.client.append_values(f"{DEFESO_TAB}!A2", chunk)
         if i + 40 < len(novos_rows):
             time.sleep(0.4)
+
+    with defeso.auditoria.agrupar():
+        for ficha, acao, detalhe in eventos:
+            defeso.auditoria.registrar(
+                acao, detalhe, person_id=ficha.person_id or ficha.id, nome=ficha.nome
+            )
 
     return {
         "atualizados": atualizados,

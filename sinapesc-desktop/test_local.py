@@ -901,6 +901,8 @@ def test_sync_municipios_bidirecional() -> None:
         def get_all_pessoas(self):
             return list(self.pessoas)
 
+    from sheets.auditoria_modulo import AuditoriaModulo
+
     class FakeDefeso:
         def __init__(self) -> None:
             self.fichas = [
@@ -923,6 +925,7 @@ def test_sync_municipios_bidirecional() -> None:
             ]
             self.salvos: list = []
             self.client = FakeClient("defeso")
+            self.auditoria = AuditoriaModulo(self.client, "DefesoAuditoria")
 
         def ensure(self) -> None:
             return None

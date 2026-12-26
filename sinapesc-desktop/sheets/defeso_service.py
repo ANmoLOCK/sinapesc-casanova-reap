@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, Iterable, List, Optional
 
+from controle.auditoria import mudancas
 from controle.defeso import (
     DEFESO_HEADER,
     DEFESO_TAB,
@@ -13,14 +15,56 @@ from controle.defeso import (
     row_to_ficha,
     validar_ficha,
 )
+from sheets.auditoria_modulo import (
+    DEFESO_AUDITORIA_TAB,
+    EMITIR_DEC_AUDITORIA_TAB,
+    AuditoriaModulo,
+)
 from sheets.client import GoogleSheetsClient, SheetsConfigError, normalize_sheet_id
 from ui.formatters import only_digits
+
+
+CAMPOS_AUDITADOS = {
+    "nome": "nome",
+    "cpf": "CPF",
+    "rg": "RG",
+    "nacionalidade": "nacionalidade",
+    "profissao": "profissão",
+    "cep": "CEP",
+    "endereco": "endereço",
+    "numero": "número",
+    "bairro": "bairro",
+    "municipio": "município",
+    "uf": "UF",
+    "telefone": "telefone",
+    "email": "e-mail",
+    "status": "status",
+    "telefone_reap": "telefone REAP",
+    "parcelas_recebidas": "datas das parcelas",
+    "entrada_confirmada": "entrada confirmada",
+    "observacao": "observação",
+    "lotes": "lotes",
+}
+ANEXO_LABELS = {
+    "identidade": "identidade",
+    "pesca": "carteira de pesca",
+    "carteira_pesca": "carteira de pesca",
+    "caf": "CAF",
+}
 
 
 class DefesoService:
     def __init__(self, client: GoogleSheetsClient) -> None:
         self.client = client
         self._ready = False
+        self.auditoria = AuditoriaModulo(client, DEFESO_AUDITORIA_TAB)
+        # EmitirDec não tem planilha própria: usa a do Defeso, que não é a do site público
+        self.auditoria_dec = AuditoriaModulo(client, EMITIR_DEC_AUDITORIA_TAB)
+
+    def _auditar(self, ficha: FichaDefeso, acao: str, detalhe: str) -> None:
+        self.auditoria.registrar(
+            acao, detalhe, person_id=ficha.person_id or ficha.id, nome=ficha.nome
+        )
 
     @classmethod
     def from_config(cls, cfg: dict) -> "DefesoService":
@@ -152,6 +196,12 @@ class DefesoService:
             self.client.update_values(f"{DEFESO_TAB}!A{row_idx}", [ficha.to_row()])
         else:
             self.client.append_values(f"{DEFESO_TAB}!A2", [ficha.to_row()])
+        if existing is None:
+            self._auditar(ficha, "defeso_criar", f"Criou a ficha de {ficha.nome}")
+        else:
+            difs = mudancas(existing, ficha, CAMPOS_AUDITADOS, sem_valor=("parcelas_recebidas",))
+            if difs:
+                self._auditar(ficha, "defeso_editar", f"Alterou a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
 
     def atualizar_municipio(self, ficha_id: str, municipio: str) -> FichaDefeso:
@@ -159,6 +209,7 @@ class DefesoService:
         ficha = self.por_id(ficha_id)
         if not ficha:
             raise ValueError("Ficha Defeso não encontrada.")
+        antes = replace(ficha)
         ficha.municipio = str(municipio or "").strip()
         ficha.atualizado_em = now_stamp()
         row_idx = self._row_index(ficha.id)
@@ -166,6 +217,9 @@ class DefesoService:
             raise ValueError("Linha da ficha não encontrada.")
         self.client.update_values(f"{DEFESO_TAB}!L{row_idx}", [[ficha.municipio]])
         self.client.update_values(f"{DEFESO_TAB}!T{row_idx}", [[ficha.atualizado_em]])
+        difs = mudancas(antes, ficha, CAMPOS_AUDITADOS)
+        if difs:
+            self._auditar(ficha, "defeso_editar", f"Alterou a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
 
     def atualizar_telefone_reap(self, ficha_id: str, telefone: str) -> FichaDefeso:
@@ -173,6 +227,7 @@ class DefesoService:
         ficha = self.por_id(ficha_id)
         if not ficha:
             raise ValueError("Ficha Defeso não encontrada.")
+        antes = replace(ficha)
         ficha.telefone_reap = str(telefone or "").strip()
         ficha.atualizado_em = now_stamp()
         row_idx = self._row_index(ficha.id)
@@ -180,6 +235,9 @@ class DefesoService:
             raise ValueError("Linha da ficha não encontrada.")
         self.client.update_values(f"{DEFESO_TAB}!V{row_idx}", [[ficha.telefone_reap]])
         self.client.update_values(f"{DEFESO_TAB}!T{row_idx}", [[ficha.atualizado_em]])
+        difs = mudancas(antes, ficha, CAMPOS_AUDITADOS)
+        if difs:
+            self._auditar(ficha, "defeso_editar", f"Alterou a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
 
     def marcar_anexo(self, ficha_id: str, kind: str, presente: bool = True) -> FichaDefeso:
@@ -195,11 +253,13 @@ class DefesoService:
             ficha.tem_caf = flag
         else:
             raise ValueError("Tipo de anexo inválido.")
+        verbo = "Anexou" if presente else "Retirou"
         ficha.atualizado_em = now_stamp()
         row_idx = self._row_index(ficha.id)
         if row_idx < 0:
             raise ValueError("Linha da ficha não encontrada.")
         self.client.update_values(f"{DEFESO_TAB}!A{row_idx}", [ficha.to_row()])
+        self._auditar(ficha, "defeso_anexo", f"{verbo} {ANEXO_LABELS[kind]} de {ficha.nome}")
         return ficha
 
     # ---- lotes (coluna Z) -------------------------------------------------
@@ -221,15 +281,15 @@ class DefesoService:
             nomes = [LOTE_DEFESO_PADRAO]
         return [{"nome": n, "total": contagem.get(n.lower(), 0)} for n in ordenar_lotes(nomes)]
 
-    def _gravar_lotes(self, mudancas: Dict[str, str]) -> int:
-        if not mudancas:
+    def _gravar_lotes(self, novos: Dict[str, str]) -> int:
+        if not novos:
             return 0
         self.ensure()
         rows = self.client.get_values(f"{DEFESO_TAB}!A2:A")
         linha_por_id = {str(r[0]).strip(): i + 2 for i, r in enumerate(rows) if r and str(r[0]).strip()}
         agora = now_stamp()
         data = []
-        for fid, valor in mudancas.items():
+        for fid, valor in novos.items():
             linha = linha_por_id.get(fid)
             if not linha:
                 continue
@@ -245,13 +305,19 @@ class DefesoService:
         if not nome:
             raise ValueError("Informe o nome do lote (ex.: Defeso 2027).")
         alvo = {str(x).strip() for x in ficha_ids if str(x).strip()}
-        mudancas = {}
+        fichas: List[FichaDefeso] = []
+        novos: Dict[str, str] = {}
         for f in self.listar():
             if f.id in alvo:
                 novo = com_lote(f.lotes, nome)
                 if novo != f.lotes:
-                    mudancas[f.id] = novo
-        return self._gravar_lotes(mudancas)
+                    novos[f.id] = novo
+                    fichas.append(f)
+        total = self._gravar_lotes(novos)
+        with self.auditoria.agrupar():
+            for f in fichas:
+                self._auditar(f, "defeso_lote", f"Colocou {f.nome} no {nome}")
+        return total
 
     def remover_do_lote(self, ficha_id: str, lote: str) -> int:
         from controle.lotes import sem_lote
@@ -259,7 +325,9 @@ class DefesoService:
         ficha = self.por_id(ficha_id)
         if not ficha:
             raise ValueError("Ficha Defeso não encontrada.")
-        return self._gravar_lotes({ficha.id: sem_lote(ficha.lotes, lote)})
+        total = self._gravar_lotes({ficha.id: sem_lote(ficha.lotes, lote)})
+        self._auditar(ficha, "defeso_lote", f"Tirou {ficha.nome} do {lote}")
+        return total
 
     def criar_lote(self, nome: str, *, copiar_de: str = "") -> Dict[str, object]:
         """Cria o lote novo. Com ``copiar_de``, todos daquele lote entram no novo."""
