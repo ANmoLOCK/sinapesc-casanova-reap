@@ -462,7 +462,7 @@
       <div class="modal-head im-head">
         <div>
           <div class="im-head-nome">Peixes e preços</div>
-          <div class="im-head-meta">Vale para <strong>todos</strong> os sócios. Preço e kg valem em todos os computadores; os peixes marcados, só neste</div>
+          <div class="im-head-meta">Vale para <strong>todos</strong> os sócios e em <strong>todos</strong> os computadores</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-close="">✕</button>
       </div>
@@ -536,10 +536,12 @@
     const caixas = [...m.querySelectorAll("[data-im-peixe]")];
     const marcados = () => caixas.filter((c) => c.checked).map((c) => c.dataset.imPeixe);
     const selecaoMudou = () => caixas.some((c) => c.checked !== ativas.has(c.dataset.imPeixe));
+    // seleção antiga, que só existia neste computador: o próximo Salvar leva para todos
+    const soAqui = admin && S.meta.especies_de_todos === false;
     const contar = () => {
       const n = marcados().length;
       const el = m.querySelector("#im-peixes-count");
-      el.textContent = `${n} de ${nomes.length} peixes marcados${selecaoMudou() ? " (não salvo)" : ""}` +
+      el.textContent = `${n} de ${nomes.length} peixes marcados${selecaoMudou() ? " (não salvo)" : soAqui ? " (só neste computador: clique em Salvar para valer em todos)" : ""}` +
         (n < min ? ` · mínimo ${min}` : "") + (n < 8 ? " · sem mês de 8 espécies" : "");
       el.classList.toggle("im-peixes-warn", n < min);
     };
@@ -586,7 +588,7 @@
         status(`Marque pelo menos ${min} peixes. Nada foi salvo.`, true);
         return;
       }
-      if (!precos.length && !selecaoMudou() && !aplicar) {
+      if (!precos.length && !selecaoMudou() && !soAqui && !aplicar) {
         status("Nenhum valor foi alterado.");
         return;
       }
@@ -598,7 +600,7 @@
         if (!sim) return;
       }
       const dados = { precos };
-      if (selecaoMudou()) dados.especies = especies;
+      if (selecaoMudou() || soAqui) dados.especies = especies;
       if (aplicar) dados.aplicar_ano = S.ano;
       status("Salvando na planilha…");
       travar(true);
@@ -1431,7 +1433,7 @@
         return;
       }
       const d = r.data || {};
-      ["catalogo", "especies_ativas", "contagens", "permite_8", "probabilidades"].forEach((k) => {
+      ["catalogo", "especies_ativas", "especies_de_todos", "contagens", "permite_8", "probabilidades"].forEach((k) => {
         if (d[k] !== undefined) S.meta[k] = d[k];
       });
       const n = (d.precos || []).length;
@@ -1440,7 +1442,7 @@
         const lista = d.precos.slice(0, 3).map((x) => `${x.nome} ${resumoTabela(catalogoDe(x.nome))}`).join("; ");
         partes.push(`Preços salvos e conferidos na planilha: ${lista}${n > 3 ? ` e mais ${n - 3}` : ""}.`);
       }
-      if (d.selecao_salva) partes.push(`${(d.especies_ativas || []).length} peixes marcados salvos.`);
+      if (d.selecao_salva) partes.push(`${(d.especies_ativas || []).length} peixes marcados salvos para todos os computadores.`);
       partes.push(d.aplicado ? textoAplicado(d.aplicado) : "Vale para os próximos REAPs; os já gerados não mudam.");
       const msg = partes.join(" ");
       // com a tela aberta o recado sai no rodapé dela; o aviso flutuante cobriria o Salvar

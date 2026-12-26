@@ -55,6 +55,9 @@ from controle.defeso_relatorio import (
 from controle.relatorio import itens_para_relatorio, montar_html, nome_arquivo_relatorio, salvar_html
 from drive import DriveDefesoClient
 from sheets import MESES, MESES_LABEL, MesKey, SheetsConfigError, SheetsService
+from sheets.config_geral import CHAVE_LOCAL as GERAL_LOCAL
+from sheets.config_geral import CHAVES as GERAL_CHAVES
+from sheets.config_geral import ConfigGeral
 from sheets.client import normalize_sheet_id
 from sheets.defeso_service import DefesoService
 from sheets.consulta_rgp_service import ConsultaRgpService, mudancas_registro
@@ -435,6 +438,10 @@ class SinapescApi:
             svc2.registrar_evento("login", f"Login de {self._admin_user} ({self._papel}).")
         except Exception:
             pass
+        try:
+            self._sincronizar_config_geral(self._ensure_service(require_login=False).client)
+        except Exception as exc:  # noqa: BLE001
+            _log_erro_silencioso("config_geral", exc)
         return ok(**self._sessao_payload())
 
     def logout(self) -> Dict[str, Any]:
@@ -496,6 +503,7 @@ class SinapescApi:
         if not isinstance(payload, dict):
             return err("Payload inválido.")
         cfg = load_config()
+        antes = {k: cfg.get(k) for k in GERAL_CHAVES}
         if "spreadsheet_id" in payload:
             cfg["spreadsheet_id"] = normalize_sheet_id(str(payload.get("spreadsheet_id") or ""))
         if "defeso_spreadsheet_id" in payload:
@@ -530,7 +538,7 @@ class SinapescApi:
             erros_esp = im.validar_especies_ativas(payload.get("informe_especies"))
             if erros_esp:
                 return err(" ".join(erros_esp))
-            cfg["informe_especies"] = im.normalizar_especies_ativas(payload.get("informe_especies"))
+            cfg.update(im.config_especies(im.normalizar_especies_ativas(payload.get("informe_especies"))))
         if "public_site_url" in payload:
             base = normalize_public_base(str(payload.get("public_site_url") or ""))
             cfg["public_site_url"] = base
@@ -547,6 +555,12 @@ class SinapescApi:
         self._defeso_service = None
         self._consulta_rgp_service = None
         self._sync_site_config_js(cfg.get("spreadsheet_id", ""))
+        # Sem login (instalação) só vale aqui: um computador novo não muda o dos outros.
+        mudou = {k: cfg.get(k) for k in GERAL_CHAVES if cfg.get(k) != antes[k]}
+        if mudou and self._logged_in:
+            falha = self._mudar_config_geral(mudou, f"Alterou para todos: {', '.join(sorted(mudou))}.")
+            if falha:
+                return falha
         return ok()
 
     def import_credentials_json(self, raw_json: str) -> Dict[str, Any]:
@@ -576,6 +590,48 @@ class SinapescApi:
             return ok(count=n)
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
+
+    # ---- configurações que valem para todos os computadores ----------------
+
+    @staticmethod
+    def _sincronizar_config_geral(client: Any) -> Dict[str, Any]:
+        """Traz da planilha o que vale para todos e renova a cópia deste computador."""
+        geral = ConfigGeral(client).ler()
+        cfg = load_config()
+        novo = {**geral, GERAL_LOCAL: sorted(geral)}
+        if any(cfg.get(k) != v for k, v in novo.items()):
+            cfg.update(novo)
+            save_config(cfg)
+        return geral
+
+    @staticmethod
+    def _gravar_config_geral(client: Any, valores: Dict[str, Any]) -> None:
+        """Grava primeiro na planilha (todos); só depois neste computador."""
+        ConfigGeral(client).salvar(valores)
+        cfg = load_config()
+        cfg.update(valores)
+        cfg[GERAL_LOCAL] = sorted({*(cfg.get(GERAL_LOCAL) or []), *valores})
+        save_config(cfg)
+
+    def _renovar_config_geral(self) -> None:
+        """Ao abrir um módulo. Se a leitura falhar, segue com a última cópia e anota no log."""
+        try:
+            self._sincronizar_config_geral(self._ensure_service().client)
+        except Exception as exc:  # noqa: BLE001
+            _log_erro_silencioso("config_geral", exc)
+
+    def _mudar_config_geral(self, valores: Dict[str, Any], detalhe: str) -> Optional[Dict[str, Any]]:
+        """Para os botões de configuração: grava para todos ou devolve o erro."""
+        try:
+            svc = self._ensure_service(require_write=True)
+            self._gravar_config_geral(svc.client, valores)
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não salvou para todos os computadores. Tente de novo. ({exc})")
+        try:
+            svc.registrar_evento("config_geral", detalhe)
+        except Exception as exc:  # noqa: BLE001
+            self._aviso_auditoria(exc)
+        return None
 
     # ---- async helpers ---------------------------------------------------
 
@@ -2187,6 +2243,7 @@ class SinapescApi:
                 },
                 key=lambda s: s.lower(),
             )
+            self._renovar_config_geral()
             cfg = load_config()
             mode = anexos_mode(cfg)
             return {
@@ -2198,6 +2255,9 @@ class SinapescApi:
                 "defeso_anexos_dir": str(cfg.get("defeso_anexos_dir") or ""),
                 "anexos_mode": mode,
                 "drive_ok": mode in ("sync", "drive"),
+                "fonte": normalize_fonte(str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)),
+                "atalhos_telefones": _normalize_atalhos_lista(cfg.get("defeso_atalhos_telefones")),
+                "atalhos_emails": _normalize_atalhos_lista(cfg.get("defeso_atalhos_emails")),
                 "aviso": defeso_aviso,
             }
 
@@ -2474,15 +2534,17 @@ class SinapescApi:
         bloqueio = self._erro_sem_escrita()
         if bloqueio:
             return bloqueio
-        cfg = load_config()
         fonte = normalize_fonte(fonte_id)
         from controle.defeso_declaracao import FONTES, _resolve_font_file
 
         meta = FONTES.get(fonte) or {}
         if not meta.get("pdf_font") and _resolve_font_file(fonte) is None:
             return err(f"Fonte '{fonte}' indisponível neste EXE.")
-        cfg["defeso_declaracao_fonte"] = fonte
-        save_config(cfg)
+        falha = self._mudar_config_geral(
+            {"defeso_declaracao_fonte": fonte}, f"Fonte da declaração do Defeso: {fonte}."
+        )
+        if falha:
+            return falha
         return ok(fonte=fonte, fontes=listar_fontes())
 
     def get_defeso_atalhos_contato(self) -> Dict[str, Any]:
@@ -2501,12 +2563,14 @@ class SinapescApi:
         bloqueio = self._erro_sem_escrita()
         if bloqueio:
             return bloqueio
-        cfg = load_config()
         tels = _normalize_atalhos_lista(telefones)
         mails = _normalize_atalhos_lista(emails)
-        cfg["defeso_atalhos_telefones"] = tels
-        cfg["defeso_atalhos_emails"] = mails
-        save_config(cfg)
+        falha = self._mudar_config_geral(
+            {"defeso_atalhos_telefones": tels, "defeso_atalhos_emails": mails},
+            "Alterou os contatos rápidos do Defeso.",
+        )
+        if falha:
+            return falha
         return ok(telefones=tels, emails=mails)
 
     def upload_defeso_anexo(
@@ -2598,8 +2662,9 @@ class SinapescApi:
 
     def load_consulta_rgp(self) -> Dict[str, Any]:
         def work():
-            cfg = load_config()
             svc = self._ensure_consulta_rgp()
+            self._renovar_config_geral()
+            cfg = load_config()
             regs = svc.listar()
             # Preferências (senha Gov.br etc.) vêm da aba Config da planilha
             govbr_senha = ""
@@ -2650,6 +2715,10 @@ class SinapescApi:
             if "govbr_opcional" in data and "govbr_senha" not in data:
                 cfg["consulta_rgp_govbr_opcional"] = bool(data.get("govbr_opcional"))
             save_config(cfg)
+            self._gravar_config_geral(
+                self._ensure_service(require_write=True).client,
+                {k: bool(cfg.get(k)) for k in ("consulta_rgp_importar_auto", "consulta_rgp_govbr_opcional")},
+            )
 
             svc.registrar_auditoria(
                 "consulta_rgp_prefs",
@@ -3168,8 +3237,8 @@ class SinapescApi:
     def _informe_especies_cfg() -> List[str]:
         return im.especies_ativas_de_config(load_config())
 
-    @staticmethod
-    def _carregar_peixes_informe(inf: InformeMensalService) -> None:
+    @classmethod
+    def _carregar_peixes_informe(cls, inf: InformeMensalService) -> None:
         """Peixes, preços e kg gravados na planilha valem em todos os PCs.
 
         Se a leitura falhar, avisa: seguir com os preços de fábrica faria parecer
@@ -3178,9 +3247,10 @@ class SinapescApi:
         try:
             extras = inf.listar_peixes()
             tabela = inf.listar_faixas()
+            cls._sincronizar_config_geral(inf.client)
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(
-                f"Não consegui ler a tabela de preços dos peixes na planilha. Tente de novo. ({exc})"
+                f"Não consegui ler os peixes e a tabela de preços na planilha. Tente de novo. ({exc})"
             ) from exc
         im.definir_peixes_extras(extras)
         im.aplicar_precos([(t["nome"], t["preco"]) for t in tabela])
@@ -3202,6 +3272,8 @@ class SinapescApi:
         return {
             "catalogo": im.catalogo(ativas),
             "especies_ativas": ativas,
+            # False: a seleção ainda é só deste computador (ninguém salvou para todos)
+            "especies_de_todos": "informe_especies_off" in (load_config().get(GERAL_LOCAL) or []),
             "especies_todas": list(im.ESPECIES_TODAS),
             "especies_minimo": im.MIN_ESPECIES_ATIVAS,
             "meses_ordem": im.MESES_ORDEM,
@@ -3429,11 +3501,10 @@ class SinapescApi:
             return bloqueio
 
         def work():
-            cfg = load_config()
-            cfg.update(im.config_especies(ativas))
-            save_config(cfg)
+            inf = self._ensure_informe(require_write=True)
+            self._gravar_config_geral(inf.client, im.config_especies(ativas))
             try:
-                self._ensure_informe(require_write=True).registrar_auditoria(
+                inf.registrar_auditoria(
                     "config_especies_informe",
                     f"Configurou peixes ({len(ativas)}): {', '.join(ativas)}",
                 )
@@ -3543,9 +3614,7 @@ class SinapescApi:
                 inf.registrar_auditoria("precificar_informe", "Precificou: " + ", ".join(partes))
             if especies:
                 ativas = im.normalizar_especies_ativas(especies)
-                cfg = load_config()
-                cfg.update(im.config_especies(ativas))
-                save_config(cfg)
+                self._gravar_config_geral(inf.client, im.config_especies(ativas))
                 inf.registrar_auditoria(
                     "config_especies_informe", f"Configurou peixes ({len(ativas)}): {', '.join(ativas)}"
                 )

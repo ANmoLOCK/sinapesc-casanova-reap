@@ -3857,7 +3857,7 @@
           <div><label>E-mail</label><input id="df-email" /></div>
           <div class="span-2 defeso-atalhos-contato">
             <details open>
-              <summary>Atalhos rápidos — até 3 telefones e 3 e-mails (salvos neste PC)</summary>
+              <summary>Atalhos rápidos — até 3 telefones e 3 e-mails (valem em todos os computadores)</summary>
               <p class="page-sub">Preencha e clique «Gravar atalhos». Depois use «Usar» para preencher a declaração.</p>
               <div class="atalho-bloco">
                 <strong>Telefones</strong>
@@ -4033,7 +4033,7 @@
         state.bootstrap.defeso_atalhos_telefones = telsSaved;
         state.bootstrap.defeso_atalhos_emails = mailsSaved;
       }
-      toast("Atalhos gravados neste computador.");
+      toast("Contatos gravados para todos os computadores.");
     });
   }
 
@@ -4109,7 +4109,7 @@
       const saved = r.fonte || r.data?.fonte || chosen;
       if (state.bootstrap) state.bootstrap.defeso_declaracao_fonte = saved;
       refreshDefesoFonteLabel();
-      toast(`Letra: ${fonteLabelFromId(saved)}`);
+      toast(`Letra: ${fonteLabelFromId(saved)} — vale para todos os computadores.`);
       backdrop._close(true);
     });
   }
@@ -5465,6 +5465,12 @@
       if (r.ok) {
         state.defesoItens = r.data?.itens || [];
         state.defesoLocalidades = r.data?.localidades || [];
+        // fonte e contatos rápidos valem para todos os computadores: usa os da planilha
+        if (state.bootstrap && r.data?.fonte) {
+          state.bootstrap.defeso_declaracao_fonte = r.data.fonte;
+          state.bootstrap.defeso_atalhos_telefones = r.data.atalhos_telefones;
+          state.bootstrap.defeso_atalhos_emails = r.data.atalhos_emails;
+        }
         if (state.screen === "defeso") {
           refreshDefesoLocalidadeSelect();
           paintDefesoLista();

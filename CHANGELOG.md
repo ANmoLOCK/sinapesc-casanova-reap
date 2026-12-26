@@ -18,6 +18,11 @@ Formato: mais recente primeiro.
 - **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem, com confirmação. Meses editados à mão não mudam
 - Editar mês: preço (R$ 1 a 200) e kg (1 a 40) digitados valem mesmo fora da tabela
 
+**Vale para todos os computadores**
+
+- Peixes marcados, fonte da declaração, contatos rápidos do Defeso, endereço do site público e preferências da Consulta RGP agora ficam na planilha (aba `Config`). O que um computador muda aparece nos outros ao entrar, ao abrir o módulo ou ao gerar um REAP
+- Continuam por computador: senhas e credenciais, IDs das planilhas, pasta do Google Drive, forma de abrir o WhatsApp e preferências de tela
+
 **Corrigido (o valor «não mudava»)**
 
 - Uma recusa imediata ao salvar, como sessão vencida, travava a tela sem aviso e os cliques seguintes não faziam nada

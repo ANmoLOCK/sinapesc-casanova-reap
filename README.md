@@ -22,6 +22,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 - **Peixes e preços** (Informe Mensal) agora é uma tela só, com um único Salvar: marcar o peixe, preço e kg, com valor fixo ou faixa. O programa confere na planilha se o valor novo ficou gravado e avisa se não ficou.
 - **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem. Meses editados à mão não mudam.
+- **Configurações para todos**: o que um computador muda (peixes, fonte da declaração, contatos do Defeso, site) aparece nos outros ao entrar.
 - **Editar mês**: o preço e o kg digitados valem, mesmo fora da tabela.
 
 Da v2.1.0.3: relatórios em HTML sob medida e senha Gov.br no cadastro em lote. Da v2.1.0.2: botão **Sincronizar planilhas**, lotes de não cadastrados no Abrir REAP, etiquetas REAP/Defeso na Consulta RGP e cadastro pelo EmitirDec. Da v2.1.0.1: auditoria nos três módulos.
