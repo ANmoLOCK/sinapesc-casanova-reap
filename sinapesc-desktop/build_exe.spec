@@ -30,6 +30,7 @@ hiddenimports = [
     "controle.defeso_relatorio",
     "controle.sync_planilhas",
     "controle.consulta_rgp",
+    "controle.cruzamento",
     "controle.consulta_rgp_mpa",
     "controle.consulta_rgp_funcoes",
     "controle.consulta_rgp_funcoes.vencidos",

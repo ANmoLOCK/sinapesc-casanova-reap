@@ -156,32 +156,9 @@
     return d >= start && d <= end;
   }
 
-  function filteredIdsFromState(st) {
-    const q = String((st && st.consultaRgpSearch) || "").trim().toLowerCase();
-    const digits = q.replace(/\D/g, "");
-    const filtro = (st && st.consultaRgpFiltro) || "";
-    const periodo = (st && st.consultaRgpPeriodo) || "";
-    return ((st && st.consultaRgpItens) || [])
-      .filter((r) => {
-        if (filtro) {
-          const a = String(r.situacao_rgp || "").trim().toLowerCase() || "não consultado";
-          const b = filtro.toLowerCase();
-          if (a !== b && !(b.startsWith("aguardando atualiza") && a.startsWith("aguardando atualiza"))) {
-            if (!((b === "não consultado" || b === "nao consultado") && (!String(r.situacao_rgp || "").trim()))) {
-              return false;
-            }
-          }
-        }
-        if (periodo && !matchPeriodoLocal(r, periodo)) return false;
-        if (!q) return true;
-        const blob = [r.nome, r.cpf, r.telefone, r.municipio, r.observacao]
-          .map((x) => String(x || "").toLowerCase()).join(" ");
-        if (blob.includes(q)) return true;
-        if (digits.length >= 3 && String(r.cpf || "").includes(digits)) return true;
-        return false;
-      })
-      .map((r) => r.id)
-      .filter(Boolean);
+  /** O que está filtrado na tela da Consulta RGP (busca, situação, período, REAP/Defeso). */
+  function filteredIdsFromState() {
+    return window.sinapescFiltrarRgp().map((r) => r.id).filter(Boolean);
   }
 
   function previewCountLocal(st, opts) {
@@ -191,7 +168,7 @@
       const idset = new Set(opts.ids || []);
       list = list.filter((r) => idset.has(r.id));
     } else if (opts.escopo === "filtrados") {
-      const idset = new Set(opts.ids || filteredIdsFromState(st));
+      const idset = new Set(opts.ids || filteredIdsFromState());
       list = list.filter((r) => idset.has(r.id));
     }
     if (opts.municipios && opts.municipios.length) {
@@ -252,7 +229,7 @@
     const st = getState();
     const itens = (st && st.consultaRgpItens) || [];
     const selIds = selectedIdsFromState(st);
-    const filtIds = filteredIdsFromState(st);
+    const filtIds = filteredIdsFromState();
     const munis = [...new Set(itens.map((r) => (r.municipio || "").trim()).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, "pt-BR"));
     const sits = [
@@ -496,24 +473,7 @@
       const idset = new Set(selectedIds);
       regs = (st.consultaRgpItens || []).filter((r) => idset.has(r.id));
     } else {
-      const q = (st.consultaRgpSearch || "").trim().toLowerCase();
-      const digits = q.replace(/\D/g, "");
-      const filtro = st.consultaRgpFiltro || "";
-      regs = (st.consultaRgpItens || []).filter((r) => {
-        if (filtro) {
-          const a = String(r.situacao_rgp || "").trim().toLowerCase();
-          const b = filtro.toLowerCase();
-          if (a !== b && !(b.startsWith("aguardando atualiza") && a.startsWith("aguardando atualiza"))) {
-            return false;
-          }
-        }
-        if (!q) return true;
-        const blob = [r.nome, r.cpf, r.telefone, r.municipio, r.observacao]
-          .map((x) => String(x || "").toLowerCase()).join(" ");
-        if (blob.includes(q)) return true;
-        if (digits.length >= 3 && String(r.cpf || "").includes(digits)) return true;
-        return false;
-      });
+      regs = window.sinapescFiltrarRgp();
     }
 
     const MAX = 200;

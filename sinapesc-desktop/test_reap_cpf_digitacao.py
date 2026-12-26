@@ -94,7 +94,7 @@ def test_tk_ui_uses_format_cpf_input() -> None:
 def test_web_reap_inputs_use_formatCpfInput() -> None:
     app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     assert 'id="m-cpf"' in app
-    assert "formatCpfInput(pessoa?.cpf_raw" in app
+    assert "formatCpfInput(ini?.cpf_raw" in app
     # inputs de lote (REAP e RGP) usam formatCpfInput
     assert app.count("formatCpfInput(cpf)") >= 2
     # save_pessoa manda só dígitos

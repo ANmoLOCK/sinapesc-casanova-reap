@@ -264,6 +264,11 @@
     window.AppEvents.on("emitir_dec", (r) => {
       if (r && r.ok) {
         toast("Declaração aberta no navegador para imprimir.");
+        const avisoRgp = {
+          novo: "Pescador cadastrado na Consulta RGP (nome e CPF).",
+          falhou: "A declaração saiu, mas não consegui cadastrar o pescador na Consulta RGP. Cadastre por lá.",
+        }[r.data && r.data.rgp];
+        if (avisoRgp) toast(avisoRgp);
         if (aguardando) aguardando.remove();
         aguardando = null;
         return;

@@ -334,7 +334,6 @@ class ConsultaRgpService:
         if len(digits) != 11:
             raise ValueError("CPF inválido (11 dígitos).")
         existing = self.por_cpf(digits)
-        agora = now_stamp()
         if existing:
             payload = {
                 "id": existing.id,
@@ -362,24 +361,40 @@ class ConsultaRgpService:
             }
             return self.salvar(payload)
 
-        reg = RegistroConsultaRgp(
-            id=new_id(),
-            person_id=person_id or "",
-            nome=format_nome(nome),
-            cpf=digits,
-            telefone=str(telefone or "").strip(),
-            municipio=str(municipio or "").strip(),
-            uf=str(uf or "").strip().upper()[:2],
-            email=str(email or "").strip(),
-            observacao=str(observacao or "").strip(),
-            govbr_senha=str(govbr_senha or "").strip(),
-            criado_em=agora,
-            atualizado_em=agora,
+        return self._incluir(
+            RegistroConsultaRgp(
+                id=new_id(),
+                person_id=person_id or "",
+                nome=format_nome(nome),
+                cpf=digits,
+                telefone=str(telefone or "").strip(),
+                municipio=str(municipio or "").strip(),
+                uf=str(uf or "").strip().upper()[:2],
+                email=str(email or "").strip(),
+                observacao=str(observacao or "").strip(),
+                govbr_senha=str(govbr_senha or "").strip(),
+            ),
+            "Cadastro criado",
         )
-        reg.append_timeline("Cadastro criado", ator="Usuário")
+
+    def _incluir(self, reg: RegistroConsultaRgp, evento: str) -> RegistroConsultaRgp:
+        reg.criado_em = reg.atualizado_em = now_stamp()
+        reg.append_timeline(evento, ator="Usuário")
         self.ensure()
         self.client.append_values(f"{CONSULTA_RGP_TAB}!A2", [reg.to_row()])
         return reg
+
+    def cadastrar_se_novo(self, nome: str, cpf: str) -> Optional[RegistroConsultaRgp]:
+        """Inclui só nome e CPF. Quem já está na planilha não é alterado (devolve ``None``)."""
+        digits = normalize_cpf(cpf)
+        if len(digits) != 11:
+            raise ValueError("CPF inválido (11 dígitos).")
+        if self.por_cpf(digits):
+            return None
+        return self._incluir(
+            RegistroConsultaRgp(id=new_id(), nome=format_nome(nome), cpf=digits),
+            "Cadastro criado pelo EmitirDec",
+        )
 
     def upsert_lote_batch(self, itens: List[tuple]) -> dict:
         """Cadastra/atualiza vários sócios com poucas chamadas à API (anti-cota 429).

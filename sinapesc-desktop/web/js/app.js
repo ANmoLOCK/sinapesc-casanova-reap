@@ -40,6 +40,7 @@
     exclusoesRecentes: [],
     audUserFilter: "",
     pessoas: [],
+    pessoasCarregadas: false,
     expanded: new Set(),
     search: "",
     pendencias: null,
@@ -93,6 +94,9 @@
     defesoLoteEscolhido: false,
     defesoAba: "pescadores",
     defesoAgenda: null,
+    cruzamento: {}, // reap: Set de CPF · defeso: Map cpf → entrada · rgp: {itens, nao_consultados}
+    reapFora: "", // lote de consulta: ativos | analise (estão no RGP e não no REAP)
+    consultaRgpCruz: "",
     auditoriaModulo: {}, // defeso | emitir_dec → eventos
     defesoAgendaLote: "",
     whatsapp: null,
@@ -134,6 +138,47 @@
     el.textContent = msg;
     $("#toast-root").appendChild(el);
     setTimeout(() => el.remove(), ms);
+  }
+
+  // ---- busca por nome, CPF ou telefone (mesma regra em todas as telas) ----
+
+  function semAcento(v) {
+    return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
+
+  /** Nome em qualquer ordem e sem acento; CPF e telefone com ou sem pontuação. */
+  function combinaBusca(busca, { nome, cpf, telefone, extra }) {
+    const q = semAcento(busca).trim();
+    if (!q) return true;
+    const texto = semAcento(`${nome || ""} ${extra || ""}`);
+    if (/^[\d\s().+/-]+$/.test(q)) {
+      let d = q.replace(/\D/g, "");
+      if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
+      return !!d && (chaveCpf(cpf).includes(d)
+        || String(telefone || "").replace(/\D/g, "").includes(d)
+        || texto.includes(q));
+    }
+    return q.split(/\s+/).every((p) => texto.includes(p));
+  }
+
+  function chaveCpf(cpf) {
+    const d = String(cpf || "").replace(/\D/g, "");
+    return d.length >= 9 ? d.padStart(11, "0") : d;
+  }
+
+  // ---- cruzamento Consulta RGP × REAP × Defeso ----------------------------
+
+  function carregarCruzamento(partes, forcar) {
+    if (!podeModulo("consulta_rgp")) return;
+    api("load_cruzamento", JSON.stringify({ partes, forcar: !!forcar }));
+  }
+
+  /** Quem está na Consulta RGP e ainda não está no REAP. null = ainda não dá para saber. */
+  function foraDoReap(lote) {
+    const rgp = state.cruzamento.rgp;
+    if (!rgp || !state.pessoasCarregadas) return null;
+    const noReap = new Set(state.pessoas.map((p) => chaveCpf(p.cpf_raw || p.cpf)));
+    return rgp.itens.filter((x) => x.lote === lote && !noReap.has(x.cpf));
   }
 
   function setStatus(msg) {
@@ -642,6 +687,9 @@
     state.pedidos = [];
     state.pedidosCarregado = false;
     state.lotes = null;
+    state.cruzamento = {};
+    state.reapFora = "";
+    state.consultaRgpCruz = "";
     state.reapLoteEscolhido = false;
     state.defesoLoteEscolhido = false;
     state.permissoes = [];
@@ -1000,7 +1048,7 @@
       <div class="toolbar">
         <div class="search-wrap">
           <span class="search-icon">⌕</span>
-          <input type="search" id="admin-search" placeholder="Buscar por nome ou CPF" value="${esc(state.search)}" />
+          <input type="search" id="admin-search" placeholder="Buscar por nome, CPF ou telefone" value="${esc(state.search)}" />
         </div>
         <div class="btn-row">
           <label class="filter-wrap">Localidade
@@ -1045,7 +1093,7 @@
         renderAdminList();
       });
     }
-    $("#admin-refresh").addEventListener("click", loadPessoas);
+    $("#admin-refresh").addEventListener("click", () => loadPessoas(true));
     $("#admin-new")?.addEventListener("click", () => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
       openPessoaModal();
@@ -1076,14 +1124,9 @@
   }
 
   function filteredPessoas() {
-    const q = state.search.trim().toLowerCase();
-    const digits = q.replace(/\D/g, "");
-    let list = state.pessoas;
-    if (q) {
-      list = list.filter((p) =>
-        p.nome.toLowerCase().includes(q) || (digits && p.cpf_raw.includes(digits))
-      );
-    }
+    let list = state.pessoas.filter((p) => combinaBusca(state.search, {
+      nome: p.nome, cpf: p.cpf_raw, telefone: p.telefone,
+    }));
     if (state.sortMode === "30d") {
       list = list.filter((p) => {
         const d = diasDesdeToggle(p);
@@ -1135,6 +1178,7 @@
   function renderAdminList() {
     const list = $("#admin-list");
     if (!list) return;
+    if (state.reapFora) { renderForaDoReap(list); return; }
     const pessoas = filteredPessoas();
     const count = $("#admin-count");
     if (count) {
@@ -1158,6 +1202,42 @@
       e.stopPropagation();
       const p = state.pessoas.find((x) => x.id === b.dataset.pedirReap);
       if (p) openPedidoModal("reap", { person_id: p.id, nome: p.nome_display || p.nome, cpf: p.cpf_raw || p.cpf });
+    }));
+  }
+
+  /** Lote «Não cadastrados» / «Aguardando análise»: só leitura, a única ação é cadastrar. */
+  function renderForaDoReap(list) {
+    const todos = foraDoReap(state.reapFora);
+    const count = $("#admin-count");
+    if (!todos) {
+      if (count) count.textContent = "";
+      list.innerHTML = `<div class="empty-msg">Cruzando com a Consulta RGP…</div>`;
+      return;
+    }
+    const loc = semAcento(state.adminLocalidade).trim();
+    const itens = todos
+      .filter((x) => combinaBusca(state.search, x) && (!loc || semAcento(x.municipio).trim() === loc))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }));
+    if (count) count.textContent = itens.length === todos.length ? `${todos.length} fora do REAP` : `${itens.length} de ${todos.length}`;
+    if (!itens.length) {
+      list.innerHTML = `<div class="empty-msg">${todos.length ? "Nenhum resultado." : "Ninguém neste lote: todos já estão no REAP."}</div>`;
+      return;
+    }
+    list.innerHTML = itens.map((x) => `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-info">
+            <p class="card-name">${esc(x.nome)} <span class="cruz-tag on">RGP: ${esc(x.situacao)}</span></p>
+            <p class="card-cpf">CPF: ${esc(formatCpf(x.cpf))}${x.municipio ? ` · ${esc(x.municipio)}` : ""}${x.telefone ? ` · ${esc(x.telefone)}` : ""}</p>
+          </div>
+          <div class="card-actions">
+            ${state.podeCadastrar ? `<button type="button" class="icon-btn" data-fora-cad="${esc(x.cpf)}">+ Cadastrar sócio</button>` : ""}
+          </div>
+        </div>
+      </div>`).join("");
+    list.querySelectorAll("[data-fora-cad]").forEach((b) => b.addEventListener("click", () => {
+      const x = itens.find((i) => i.cpf === b.dataset.foraCad);
+      if (x) openPessoaModal(null, x);
     }));
   }
 
@@ -1311,19 +1391,21 @@
     }));
   }
 
-  function openPessoaModal(pessoa) {
+  /** pessoa = editar. sugestao = sócio novo já com nome, CPF, município e telefone. */
+  function openPessoaModal(pessoa, sugestao) {
     const isEdit = !!pessoa;
+    const ini = pessoa || sugestao;
     const backdrop = createModal(`
       <div class="modal-head">${isEdit ? "Editar sócio" : "Novo sócio"}</div>
       <div class="modal-body">
         <label>Nome completo</label>
-        <input id="m-nome" value="${esc(formatNome(pessoa?.nome || ""))}" />
+        <input id="m-nome" value="${esc(formatNome(ini?.nome || ""))}" />
         <label>CPF</label>
-        <input id="m-cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(formatCpfInput(pessoa?.cpf_raw || pessoa?.cpf || ""))}" />
+        <input id="m-cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" value="${esc(formatCpfInput(ini?.cpf_raw || ini?.cpf || ""))}" />
         <label>Município</label>
-        <input id="m-mun" placeholder="Ex.: Casa Nova" value="${esc(pessoa?.municipio || "")}" />
+        <input id="m-mun" placeholder="Ex.: Casa Nova" value="${esc(ini?.municipio || "")}" />
         <label>Número (telefone)</label>
-        <input id="m-tel" inputmode="tel" placeholder="Ex.: (74) 99999-0000" value="${esc(pessoa?.telefone || "")}" />
+        <input id="m-tel" inputmode="tel" placeholder="Ex.: (74) 99999-0000" value="${esc(ini?.telefone || "")}" />
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -1780,8 +1862,9 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
-  function loadPessoas() {
+  function loadPessoas(forcar) {
     api("load_pessoas");
+    carregarCruzamento(["rgp"], forcar === true);
   }
 
   function renderPendencias() {
@@ -2586,7 +2669,7 @@
       <div class="toolbar">
         <div class="search-wrap">
           <span class="search-icon">⌕</span>
-          <input type="search" id="defeso-search" placeholder="Buscar nome ou CPF" value="${esc(state.defesoSearch)}" />
+          <input type="search" id="defeso-search" placeholder="Buscar por nome, CPF ou telefone" value="${esc(state.defesoSearch)}" />
         </div>
         <div class="btn-row defeso-filters">
           <label class="filter-wrap">Localidade
@@ -2791,8 +2874,6 @@
     const list = $("#defeso-list");
     const count = $("#defeso-count");
     if (!list) return;
-    const q = (state.defesoSearch || "").trim().toLowerCase();
-    const digits = q.replace(/\D/g, "");
     let itens = state.defesoItens || [];
     if (state.defesoLocalidade) {
       const loc = state.defesoLocalidade.trim().toLowerCase();
@@ -2810,13 +2891,9 @@
       const alvo = state.defesoLote.toLowerCase();
       itens = itens.filter((x) => (x.lotes || []).some((l) => String(l).toLowerCase() === alvo));
     }
-    if (q) {
-      itens = itens.filter((x) =>
-        String(x.nome || "").toLowerCase().includes(q)
-        || String(x.observacao || "").toLowerCase().includes(q)
-        || (digits && String(x.cpf || "").includes(digits))
-      );
-    }
+    itens = itens.filter((x) => combinaBusca(state.defesoSearch, {
+      nome: x.nome, cpf: x.cpf, telefone: x.telefone_reap, extra: x.observacao,
+    }));
     if (count) count.textContent = `${itens.length} de ${(state.defesoItens || []).length}`;
     if (!itens.length) {
       const vazioLote = state.defesoLote && (state.defesoItens || []).length
@@ -3381,18 +3458,35 @@
       state.reapLote = String(l.reap_atual || "");
       state.reapLoteEscolhido = true;
     }
-    const opts = (l.reap || []).map((x) => `<option value="${x.ano}" ${String(x.ano) === String(state.reapLote) ? "selected" : ""}>Lote REAP ${x.ano} (${x.total})${x.ano === l.reap_atual ? " · atual" : ""}</option>`).join("");
+    const opts = (l.reap || []).map((x) => `<option value="${x.ano}" ${!state.reapFora && String(x.ano) === String(state.reapLote) ? "selected" : ""}>Lote REAP ${x.ano} (${x.total})${x.ano === l.reap_atual ? " · atual" : ""}</option>`).join("");
+    const rgp = state.cruzamento.rgp;
+    const nomesFora = { ativos: "Não cadastrados (RGP ativo)", analise: "Aguardando análise (RGP)" };
+    const foraOpts = rgp ? Object.entries(nomesFora).map(([id, nome]) => {
+      const n = foraDoReap(id);
+      return `<option value="fora:${id}" ${state.reapFora === id ? "selected" : ""}>${nome} (${n ? n.length : "…"})</option>`;
+    }).join("") : "";
+    let ajuda = "O lote do REAP é o ano: cada sócio tem os 12 meses daquele ano.";
+    if (state.reapFora) {
+      const total = rgp ? rgp.itens.filter((x) => x.lote === state.reapFora).length : 0;
+      const fora = (foraDoReap(state.reapFora) || []).length;
+      ajuda = `${total} ${state.reapFora === "ativos" ? "com RGP ativo" : "aguardando análise"} na Consulta RGP: ${total - fora} já no REAP, ${fora} fora. Só consulta: use «Cadastrar sócio» para levar ao REAP.`
+        + (rgp && rgp.nao_consultados ? ` Outros ${rgp.nao_consultados} ainda não foram consultados no MPA.` : "");
+    }
     bar.innerHTML = `
       <label class="filter-wrap">Lote
         <select id="reap-lote-sel">
           ${opts}
-          <option value="" ${state.reapLote ? "" : "selected"}>Todos os lotes</option>
+          ${foraOpts}
+          <option value="" ${state.reapLote || state.reapFora ? "" : "selected"}>Todos os lotes</option>
         </select>
       </label>
       ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="reap-lote-novo">+ Abrir novo lote</button>` : ""}
-      <span class="lote-help">O lote do REAP é o ano: cada sócio tem os 12 meses daquele ano.</span>`;
+      <span class="lote-help">${esc(ajuda)}</span>`;
     $("#reap-lote-sel")?.addEventListener("change", (e) => {
-      state.reapLote = e.target.value || "";
+      const v = e.target.value || "";
+      state.reapFora = v.startsWith("fora:") ? v.slice(5) : "";
+      if (!state.reapFora) state.reapLote = v;
+      paintReapLoteBar();
       renderAdminList();
     });
     $("#reap-lote-novo")?.addEventListener("click", openNovoLoteReapModal);
@@ -3425,6 +3519,7 @@
       if (!(await confirmModal("Abrir lote", `Abrir o Lote REAP ${ano}${origem ? ` com quem está no Lote REAP ${origem}` : " com todos os sócios"}?`))) return;
       const r = await callApi("abrir_lote_reap", ano, origem);
       if (r && r.ok !== false) {
+        state.reapFora = "";
         state.reapLote = String(ano);
         backdrop._close(true);
       }
@@ -3970,6 +4065,7 @@
     if (state.consultaRgpLoaded && !force) return;
     state.consultaRgpLoading = true;
     api("load_consulta_rgp");
+    carregarCruzamento(["reap", "defeso"]);
   }
 
   function fmtBrNum(n) {
@@ -4005,21 +4101,56 @@
   }
 
   function filtrarConsultaRgp() {
-    const q = (state.consultaRgpSearch || "").trim().toLowerCase();
-    const digits = q.replace(/\D/g, "");
     const filtro = state.consultaRgpFiltro || "";
     const periodo = state.consultaRgpPeriodo || "";
     return (state.consultaRgpItens || []).filter((r) => {
       if (filtro && !situacaoMatchFiltro(r.situacao_rgp, filtro)) return false;
       if (periodo && !matchConsultaPeriodo(r, periodo)) return false;
-      if (!q) return true;
-      const blob = [
-        r.nome, r.nome_display, r.cpf, r.cpf_formatado, r.telefone, r.municipio, r.observacao,
-      ].map((x) => String(x || "").toLowerCase()).join(" ");
-      if (blob.includes(q)) return true;
-      if (digits.length >= 3 && String(r.cpf || "").includes(digits)) return true;
-      return false;
+      if (!matchCruzamento(r, state.consultaRgpCruz)) return false;
+      return combinaBusca(state.consultaRgpSearch, {
+        nome: r.nome, cpf: r.cpf, telefone: r.telefone, extra: `${r.municipio || ""} ${r.observacao || ""}`,
+      });
     });
+  }
+  // exportar e corrigir em lote usam exatamente o que está na tela
+  window.sinapescFiltrarRgp = filtrarConsultaRgp;
+
+  const RGP_CRUZ_FILTROS = [
+    { id: "fora_reap", label: "Fora do REAP", parte: "reap" },
+    { id: "no_reap", label: "No REAP", parte: "reap" },
+    { id: "com_entrada", label: "Defeso com entrada", parte: "defeso" },
+    { id: "sem_entrada", label: "Defeso sem entrada", parte: "defeso" },
+  ];
+
+  function matchCruzamento(r, id) {
+    const f = RGP_CRUZ_FILTROS.find((x) => x.id === id);
+    const dados = f && state.cruzamento[f.parte];
+    if (!dados) return true;
+    const cpf = chaveCpf(r.cpf);
+    const sim = f.parte === "reap" ? dados.has(cpf) : !!dados.get(cpf);
+    return sim === (id === "no_reap" || id === "com_entrada");
+  }
+
+  /** Etiquetas em cima do nome: âmbar = sim, cinza = não. Sem leitura da planilha, não mostra. */
+  function cruzamentoTagsHtml(r) {
+    const { reap, defeso } = state.cruzamento;
+    const cpf = chaveCpf(r.cpf);
+    const tag = (on, texto, dica) => `<span class="cruz-tag ${on ? "on" : ""}" title="${dica}">${texto}</span>`;
+    const tags = [];
+    if (reap) {
+      tags.push(reap.has(cpf) ? tag(true, "✓ REAP", "Cadastrado no Abrir REAP") : tag(false, "Fora do REAP", "Ainda não está no Abrir REAP"));
+    }
+    if (defeso) {
+      tags.push(defeso.get(cpf)
+        ? tag(true, "✓ Defeso", "Entrada confirmada no Defeso Fácil")
+        : tag(false, "Sem entrada no Defeso", defeso.has(cpf) ? "Tem ficha, mas a entrada não está confirmada" : "Sem ficha no Defeso Fácil"));
+    }
+    return tags.length ? `<div class="cruz-tags">${tags.join("")}</div>` : "";
+  }
+
+  function rgpCruzOptionsHtml() {
+    return `<option value="">▾ REAP / Defeso</option>${RGP_CRUZ_FILTROS.map((f) =>
+      `<option value="${f.id}" ${state.consultaRgpCruz === f.id ? "selected" : ""} ${state.cruzamento[f.parte] ? "" : "disabled"}>${f.label}</option>`).join("")}`;
   }
 
   function consultaRgpRowHtml(r, absIndex) {
@@ -4028,7 +4159,7 @@
         <td class="rgp-check-col" data-stop="1">
           <input type="checkbox" class="rgp-row-check" data-id="${esc(r.id)}" ${state.consultaRgpSelectedIds[r.id] ? "checked" : ""} />
         </td>
-        <td class="rgp-td-nome">${esc(r.nome_display || r.nome || "")}</td>
+        <td class="rgp-td-nome">${cruzamentoTagsHtml(r)}${esc(r.nome_display || r.nome || "")}</td>
         <td>${esc(r.cpf_formatado || r.cpf || "")}</td>
         <td>${esc(r.telefone || "—")}</td>
         <td><span class="rgp-badge ${esc(r.badge_class || "")}">${esc(r.situacao_rgp || "Não consultado")}</span></td>
@@ -4693,6 +4824,9 @@
                     `).join("")}
                   </select>
                 </div>
+                <div class="rgp-filtro-wrap">
+                  <select id="rgp-cruz" class="rgp-filtro-select" aria-label="REAP e Defeso">${rgpCruzOptionsHtml()}</select>
+                </div>
                 <button type="button" class="rgp-link" id="rgp-clear">Limpar filtros</button>
                 <button type="button" class="rgp-link" id="rgp-sel-page">Selecionar página</button>
                 <button type="button" class="rgp-link" id="rgp-sel-clear">Limpar seleção</button>
@@ -4789,6 +4923,11 @@
       state.consultaRgpPage = 1;
       renderConsultaRgp();
     };
+    $("#rgp-cruz")?.addEventListener("change", (e) => {
+      state.consultaRgpCruz = e.target.value || "";
+      state.consultaRgpPage = 1;
+      renderConsultaRgp();
+    });
     $("#rgp-filtro")?.addEventListener("change", (e) => setFiltro(e.target.value || ""));
     $("#rgp-periodo")?.addEventListener("change", (e) => setPeriodo(e.target.value || ""));
     document.querySelectorAll(".rgp-chip[data-chip]").forEach((chip) => {
@@ -4801,6 +4940,7 @@
       state.consultaRgpSearch = "";
       state.consultaRgpFiltro = "";
       state.consultaRgpPeriodo = "";
+      state.consultaRgpCruz = "";
       state.consultaRgpPage = 1;
       renderConsultaRgp();
     });
@@ -4906,10 +5046,12 @@
         state.adminLocalidades = [...new Set(
           state.pessoas.map((p) => String(p.municipio || "").trim()).filter(Boolean)
         )].sort((a, b) => a.localeCompare(b, "pt-BR", { sensitivity: "base" }));
+        state.pessoasCarregadas = true;
         state.connLabel = "Conectado";
         setFooter();
         if (state.screen === "admin") {
           refreshAdminLocalidadeSelect();
+          paintReapLoteBar();
           renderAdminList();
         }
         if (state.screen === "lista") renderListaCards();
@@ -5320,6 +5462,26 @@
         toast(r.error || "Falha na consulta em lote.");
         const modal = state._rgpLoteModal;
         if (modal?.statusEl) modal.statusEl.textContent = r.error || "Erro.";
+      }
+    });
+    AppEvents.on("cruzamento", (r) => {
+      if (!r.ok) {
+        if (!sessionExpired(r.error)) toast(r.error);
+        return;
+      }
+      const d = r.data;
+      if (d.rgp) state.cruzamento.rgp = d.rgp;
+      if (d.reap) state.cruzamento.reap = new Set(d.reap);
+      if (d.defeso) state.cruzamento.defeso = new Map(Object.entries(d.defeso));
+      if (d.falhas.length) toast(`Não consegui ler: ${d.falhas.join(", ")}. As etiquetas e lotes dessa planilha podem estar desatualizados.`, 6000);
+      if (state.screen === "admin") {
+        paintReapLoteBar();
+        if (state.reapFora) renderAdminList();
+      }
+      if (state.screen === "consulta_rgp" && document.querySelector(".rgp-table")) {
+        const sel = $("#rgp-cruz");
+        if (sel) sel.innerHTML = rgpCruzOptionsHtml();
+        paintConsultaRgpTableBody();
       }
     });
     AppEvents.on("auditoria_falhou", (p) => toast(p.msg, 8000));

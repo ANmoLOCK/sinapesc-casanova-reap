@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## Ainda não lançado — Planilhas cruzadas e cadastro automático
+
+- **EmitirDec**: ao emitir, o pescador entra sozinho na Consulta RGP, só com nome e CPF. Quem já está lá não é alterado
+- **Abrir REAP**: lotes «Não cadastrados (RGP ativo)» e «Aguardando análise (RGP)», com quem está na Consulta RGP e ainda não está no REAP. São só de consulta; a ação é «Cadastrar sócio», já preenchido
+- **Consulta RGP**: etiquetas em cima do nome mostram se está no REAP e se deu entrada no Defeso (âmbar = sim, cinza = não), com filtro «REAP / Defeso»
+- **Busca** por nome, CPF ou telefone no Abrir REAP, Defeso Fácil e Consulta RGP, sem depender de acento, ordem ou pontuação
+- Exportar e corrigir em lote na Consulta RGP usam exatamente o que está filtrado na tela
+- O cruzamento faz no máximo uma leitura por planilha a cada 3 minutos (ou depois de gravar, ou em «Atualizar»)
+
+---
+
 ## [v2.1.0.1] — 2026-12-26 — Auditoria nos três módulos
 
 **Tag:** [`v2.1.0.1`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.1)  
