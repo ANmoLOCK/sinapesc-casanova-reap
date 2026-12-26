@@ -33,6 +33,8 @@ class DoisComputadores(unittest.TestCase):
         self.api, self.cli, self.ev = _api()
         self.api._pode_escrever = True
         self.api._require_escrita = lambda: None
+        # save_settings regrava o config.js do site público: o teste não pode tocar nele
+        self.api._sync_site_config_js = lambda *_a: None
         fabrica = self.api._ensure_service
 
         def com_auditoria(require_login=True, require_write=False):
