@@ -64,7 +64,7 @@ build_exe.bat
 
 Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
 
-Ou dispare o workflow [build-windows-exe.yml](../.github/workflows/build-windows-exe.yml) (branch `main` ou tag `v*`).
+**Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
 **Download pronto:** [SinapescREAP-Windows-v2.1.0.1.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.1/SinapescREAP-Windows-v2.1.0.1.zip)
 

@@ -28,11 +28,66 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
+# Versão nova na main (APP_VERSION em ui/theme.py) é publicada sozinha:
+# testes + EXE passam -> o GitHub cria a tag e a release com o ZIP.
+# Se a tag já existe, só testa e compila.
 jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.v.outputs.ver }}
+      publicar: ${{ steps.v.outputs.publicar }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app="v$(sed -n 's/^APP_VERSION = "\([0-9.]*\)"$/\1/p' sinapesc-desktop/ui/theme.py)"
+          test "$app" != "v" || { echo "APP_VERSION nao encontrada"; exit 1; }
+          ver=dev; publicar=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            ver="$GITHUB_REF_NAME"; publicar=true
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            tags=$(git ls-remote --tags origin "refs/tags/$app")
+            if [ -z "$tags" ]; then ver="$app"; publicar=true; fi
+          fi
+          echo "versao=$ver publicar=$publicar"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "publicar=$publicar" >> "$GITHUB_OUTPUT"
+
+  testes:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sinapesc-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q python3-tk
+          python -m pip install -r requirements.txt
+      - name: Testes
+        run: |
+          falhou=0
+          for t in test_*.py; do
+            echo "::group::$t"
+            timeout 120 python "$t" || { echo "::error::Falhou: $t"; falhou=1; }
+            echo "::endgroup::"
+          done
+          exit $falhou
+
   build-windows:
+    needs: versao
     runs-on: windows-latest
+    env:
+      VER: ${{ needs.versao.outputs.ver }}
     defaults:
       run:
         working-directory: sinapesc-desktop
@@ -55,7 +110,7 @@ jobs:
       - name: Prepare release folder
         shell: pwsh
         run: |
-          if ("${{ github.ref }}" -match '^refs/tags/(v.+)$') { $ver = $Matches[1] } else { $ver = "dev" }
+          $ver = $env:VER
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item dist\SinapescREAP.exe release\
           Copy-Item config.example.json release\config.json
@@ -121,24 +176,41 @@ jobs:
       - name: Create ZIP
         shell: pwsh
         run: |
-          if ("${{ github.ref }}" -match '^refs/tags/(v.+)$') {
-            $ver = $Matches[1]
-          } else {
-            $ver = "dev"
-          }
+          $ver = $env:VER
           Compress-Archive -Path release\* -DestinationPath "SinapescREAP-Windows-$ver.zip" -Force
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: SinapescREAP-Windows
-          path: |
-            sinapesc-desktop/release/*
-            sinapesc-desktop/SinapescREAP-Windows-*.zip
+          path: sinapesc-desktop/SinapescREAP-Windows-*.zip
+          if-no-files-found: error
 
+  publicar:
+    needs: [versao, testes, build-windows]
+    if: needs.versao.outputs.publicar == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VER: ${{ needs.versao.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SinapescREAP-Windows
+          path: pacote
+      - name: Notas da versao (CHANGELOG)
+        run: |
+          awk -v t="## [$VER]" 'index($0, t) == 1 {on=1; next} on && /^(## |---)/ {exit} on' CHANGELOG.md > notas.md
+          cat notas.md
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: sinapesc-desktop/SinapescREAP-Windows-*.zip
+          tag_name: ${{ env.VER }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.VER }}
+          body_path: notas.md
+          files: pacote/SinapescREAP-Windows-*.zip
+          fail_on_unmatched_files: true
           generate_release_notes: true
