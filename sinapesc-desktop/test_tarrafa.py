@@ -290,6 +290,69 @@ class RecadastramentoNaFicha(Base):
         self.assertIn("REALIZADO", tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"]))
 
 
+class DocumentoNaFicha(Base):
+    """Documento inventado, em PDF: a leitura de foto é testada no Windows."""
+
+    def anexar(self, itens=None, kind: str = "identidade") -> dict:
+        import base64
+
+        from test_leitor_documento import RG_ANTIGO, pdf
+
+        b64 = base64.b64encode(pdf(itens or RG_ANTIGO)).decode()
+        self.api.upload_defeso_anexo(self.fid(), kind, "doc.pdf", b64)
+        return self.ok()
+
+    def fid(self) -> str:
+        return self.api._ensure_defeso().por_cpf(CPF).id
+
+    def aplicar(self, **kw) -> dict:
+        return self.api.aplicar_leitura_documento(json.dumps({"cpf": CPF, "ficha_id": self.fid(), **kw}))
+
+    def test_anexa_le_e_grava_so_o_marcado(self) -> None:
+        lei = self.anexar()["leitura"]
+        campos = {c["campo"]: c for c in lei["campos"]}
+        self.assertTrue(lei["cpf_ok"])
+        self.assertEqual((campos["nascimento"]["lido"], campos["nascimento"]["marcar"]), ("06/04/1980", True))
+        self.assertEqual(campos["rg"]["lido"], "09.876.543-21")
+        # ler não grava nada além do anexo
+        self.assertEqual(self.api._recadastramento().por_cpf(), {})
+        self.aplicar(nascimento="06/04/1980")
+        self.assertEqual(self.ok()["salvos"], ["data de nascimento"])
+        self.assertEqual(self.api._recadastramento().por_cpf()[CPF].nascimento, "06/04/1980")
+        self.assertNotEqual(self.api._ensure_defeso().por_cpf(CPF).rg, "09.876.543-21")
+        self.api.ler_documentos_defeso(self.fid())
+        estados = {c["campo"]: c["estado"] for c in self.ok()["campos"]}
+        self.assertEqual(estados["nascimento"], "igual")
+
+    def test_nome_corrigido_em_todos_os_modulos(self) -> None:
+        self.api._ensure_consulta_rgp().cadastrar_se_novo("Jose Araujo", CPF)
+        self.aplicar(nome="JOSÉ ARAÚJO DOS SANTOS", rg="1234567")
+        self.assertEqual(self.ok()["falhas"], [])
+        certo = "José Araújo Dos Santos"
+        self.assertEqual(self.api._ensure_defeso().por_cpf(CPF).nome, certo)
+        self.assertEqual(self.api._ensure_service().pessoa_por_cpf(CPF).nome, certo)
+        self.assertEqual(self.api._ensure_consulta_rgp().por_cpf(CPF).nome, certo)
+        self.assertIn("pelo documento", json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False))
+
+    def test_recusas(self) -> None:
+        self.assertFalse(self.aplicar()["ok"])
+        self.assertFalse(self.aplicar(nome="José")["ok"])
+        self.assertFalse(self.aplicar(nascimento="31/02/1980")["ok"])
+        self.api.aplicar_leitura_documento(json.dumps({"cpf": OUTRO, "ficha_id": self.fid(), "rg": "1"}))
+        self.assertFalse(self.eventos[-1][1]["ok"])
+        self.entrar_como(papel="leitura")
+        self.assertFalse(self.aplicar(rg="1234567")["ok"])
+
+    def test_leitura_ruim_nao_perde_o_anexo(self) -> None:
+        import base64
+
+        self.api.upload_defeso_anexo(self.fid(), "identidade", "doc.pdf", base64.b64encode(b"lixo").decode())
+        r = self.ok()
+        self.assertIn("Documento guardado", r["leitura"]["erro"])
+        self.assertTrue(Path(r["path"]).exists())
+        self.assertIsNone(self.anexar(kind="caf")["leitura"])  # CAF traz a família toda
+
+
 class TermosEPrefs(Base):
     def test_opcao_por_operador(self) -> None:
         self.assertTrue(self.api._sessao_payload()["pode_termos"])  # admin sempre

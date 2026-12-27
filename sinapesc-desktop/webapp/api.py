@@ -3071,9 +3071,157 @@ class SinapescApi:
             defeso.marcar_anexo(ficha.id, kind, True)
             up["aviso"] = aviso
             up["anexos_mode"] = mode
+            from controle.defeso_anexos import _decode_b64
+
+            # a leitura é um extra: se falhar, o anexo já está guardado
+            up["leitura"] = self._ler_documentos(ficha, [(kind, filename, lambda: _decode_b64(data_b64))])
             return up
 
-        return self._run_async("defeso_anexo", work, "Enviando anexo…")
+        return self._run_async("defeso_anexo", work, "Enviando anexo e lendo o documento…")
+
+    def _ler_documentos(self, ficha: Any, docs: List[Any]) -> Optional[Dict[str, Any]]:
+        """docs: (tipo, nome do arquivo, função que devolve os bytes). Lê neste computador.
+
+        O CAF fica de fora: traz nome e nascimento da família toda.
+        """
+        from controle import dados_documento as dd
+        from controle.leitor_documento import LeitorIndisponivel, ler
+
+        docs = [d for d in docs if d[0] in ("identidade", "pesca", "carteira_pesca")]
+        if not docs:
+            return None
+        cpf = only_digits(ficha.cpf)
+        lidos: List[Dict[str, Any]] = []
+        erro = ""
+        for _tipo, arquivo, abrir in docs:
+            try:
+                linhas, _origem = ler(abrir(), arquivo)
+                lidos.append(dd.extrair(linhas, nome=ficha.nome))
+            except LeitorIndisponivel as exc:
+                erro = f"Documento guardado, mas não lido. {exc}"
+            except Exception as exc:  # noqa: BLE001
+                erro = f"Documento guardado, mas não lido: {str(exc)[:120]}"
+        if not lidos:
+            return {"erro": erro}
+        nascimento = ""
+        try:
+            reg = self._recadastramento().por_cpf().get(cpf)
+            nascimento = reg.nascimento if reg else ""
+        except Exception:  # noqa: BLE001 — sem o dado, aparece como «falta»; quem salva relê a planilha
+            pass
+        # um documento de outra pessoa não se mistura com os demais
+        partes = [
+            dd.conferir(x, cpf=cpf, nome=display_nome(ficha.nome), rg=ficha.rg, nascimento=nascimento) for x in lidos
+        ]
+        bons = [p for p in partes if not p["outra_pessoa"]]
+        saida = dict(next((p for p in partes if p["outra_pessoa"]), None) or bons[0])
+        if bons and not saida["outra_pessoa"]:
+            campos: Dict[str, Any] = {}
+            for p in bons:
+                for c in p["campos"]:
+                    campos.setdefault(c["campo"], c)
+            saida.update(campos=list(campos.values()), cpf_ok=any(p["cpf_ok"] for p in bons))
+        for c in saida["campos"]:
+            if c["campo"] == "nome":
+                c["lido"] = display_nome(c["lido"])
+        return {
+            **saida, "cpf_lido": format_cpf(saida["cpf_lido"]) if saida["cpf_lido"] else "",
+            "cpf": cpf, "nome": display_nome(ficha.nome), "ficha_id": ficha.id,
+        }
+
+    def ler_documentos_defeso(self, ficha_id: str = "") -> Dict[str, Any]:
+        """Lê a identidade e a carteira de pesca que já estão na pasta deste computador."""
+        from drive.client import ANEXO_NOMES
+
+        def work():
+            ficha = self._ensure_defeso().por_id(ficha_id)
+            if not ficha:
+                raise ValueError("Salve a ficha primeiro.")
+            por_nome = {ANEXO_NOMES[k]: k for k in ("identidade", "pesca")}
+            docs = []
+            for a in sorted(listar_anexos_local(ficha.cpf, load_config()), key=lambda a: a["name"]):
+                tipo = por_nome.get(a["name"].rsplit(".", 1)[0])
+                if tipo:
+                    docs.append((tipo, a["name"], Path(a["path"]).read_bytes))
+            if not docs:
+                raise ValueError("Não há identidade nem carteira de pesca na pasta deste computador.")
+            return self._ler_documentos(ficha, docs)
+
+        return self._run_async("defeso_leitura", work, "Lendo os documentos…")
+
+    def aplicar_leitura_documento(self, payload: Any = None) -> Dict[str, Any]:
+        """Grava só o que a pessoa marcou. O nome é corrigido nos módulos onde o pescador existe."""
+        from controle import recadastramento as rc
+        from controle.cruzamento import chave_cpf
+        from sheets.recadastramento_service import hoje_iso
+        from ui.formatters import format_nome
+
+        data = self._payload_dict(payload)
+        cpf = chave_cpf(data.get("cpf"))
+        ficha_id = str(data.get("ficha_id") or "")
+        nome = format_nome(" ".join(str(data.get("nome") or "").split()))[:120]
+        rg = " ".join(str(data.get("rg") or "").split())[:30]
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+            nasc = rc.normalizar_nascimento(data["nascimento"]) if "nascimento" in data else ""
+        except (SheetsConfigError, ValueError) as exc:
+            return err(str(exc))
+        if not cpf or not ficha_id:
+            return err("Ficha inválida.")
+        if "nome" in data and len(nome.split()) < 2:
+            return err("Digite o nome completo.")
+        if not (nome or rg or nasc):
+            return err("Marque o que deve ser salvo.")
+
+        def work():
+            defeso = self._ensure_defeso(require_write=True)
+            atual = defeso.por_id(ficha_id)
+            if not atual or chave_cpf(atual.cpf) != cpf:
+                raise ValueError("A ficha mudou. Abra de novo.")
+            salvos: List[str] = []
+            falhas: List[str] = []
+            if nome or rg:
+                defeso.corrigir_dados(ficha_id, nome=nome, rg=rg)
+                salvos += [r for r, v in (("nome", nome), ("RG", rg)) if v]
+            if nasc:
+                antes: List[str] = []
+
+                def mudar(r: Any) -> None:
+                    antes.append(r.nascimento)
+                    r.nascimento = nasc
+                    r.conta_desde = r.conta_desde or hoje_iso()
+
+                try:
+                    self._recadastramento().alterar(cpf, nome or display_nome(atual.nome), mudar)
+                    salvos.append("data de nascimento")
+                    self._auditar_modulo(
+                        "defeso", "recadastramento",
+                        f"{nome or atual.nome} (CPF {format_cpf(cpf)}): data de nascimento pelo documento: "
+                        f"{antes[0] or '(vazia)'} → {nasc}", nome=nome or atual.nome,
+                    )
+                except Exception:  # noqa: BLE001
+                    falhas.append("data de nascimento")
+
+            def no_reap() -> None:
+                svc = self._ensure_service(require_write=True)
+                p = svc.pessoa_por_cpf(cpf)
+                if p and p.nome != nome:
+                    svc.update_pessoa_nome(p.id, nome)
+
+            if nome:
+                for rotulo, fazer in (
+                    ("nome no REAP", no_reap),
+                    ("nome na Consulta RGP", lambda: self._ensure_consulta_rgp(require_write=True).corrigir_nome(cpf, nome)),
+                ):
+                    try:
+                        fazer()
+                    except Exception:  # noqa: BLE001
+                        falhas.append(rotulo)
+            if falhas and not salvos:
+                raise ValueError(f"A planilha não respondeu. Não salvou: {', '.join(falhas)}.")
+            return {"cpf": cpf, "ficha_id": ficha_id, "nome": nome, "rg": rg, "nascimento": nasc, "salvos": salvos, "falhas": falhas}
+
+        return self._run_async("leitura_aplicada", work, "Salvando dados do documento…")
 
     # ---- Consulta RGP ----------------------------------------------------
 

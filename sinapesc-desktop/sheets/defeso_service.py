@@ -240,6 +240,25 @@ class DefesoService:
             self._auditar(ficha, "defeso_editar", f"Alterou a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
 
+    def corrigir_dados(self, ficha_id: str, *, nome: str = "", rg: str = "") -> FichaDefeso:
+        """Grava só o que foi conferido com o documento."""
+        ficha = self.por_id(ficha_id)
+        if not ficha:
+            raise ValueError("Ficha Defeso não encontrada.")
+        antes = replace(ficha)
+        ficha.nome = nome or ficha.nome
+        ficha.rg = rg or ficha.rg
+        difs = mudancas(antes, ficha, CAMPOS_AUDITADOS)
+        if not difs:
+            return ficha
+        ficha.atualizado_em = now_stamp()
+        row_idx = self._row_index(ficha.id)
+        if row_idx < 0:
+            raise ValueError("Linha da ficha não encontrada.")
+        self.client.update_values(f"{DEFESO_TAB}!A{row_idx}", [ficha.to_row()])
+        self._auditar(ficha, "defeso_editar", f"Corrigiu pelo documento a ficha de {ficha.nome}: {'; '.join(difs)}")
+        return ficha
+
     def marcar_anexo(self, ficha_id: str, kind: str, presente: bool = True) -> FichaDefeso:
         ficha = self.por_id(ficha_id)
         if not ficha:

@@ -4053,6 +4053,7 @@
             <label class="btn btn-outline-dark btn-sm">Identidade<input type="file" id="df-file-id" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
             <label class="btn btn-outline-dark btn-sm">Carteira pesca<input type="file" id="df-file-pesca" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
             <label class="btn btn-outline-dark btn-sm">CAF<input type="file" id="df-file-caf" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
+            <button type="button" class="btn btn-outline-dark btn-sm" id="df-ler-docs" title="Lê a identidade e a carteira de pesca já anexadas">Ler documentos</button>
             <button type="button" class="btn btn-ghost btn-sm" id="df-open-anexos">Abrir pasta</button>
           </div>
           <ul id="df-anexo-list" class="defeso-anexo-list"></ul>
@@ -4068,6 +4069,7 @@
       </div>
     `);
     $("#df-back").addEventListener("click", () => navigate("defeso", { push: false }));
+    $("#df-ler-docs").addEventListener("click", () => api("ler_documentos_defeso", $("#df-id")?.value || ""));
     $("#df-save").addEventListener("click", () => {
       api("save_defeso_ficha", JSON.stringify(collectDefesoPayload()));
     });
@@ -5683,6 +5685,7 @@
         const where = w === "sync" ? "pasta Drive sync" : (w === "drive" ? "Drive API" : "pasta local");
         toast(`Anexo enviado (${where}): ${r.data?.name || "ok"}`);
         if (r.data?.aviso) toast(r.data.aviso, 7000);
+        window.SinapescLeitor.mostrar(r.data?.leitura);
         const ref = state.defesoFicha || {};
         api("load_defeso_ficha", ref.person_id || "", ref.cpf || $("#df-cpf")?.value || "", $("#df-id")?.value || ref.ficha_id || "");
         api("load_defeso_lista");
@@ -5971,6 +5974,12 @@
     };
     window.sinapescCreateModal = createModal;
     window.sinapescConfirm = confirmModal;
+    window.sinapescApi = api;
+    window.SinapescLeitor.wire();
+    // nome corrigido pelo documento: as listas dos outros módulos são lidas de novo
+    window.sinapescRecarregarListas = (nome) => {
+      if (nome) { state.consultaRgpLoaded = false; api("load_defeso_lista"); api("load_admin"); }
+    };
     window.sinapescSetPage = setPage;
     window.sinapescSessionExpired = sessionExpired;
     window.sinapescCurrentScreen = () => state.screen;

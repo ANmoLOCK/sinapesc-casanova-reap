@@ -18,6 +18,13 @@ Formato: mais recente primeiro.
 - **Recadastramento**: o prazo é o aniversário. A ficha mostra «realizado» ou quantos dias faltam, e a busca lista os pendentes por urgência. Conta a partir de quando a data de nascimento é informada. Só o admin desmarca; os outros pedem
 - Aba «Imprimir»: ficha do pescador para a presidente assinar, em papel ou PDF. O nome da presidente fica em Configurações e vale em todos os computadores
 
+**Leitura de documentos**
+
+- Ao anexar a identidade ou a carteira de pesca no Defeso Fácil, o programa lê nome, CPF, RG e data de nascimento e mostra ao lado do cadastro. Só entra o que a pessoa marcar
+- Lê PDF digital, foto e papel escaneado, mesmo deitado. Tudo no próprio computador, sem internet
+- Avisa quando o documento parece ser de outra pessoa
+- Botão «Ler documentos» para os que já estavam anexados
+
 **Consulta RGP**
 
 - Campo «Data do RGP», que sai na ficha impressa

@@ -91,6 +91,17 @@ class PdfDigital(unittest.TestCase):
             ld.ler(b"isto nao e pdf", "x.pdf")
 
 
+class CpfTorto(unittest.TestCase):
+    def cpfs(self, txt: str) -> list:
+        return dd.extrair([[ld.Palavra(txt, 0, 0, 100, 10)]], nome="X")["cpfs"]
+
+    def test_letra_no_lugar_do_numero(self) -> None:
+        for txt in ("III.444.777-35", "lll.444.777-35", "1 11.444.777-35", "111 .444.777 - 35", "11144477735", "111,444.777-35"):
+            self.assertEqual(self.cpfs(txt), [CPF], txt)
+        for txt in ("111.444.777-36", "OLILOILOLIL", "5111.444.777-35", "111.444.777"):
+            self.assertEqual(self.cpfs(txt), [], txt)
+
+
 class Conferencia(unittest.TestCase):
     def lido(self, **kw) -> dict:
         return {"cpfs": [CPF], "nome": "JOSÉ ARAÚJO DA SILVA", "nascimento": "06/04/1980", "nascimento_certo": True, "rg": "09.876.543-21", **kw}
@@ -133,6 +144,8 @@ class LeitorDoWindows(unittest.TestCase):
             print(f"{nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
             if r["cpfs"] != [CPF] or r["nascimento"] != "06/04/1980" or dd.semelhanca(dd._nome_chave(r["nome"]), "JOSE ARAUJO DA SILVA") < 0.9:
                 falhas.append(nome)
+                linhas, _ = ld.ler(conteudo, "x.pdf" if "pdf" in nome else "x.jpg")
+                print(ascii([p.texto for li in linhas for p in li]))
         self.assertEqual(falhas, [])
 
 

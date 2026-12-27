@@ -19,7 +19,9 @@ _ROTULOS = {
 }
 _DATA = re.compile(r"(?<!\d)(\d{2})\s?[/.\-]\s?(\d{2}|[A-Z]{3})\s?[/.\-]\s?(\d{4})(?!\d)")
 _MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
-_CPF = re.compile(r"(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s/]{0,2}\d{2}(?!\d)")
+# o leitor troca 1 por I ou L e 0 por O; os dígitos verificadores dizem se acertou
+_CPF = re.compile(r"(?<![A-Z0-9])(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[-.,\s/]*[0-9ILO|]\s?[0-9ILO|](?![A-Z0-9])")
+_TROCAS = str.maketrans("IL|O", "1110")
 _RG = re.compile(r"(?<![\d/])\d[\d.\-]{4,13}[\dX](?![\d/])")
 _ORGAO = re.compile(r"\b(SSP|SESP|SDS|SEJUSP|DETRAN|PC|IFP|SJS|PMBA)\b")
 
@@ -179,8 +181,9 @@ def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
 
 def extrair(linhas: Sequence[Sequence[Any]], *, nome: str, hoje: Optional[date] = None) -> Dict[str, Any]:
     trechos = _trechos(linhas)
-    tudo = " \n ".join(t["txt"] for t in trechos)
-    cpfs = [c for c in dict.fromkeys(_digitos(m) for m in _CPF.findall(tudo)) if cpf_valido(c)]
+    tudo = " # ".join(t["txt"] for t in trechos)
+    achados = [m for m in _CPF.findall(sem_acento(tudo)) if len(_digitos(m)) >= 6]
+    cpfs = [c for c in dict.fromkeys(_digitos(m.translate(_TROCAS)) for m in achados) if cpf_valido(c)]
     nasc, certo = _nascimento(trechos, hoje or date.today())
     return {
         "cpfs": cpfs,

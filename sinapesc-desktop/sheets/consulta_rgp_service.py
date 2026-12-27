@@ -280,6 +280,16 @@ class ConsultaRgpService:
             self.client.append_values(f"{CONSULTA_RGP_TAB}!A2", [reg.to_row()])
         return reg
 
+    def corrigir_nome(self, cpf: str, nome: str) -> bool:
+        """Corrige só o nome (conferido com o documento). False se já estava assim ou não há cadastro."""
+        reg = self.por_cpf(cpf)
+        if reg is None or reg.nome == nome:
+            return False
+        antes, reg.nome = reg.nome, nome
+        self.atualizar_linha(reg, self._row_index(reg.id))
+        self.registrar_auditoria("consulta_rgp_salvar", f"Corrigiu o nome pelo documento: {antes} → {nome}")
+        return True
+
     def excluir_historico(self, registro_id: str, item: str = "") -> tuple[RegistroConsultaRgp, int]:
         """Apaga o histórico do sócio, ou só a linha ``item`` ("data|ator|evento").
 

@@ -56,6 +56,8 @@ hiddenimports = [
     "atualizacao",
     "sheets.medidor",
     "controle.tarrafa",
+    "controle.leitor_documento",
+    "controle.dados_documento",
     "controle.recadastramento",
     "sheets.recadastramento_service",
     "controle.logo_leve",

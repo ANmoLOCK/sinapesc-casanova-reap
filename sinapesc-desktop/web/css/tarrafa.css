@@ -96,3 +96,12 @@
 /* caixinha ao lado do texto, também dentro das janelas */
 .modal-body label.pacote-check { display: inline-flex; align-items: center; gap: 6px; margin: 3px 0; }
 .modal-body label.pacote-check input[type="checkbox"] { width: auto; margin: 0; }
+
+/* conferência do documento lido */
+.modal.lt-modal { width: min(760px, 94vw); max-width: none; }
+.lt-tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.lt-tabela th { text-align: left; font-size: 12px; color: var(--muted, #5B6B7C); font-weight: 600; padding: 4px 8px; }
+.lt-tabela td { border-top: 1px solid var(--border); padding: 9px 8px; vertical-align: middle; }
+.lt-tabela td .tf-tag { display: inline-block; margin-top: 4px; }
+.lt-tabela input[type="text"] { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid var(--border); border-radius: 5px; font: inherit; }
+.lt-tabela input[type="checkbox"] { width: 18px; height: 18px; }

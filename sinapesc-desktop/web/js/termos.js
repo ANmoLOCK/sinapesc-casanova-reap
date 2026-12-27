@@ -111,6 +111,7 @@
     custo: ["Custo por ação", () => `<p>Chamadas ao Google por ação, medidas com 500 sócios.</p>${tabela(["Ação", "Leituras", "Gravações"], CUSTO, [1, 2])}`],
     integra: ["Integrações", () => `${tabela(["Módulo", "Lê", "Grava"], [
       ["Tarrafa", "Todas as planilhas", "Defeso: Recadastramento, DefesoAuditoria"],
+      ["Leitura de documentos", "Arquivo anexado, neste computador", "Defeso (RG, nome), Recadastramento (nascimento), REAP e RGP (nome)"],
       ["Abrir REAP", "REAP: Pessoas, Reap, Auditoria, Config", "REAP: Pessoas, Reap, Auditoria, Config<br>Defeso: ficha e telefone"],
       ["Informe Mensal", "REAP: Pessoas, InformeMensal, InformePeixes, InformePrecos, Config", "REAP: abas do Informe, Config"],
       ["Defeso Fácil", "REAP: Pessoas, Config<br>Defeso: Defeso", "Defeso: Defeso, DefesoAuditoria<br>Drive: anexos"],

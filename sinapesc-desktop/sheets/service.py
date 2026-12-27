@@ -500,6 +500,19 @@ class SheetsService:
             nome=nome,
         )
 
+    def update_pessoa_nome(self, person_id: str, nome: str) -> None:
+        """Corrige só o nome (conferido com o documento)."""
+        nome = _format_nome(nome)
+        rows, start = self._pessoas_rows()
+        idx = next((i for i, r in enumerate(rows) if r and r[0] == person_id), -1)
+        if idx < 0:
+            raise ValueError("Pessoa não encontrada.")
+        antes = rows[idx][1] if len(rows[idx]) > 1 else ""
+        self.client.update_values(f"{PESSOAS_TAB}!B{start + idx}", [[nome]])
+        self._registrar_auditoria(
+            "editar", f"corrigiu o nome pelo documento: {antes} → {nome}", person_id=person_id, nome=nome
+        )
+
     def update_pessoa_telefone(self, person_id: str, telefone: str) -> None:
         """Grava só a coluna telefone (Informe Mensal / avisos no WhatsApp)."""
         tel = str(telefone or "").strip()
