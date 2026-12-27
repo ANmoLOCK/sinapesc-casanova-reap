@@ -24,7 +24,7 @@
     }).join("");
     const m = window.sinapescCreateModal(`<div class="modal-head">Conferir com o documento</div>
       <div class="modal-body">
-        ${d.outra_pessoa ? `<div class="tf-alerta">Este documento parece ser de outra pessoa${d.cpf_lido ? ` (CPF ${esc(d.cpf_lido)})` : ""}. Confira antes de usar.</div>` : ""}
+        ${d.outra_pessoa ? `<div class="tf-alerta">Este documento parece ser de outra pessoa${d.cpf_lido ? ` (CPF ${esc(d.cpf_lido)})` : ""}. O arquivo ficou guardado nesta ficha: se foi engano, anexe o documento certo.</div>` : ""}
         <p class="page-sub">${esc(d.nome)} · ${d.cpf_ok ? "CPF confere" : d.cpf_lido ? "CPF diferente" : "CPF não lido"}</p>
         <table class="lt-tabela"><thead><tr><th></th><th></th><th>No cadastro</th><th>No documento</th></tr></thead><tbody>${linhas}</tbody></table>
       </div>
@@ -57,5 +57,7 @@
     });
   }
 
-  window.SinapescLeitor = { mostrar, wire };
+  // app.js já carregou, mas pode ter começado antes deste arquivo: liga aqui, e não lá
+  wire();
+  window.SinapescLeitor = { mostrar };
 })();

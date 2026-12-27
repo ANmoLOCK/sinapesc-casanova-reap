@@ -5975,7 +5975,6 @@
     window.sinapescCreateModal = createModal;
     window.sinapescConfirm = confirmModal;
     window.sinapescApi = api;
-    window.SinapescLeitor.wire();
     // nome corrigido pelo documento: as listas dos outros módulos são lidas de novo
     window.sinapescRecarregarListas = (nome) => {
       if (nome) { state.consultaRgpLoaded = false; api("load_defeso_lista"); api("load_pessoas"); }
