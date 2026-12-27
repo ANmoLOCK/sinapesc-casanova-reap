@@ -88,6 +88,7 @@ def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
     alvo = 2600 if maior > 2600 else 1800 if maior < 1200 else maior
     if alvo != maior:
         img = img.resize([max(1, round(v * alvo / maior)) for v in img.size], Image.LANCZOS)
+    img = _clarear(img)
     melhor: List[List[Palavra]] = []
     nota = -1
     for graus in (0, 90, 270, 180):  # foto deitada ou de cabeça para baixo
@@ -100,6 +101,24 @@ def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
         if pontos >= 3:
             break
     return melhor
+
+
+def _clarear(img: Any) -> Any:
+    """Estica o contraste: a foto escura ou lavada fica com fundo claro e letra escura."""
+    hist = img.histogram()
+    total = sum(hist)
+    soma, baixo, alto = 0, None, 255
+    for tom, n in enumerate(hist):
+        soma += n
+        if baixo is None and soma >= total * 0.005:
+            baixo = tom
+        if soma >= total * 0.97:
+            alto = tom
+            break
+    baixo = baixo or 0
+    if alto - baixo < 20:
+        return img
+    return img.point([max(0, min(255, round((t - baixo) * 255 / (alto - baixo)))) for t in range(256)])
 
 
 def _ocr_windows(png: bytes) -> List[Palavra]:
