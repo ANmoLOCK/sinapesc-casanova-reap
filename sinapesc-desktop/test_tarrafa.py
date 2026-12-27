@@ -377,10 +377,10 @@ class FotoDoPescador(Base):
         d = self.ok()
         self.assertEqual((d["origem"], d["salva"]), ("identidade", ""))
         self.assertTrue(d["documento"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(set(d["prontas"]), {"normal", "branco"})
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "../x"}))["ok"])
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": "outra", "versao": "branco"}))["ok"])
         salvar = json.dumps({"ficha_id": self.fid, "versao": "branco"})
-        self.assertFalse(self.api.foto_salvar(salvar)["ok"])  # ainda não melhorou
-        self.api.foto_melhorar(self.fid)
-        self.assertTrue(self.ok()["branco"])
         self.api.foto_salvar(salvar)
         salva = self.ok()["salva"]
         self.api.load_tarrafa_ficha(CPF)
@@ -400,12 +400,75 @@ class FotoDoPescador(Base):
 
         self.api.foto_documento(json.dumps({"ficha_id": self.fid, "nome": "a.jpg", "arquivo": base64.b64encode(self.dados).decode()}))
         self.assertEqual(self.ok()["origem"], "arquivo escolhido")
-        self.api.foto_melhorar(self.fid)
-        self.ok()
         self.entrar_como(papel="leitura")
         self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco"}))["ok"])
         self.assertFalse(self.api.foto_excluir(self.fid)["ok"])
         self.assertEqual(self.api._foto, {})
+
+
+class CacaAosErros(Base):
+    """Cada teste aqui nasceu de um erro encontrado na revisão da v2.1.0.6."""
+
+    def recad(self, acao: str, **kw) -> dict:
+        self.api.recadastramento_tarrafa(json.dumps({"acao": acao, "cpf": CPF, "nome": "José", **kw}))
+        return self.eventos[-1][1]
+
+    def fid(self) -> str:
+        return self.api._ensure_defeso().por_cpf(CPF).id
+
+    def test_trocar_o_nascimento_nao_serve_para_desmarcar(self) -> None:
+        from datetime import timedelta
+
+        daqui_a = date.today() + timedelta(days=100)
+        self.recad("nascimento", nascimento=daqui_a.replace(year=1984).strftime("%d/%m/%Y"))
+        self.recad("marcar")
+        self.entrar_como()
+        amanha = daqui_a + timedelta(days=1)
+        ontem_fez = self.api._recadastramento()
+        ontem_fez.alterar(CPF, "", lambda r: setattr(r, "feito_em", (date.today() - timedelta(days=5)).isoformat()))
+        burla = (date.today() - timedelta(days=2)).replace(year=1980).strftime("%d/%m/%Y")
+        self.assertFalse(self.recad("nascimento", nascimento=burla)["ok"])
+        self.api.aplicar_leitura_documento(json.dumps({"cpf": CPF, "ficha_id": self.fid(), "nascimento": burla}))
+        self.assertFalse(self.eventos[-1][1]["ok"])
+        self.assertEqual(rc.situacao(ontem_fez.por_cpf()[CPF])["estado"], "realizado")
+        self.assertTrue(self.recad("nascimento", nascimento=amanha.replace(year=1980).strftime("%d/%m/%Y"))["ok"])  # corrigir pode
+
+    def test_linha_repetida_le_e_grava_a_mesma(self) -> None:
+        """Dois computadores incluindo o mesmo CPF ao mesmo tempo deixam duas linhas."""
+        self.recad("nascimento", nascimento="06/04/1980")
+        svc = self.api._recadastramento()
+        svc.client.append_values("Recadastramento!A2", [rc.Recadastramento(CPF, "José", "07/05/1981", "2026-01-01").to_row()])
+        self.recad("marcar")
+        self.assertEqual(rc.situacao(svc.por_cpf()[CPF])["estado"], "realizado")
+
+    def test_papel_nao_afirma_o_que_o_usuario_nao_pode_ver(self) -> None:
+        self.entrar_como(modulos=["reap"])
+        self.api.load_tarrafa_ficha(CPF)
+        f = self.ok()
+        self.assertIsNone(f["rgp"])
+        texto = tf.montar_html(f, org_full="S", secoes=["dados", "rgp", "defeso", "informe"])
+        for mentira in ("ão cadastrado", "em cadastro", "em ficha", "enhum mês"):
+            self.assertNotIn(mentira, texto)
+
+    def test_documento_que_esta_em_outro_computador(self) -> None:
+        self.ok(self.api.save_settings({"defeso_anexos_dir": tempfile.mkdtemp()}))
+        self.api._ensure_defeso().marcar_anexo(self.fid(), "identidade", True)
+        self.api.foto_documento(json.dumps({"ficha_id": self.fid()}))
+        self.assertIn("não está na pasta deste computador", self.ok()["aviso"])
+
+    def test_pacote_usa_o_anexo_mais_novo(self) -> None:
+        import os
+
+        from controle import defeso_pacote as dp
+
+        raiz = tempfile.mkdtemp()
+        pasta = Path(raiz) / CPF
+        pasta.mkdir()
+        for nome, idade in (("identidade.pdf", 1000), ("identidade.jpg", 0)):
+            (pasta / nome).write_bytes(b"x")
+            os.utime(pasta / nome, (time.time() - idade,) * 2)
+        achar = next(v for k, v in vars(dp).items() if callable(v) and getattr(v, "__module__", "") == dp.__name__ and "anexo" in k)
+        self.assertEqual(achar(CPF, "identidade", {"defeso_anexos_dir": raiz}).name, "identidade.jpg")
 
 
 class TermosEPrefs(Base):

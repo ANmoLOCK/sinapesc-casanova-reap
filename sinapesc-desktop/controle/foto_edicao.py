@@ -1,16 +1,16 @@
-"""Redimensiona a foto 3x4, melhora a luz e a nitidez e põe fundo branco.
+"""Redimensiona a foto 3x4, corrige luz, cor e nitidez e põe fundo branco.
 
 Só com Pillow e NumPy, que já vêm no programa. Nenhum traço do rosto é inventado:
-muda luz, tamanho, nitidez e o que está atrás da pessoa. Se o fundo não puder ser
+muda luz, cor, tamanho, nitidez e o que está atrás da pessoa. Se o fundo não puder ser
 separado com segurança, a foto fica com o fundo original.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 LARGURA, ALTURA = 600, 800  # 3x4
 _TRABALHO = 240  # altura em que a pessoa é separada do fundo
@@ -164,36 +164,94 @@ def _luz(foto: Image.Image, papel: Tuple[float, float]) -> Image.Image:
     if branco - preto < 20 or (alvo_p == preto and alvo_b - branco < 4):
         return foto
     t = np.clip((np.arange(256, dtype=np.float64) - preto) / (branco - preto), 0, None)
-    # firmar o preto puxaria o rosto para baixo: o tom do meio só acompanha o papel
-    meio = min(max((preto + branco) / 2 * alvo_b / branco, alvo_p + 1), alvo_b - 1)
+    # firmar o preto puxaria o rosto para baixo: o tom do meio acompanha mais o papel do que o preto
+    meio = 0.6 * (preto + branco) / 2 * alvo_b / branco + 0.4 * (alvo_p + alvo_b) / 2
+    meio = min(max(meio, alvo_p + 1), alvo_b - 1)
     gama = float(np.clip(np.log((meio - alvo_p) / (alvo_b - alvo_p)) / np.log(0.5), 0.55, 1.0))
     curva = np.where(t < 1, t ** gama, t) * (alvo_b - alvo_p) + alvo_p
     return foto.point([int(round(v)) for v in np.clip(curva, 0, 255)] * 3)
 
 
-def melhorar(recorte: Image.Image, rosto: Rosto, papel: Tuple[float, float]) -> Dict[str, Any]:
-    """{"normal": 600x800 melhorada, "branco": com fundo branco ou None}."""
-    foto = recorte.convert("RGB")
-    # contraste antes de separar: na foto escura o fundo e o cabelo ficam distintos
-    foto = _luz(foto, papel)
-    pessoa, confiavel = separar_pessoa(foto, rosto)
-    if foto.height > 200:
-        foto = foto.filter(ImageFilter.MedianFilter(3))
-    grande = foto.resize((LARGURA, ALTURA), Image.LANCZOS)
-    forca = 90 if foto.height >= 200 else 60  # foto muito pequena: nitidez demais só realça defeito
-    nitida = grande.filter(ImageFilter.UnsharpMask(radius=3, percent=forca, threshold=3))
-    if not confiavel:
-        return {"normal": nitida, "branco": None}
-    a = np.asarray(Image.fromarray((pessoa * 255).astype(np.uint8)).resize((LARGURA, ALTURA), Image.BICUBIC), np.float64) / 255
-    guia = np.asarray(grande.convert("L"), np.float64) / 255
-    a = np.clip(_seguir_bordas(guia, a, 7, 0.0008), 0, 1)
+def _tirar_grao(foto: Image.Image) -> Image.Image:
+    """Apaga o grão e os quadradinhos do JPEG sem passar por cima dos contornos."""
+    a = np.asarray(foto, np.float64) / 255
+    guia = a.mean(-1)
+    limpa = np.stack([_seguir_bordas(guia, a[..., k], 3, 0.00015) for k in range(3)], axis=-1)
+    return Image.fromarray(np.clip(limpa * 255 + 0.5, 0, 255).astype(np.uint8))
+
+
+def _tirar_amarelado(px: np.ndarray, pessoa: np.ndarray) -> np.ndarray:
+    """O fundo da 3x4 era branco: se amarelou, mostra quanto a cor da foto toda desviou.
+
+    Só vale para fundo claro e puxado para o amarelo. Fundo pintado (azul, cinza, bege forte)
+    não diz nada sobre a cor da pele, e aí nada muda.
+    """
+    fundo = px[pessoa < 0.02]
+    if len(fundo) < 500:
+        return px
+    luz = fundo.mean(-1)
+    cor = fundo[luz >= np.percentile(luz, 60)].mean(0)
+    r, g, b = cor
+    if cor.mean() < 150 or not (b < r and b < g) or (cor.max() - cor.min()) / cor.max() > 0.22:
+        return px
+    return px * np.clip(cor.mean() / cor, 0.92, 1.12) ** 0.65
+
+
+def _firmar(px: np.ndarray, papel: Tuple[float, float], pequena: bool) -> np.ndarray:
+    """Contraste e nitidez só na luz: a cor de cada ponto continua a mesma."""
+    luz = np.clip(px @ np.array([0.299, 0.587, 0.114]), 1, 255) / 255
+    base = _seguir_bordas(luz, luz, 28, 0.006)
+    fino = luz - _media(luz, 3)
+    # clareia pelo tanto que o PAPEL estava escuro, nunca pelo tom da pessoa
+    falta = float(np.clip((245 - papel[1]) / 30, 0, 1))
+    nova = np.clip(base ** (1 - 0.10 * falta) + (luz - base) * 1.25 + fino * (0.35 if pequena else 0.55), 0.01, 1)
+    return np.clip(px * (nova / luz)[..., None], 0, 255)
+
+
+def _fundo_branco(px: np.ndarray, guia: np.ndarray, pessoa: np.ndarray) -> np.ndarray:
+    a = np.clip(_seguir_bordas(guia, pessoa, 7, 0.0008), 0, 1)
     a = np.clip((a - 0.32) / 0.58, 0, 1)
     a = (a * a * (3 - 2 * a))[..., None]
-    px = np.asarray(nitida, np.float64)
     # tira a cor do fundo antigo que ficou no contorno do cabelo
     m = (a < 0.05).astype(np.float64)
     antigo = _media(px * m, 25) / np.maximum(_media(m, 25), 1e-3)
-    limpa = np.where(m.astype(bool), px, np.clip((px - (1 - a) * antigo) / np.maximum(a, 0.25), 0, 255))
-    limpa = np.where(a > 0.98, px, limpa)
-    final = limpa * a + 255 * (1 - a)
-    return {"normal": nitida, "branco": Image.fromarray(np.clip(final, 0, 255).astype(np.uint8))}
+    limpa = np.where(a > 0.98, px, np.clip((px - (1 - a) * antigo) / np.maximum(a, 0.25), 0, 255))
+    return limpa * a + 255 * (1 - a)
+
+
+def melhorar(recorte: Image.Image, rosto: Rosto, papel: Tuple[float, float]) -> Dict[str, Image.Image]:
+    """{"normal": 600x800 melhorada, "branco": com fundo branco}. Sem "branco" se não for seguro."""
+    # contraste antes de separar: na foto escura o fundo e o cabelo ficam distintos
+    foto = _luz(recorte.convert("RGB"), papel)
+    pessoa, confiavel = separar_pessoa(foto, rosto)
+    if foto.height > 120:
+        foto = _tirar_grao(foto)
+    grande = foto.resize((LARGURA, ALTURA), Image.LANCZOS)
+    guia = np.asarray(grande.convert("L"), np.float64) / 255
+    px = np.asarray(grande, np.float64)
+    inteira = np.asarray(
+        Image.fromarray((pessoa * 255).astype(np.uint8)).resize((LARGURA, ALTURA), Image.BICUBIC), np.float64
+    ) / 255
+    if confiavel:
+        px = _tirar_amarelado(px, inteira)
+    px = _firmar(px, papel, foto.height < 200)
+
+    def imagem(a: np.ndarray) -> Image.Image:
+        return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8))
+
+    saida = {"normal": imagem(px)}
+    if confiavel:
+        saida["branco"] = imagem(_fundo_branco(px, guia, inteira))
+    return saida
+
+
+def preparar(recorte: Image.Image, rosto: Rosto, papel: Tuple[float, float]) -> Dict[str, Image.Image]:
+    """Tudo de uma vez. Se houver risco, vem sem ele e, para comparar, também com ele (``_com_risco``)."""
+    from controle import foto_risco
+
+    risco = foto_risco.achar(recorte, rosto)
+    if risco is None:
+        return melhorar(recorte, rosto, papel)
+    saida = melhorar(foto_risco.tirar(recorte, risco), rosto, papel)
+    saida.update({f"{k}_com_risco": v for k, v in melhorar(recorte, rosto, papel).items()})
+    return saida

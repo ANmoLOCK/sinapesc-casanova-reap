@@ -7,7 +7,7 @@ faltam. A contagem só existe depois que a data de nascimento é informada.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -54,6 +54,15 @@ def normalizar_nascimento(valor: Any, hoje: Optional[date] = None) -> str:
     if d is None or not 14 <= hoje.year - d.year <= 115:
         raise ValueError("Data de nascimento inválida. Use dia/mês/ano, por exemplo 06/04/1980.")
     return d.strftime("%d/%m/%Y")
+
+
+def trocar_nascimento(r: Recadastramento, nasc: str, *, hoje_iso: str, admin: bool, hoje: Optional[date] = None) -> None:
+    """Muda a data. Se isso fizer um recadastramento feito voltar a «falta», é desmarcar: só o admin."""
+    novo = replace(r, nascimento=nasc)
+    if not admin and situacao(r, hoje)["estado"] == "realizado" and situacao(novo, hoje)["estado"] != "realizado":
+        raise ValueError("Com esta data o recadastramento já feito volta a faltar. Só o admin pode mudar.")
+    r.nascimento = nasc
+    r.conta_desde = r.conta_desde or hoje_iso
 
 
 def _iso(txt: str) -> Optional[date]:

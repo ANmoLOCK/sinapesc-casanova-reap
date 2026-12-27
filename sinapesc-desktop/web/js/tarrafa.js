@@ -49,15 +49,19 @@
 
   function carregar() {
     S.carregando = true;
-    api("load_tarrafa").catch((e) => { S.carregando = false; toast(String(e)); });
+    api("load_tarrafa").then((r) => {
+      if (r && r.ok === false) { S.carregando = false; toast(r.error, 6000); if (naTela() && !S.cpf) telaBusca(); }
+    }).catch((e) => { S.carregando = false; toast(String(e)); });
   }
+
+  const esperando = () => (S.carregando ? "Carregando…" : "Não consegui ler as planilhas. Toque em ↻ Atualizar.");
 
   function linhasBusca() {
     const q = S.busca.trim();
-    if (!q && !S.filtro) return { html: `<div class="empty-msg">${S.carregada ? `${S.itens.length} pescadores. Digite nome, CPF ou telefone.` : "Carregando…"}</div>` };
+    if (!q && !S.filtro) return { html: `<div class="empty-msg">${S.carregada ? `${S.itens.length} pescadores. Digite nome, CPF ou telefone.` : esperando()}</div>` };
     const achados = S.itens.filter((x) => FILTROS[S.filtro][1](x) && window.sinapescCombinaBusca(q, x));
     if (["pendentes", "mes"].includes(S.filtro)) achados.sort((a, b) => urgencia(a) - urgencia(b));
-    if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : "Carregando…"}</div>` };
+    if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : esperando()}</div>` };
     const linhas = achados.slice(0, MAX).map((x) => `
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
         <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
@@ -344,7 +348,7 @@
   if (window.AppEvents) {
     window.AppEvents.on("tarrafa_lista", (r) => {
       S.carregando = false;
-      if (!r.ok) { if (!(window.sinapescSessionExpired && window.sinapescSessionExpired(r.error))) toast(r.error, 6000); return; }
+      if (!r.ok) { if (!(window.sinapescSessionExpired && window.sinapescSessionExpired(r.error))) toast(r.error, 6000); if (naTela() && !S.cpf) telaBusca(); return; }
       Object.assign(S, { itens: r.data.itens, ano: r.data.ano, falhas: r.data.falhas, carregada: true });
       if (naTela() && !S.cpf) telaBusca();
     });
@@ -352,6 +356,7 @@
       if (!r.ok) {
         if (window.sinapescSessionExpired && window.sinapescSessionExpired(r.error)) return;
         S.erro = r.error;
+        if (S.ficha) toast(r.error, 6000); // atualizar falhou: a ficha antiga continua na tela
       } else if (r.data.cpf === S.cpf) S.ficha = r.data;
       else return; // resposta de outra ficha, já trocada
       if (naTela() && S.cpf) telaFicha();

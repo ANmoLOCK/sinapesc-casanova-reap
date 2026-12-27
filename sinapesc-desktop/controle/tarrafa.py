@@ -193,6 +193,10 @@ def montar_html(
         )
         return f"<table>{corpo}</table>"
 
+    # módulo que este usuário não vê fica fora: «não cadastrado» seria falso em papel assinado
+    modulo_de = {"rgp": "consulta_rgp", "reap": "reap", "defeso": "defeso", "informe": "informe"}
+    ve = ficha.get("modulos") or {}
+    secoes = [s for s in secoes if ve.get(modulo_de.get(s, ""), True)]
     blocos: List[str] = []
     rgp, reap, defeso, informe = (ficha.get(k) for k in ("rgp", "reap", "defeso", "informe"))
     if "dados" in secoes:

@@ -37,7 +37,11 @@ class RecadastramentoService:
         return [(i + 2, r) for i, r in enumerate(map(row_to_recadastramento, rows)) if r]
 
     def por_cpf(self) -> Dict[str, Recadastramento]:
-        return {r.cpf: r for _, r in self._linhas()}
+        # se dois computadores incluírem o mesmo CPF juntos, vale a primeira linha, a mesma que ``alterar`` grava
+        saida: Dict[str, Recadastramento] = {}
+        for _, r in self._linhas():
+            saida.setdefault(r.cpf, r)
+        return saida
 
     def alterar(self, cpf: str, nome: str, mudar: Callable[[Recadastramento], None]) -> Recadastramento:
         """Relê a linha na hora e grava só ela. ``mudar`` pode recusar com ``ValueError``."""

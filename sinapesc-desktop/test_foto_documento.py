@@ -7,6 +7,7 @@ import os
 import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pymupdf
@@ -15,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter
 import pessoa_ficticia as pf
 from controle import foto_documento as fd
 from controle import foto_edicao as fe
+from controle import foto_risco as fr
 
 # lugar da foto na folha, em fração
 ROSTO_REAL = os.environ.get("FOTO_ROSTO_REAL", "")
@@ -70,14 +72,14 @@ class FundoBranco(unittest.TestCase):
         }.items():
             with self.subTest(nome):
                 _, verdade, peq, rosto, luz, r = self.rodar(**kw)
-                if nome == "fundo escuro" and r["branco"] is None:
+                if nome == "fundo escuro" and r.get("branco") is None:
                     continue  # pele e fundo quase da mesma cor: pode recusar, não pode errar
-                self.assertIsNotNone(r["branco"])
-                self.assertEqual(r["branco"].size, (600, 800))
+                self.assertIsNotNone(r.get("branco"))
+                self.assertEqual(r.get("branco").size, (600, 800))
                 p, _ok = fe.separar_pessoa(fe._luz(peq, luz), rosto)
                 v = np.asarray(Image.fromarray((verdade * 255).astype("uint8")).resize(p.shape[::-1])) > 127
                 self.assertGreater(((p > 0.5) & v).sum() / ((p > 0.5) | v).sum(), 0.93)
-                self.assertGreater(np.asarray(r["branco"])[:60, :60].mean(), 253)  # canto branco
+                self.assertGreater(np.asarray(r.get("branco"))[:60, :60].mean(), 253)  # canto branco
 
     def test_nao_muda_a_cor_da_pele(self) -> None:
         escurecer = lambda i: i.point(lambda v: int(v * 0.4 + 12)).filter(ImageFilter.GaussianBlur(0.8))  # noqa: E731
@@ -101,8 +103,54 @@ class FundoBranco(unittest.TestCase):
     def test_na_duvida_mantem_o_fundo(self) -> None:
         cinza = lambda i: i.convert("L").convert("RGB").point(lambda v: int(v * 0.45 + 110))  # noqa: E731
         *_, r = self.rodar(cinza, **{**ESCURA, "fundo": (92, 74, 64)})
-        self.assertIsNone(r["branco"])
+        self.assertIsNone(r.get("branco"))
         self.assertEqual(r["normal"].size, (600, 800))
+
+
+class RiscoClaro(unittest.TestCase):
+    """O véu é posto por cima do desenho: dá para medir se tirar aproxima do original."""
+
+    PESSOAS = ({}, {**ESCURA, "fundo": (168, 172, 176)}, {"cabelo_longo": True, "fundo_desenhado": True}, {"roupa": (240, 240, 240)},
+               {"pele": (232, 196, 174), "fundo": (244, 244, 242)}, {"fundo": (96, 140, 196)}, {"cabelo": (176, 174, 172)})
+    RISCOS = {"reto": [(0.55, 0), (0.55, 1)], "curvo": [(0.60, 0.29), (0.545, 0.46), (0.525, 0.75), (0.515, 1)], "inclinado": [(0.35, 0), (0.65, 1)]}
+
+    def por(self, kw: dict, pontos=None, forca: float = 0.35):
+        foto = pf.desenhar(**kw)[0]
+        px, m = np.asarray(foto, np.float64), np.zeros((800, 600, 1))
+        if pontos:
+            img = Image.new("L", foto.size)
+            ImageDraw.Draw(img).line([(x * 600, y * 800) for x, y in pontos], fill=255, width=34, joint="curve")
+            m = np.asarray(img.filter(ImageFilter.GaussianBlur(8)), np.float64)[..., None] / 255
+        com = Image.fromarray((px * (1 - m * forca) + np.array([225, 225, 205]) * m * forca).astype("uint8"))
+        peq = Image.open(io.BytesIO(jpeg(com.resize((225, 300), Image.LANCZOS)))).convert("RGB")
+        limpa = np.asarray(foto.resize((225, 300), Image.LANCZOS), np.float64)
+        area = np.asarray(Image.fromarray((m[..., 0] * 255).astype("uint8")).resize((225, 300))) > 30
+        return peq, tuple(v * 0.375 for v in pf.ROSTO), limpa, area
+
+    def test_sem_risco_nao_mexe(self) -> None:
+        for kw in self.PESSOAS:
+            for pontos in (None, [(0.55, 0.45), (0.55, 0.62)], [(0.5, 0.3), (0.5, 0.7)]):  # nada, ou brilho curto como o do nariz
+                foto, rosto, *_ = self.por(kw, pontos)
+                self.assertIsNone(fr.achar(foto, rosto), (kw, pontos))
+
+    def test_acha_e_tira(self) -> None:
+        for kw in (self.PESSOAS[0], self.PESSOAS[1], self.PESSOAS[2]):
+            for nome, pontos in self.RISCOS.items():
+                foto, rosto, limpa, area = self.por(kw, pontos)
+                r = fr.achar(foto, rosto)
+                self.assertIsNotNone(r, (nome, kw))
+                sem = fr.tirar(foto, r)
+                antes = np.abs(np.asarray(foto, float) - limpa)[area].mean()
+                depois = np.abs(np.asarray(sem, float) - limpa)[area].mean()
+                self.assertLess(depois, 0.62 * antes, (nome, kw))
+                longe = ~np.asarray(Image.fromarray(area).filter(ImageFilter.MaxFilter(31)))
+                self.assertEqual(np.abs(np.asarray(sem, int) - np.asarray(foto, int))[longe].max(), 0)  # fora da faixa, nada muda
+
+    def test_um_clique_entrega_as_versoes(self) -> None:
+        foto, rosto, *_ = self.por({}, self.RISCOS["reto"])
+        self.assertEqual(set(fe.preparar(foto, rosto, (12.0, 245.0))), {"normal", "branco", "normal_com_risco", "branco_com_risco"})
+        foto, rosto, *_ = self.por({})
+        self.assertEqual(set(fe.preparar(foto, rosto, (12.0, 245.0))), {"normal", "branco"})
 
 
 class Recorte(unittest.TestCase):
@@ -118,7 +166,7 @@ class Recorte(unittest.TestCase):
                 self.assertAlmostEqual(r.imagem.width / r.imagem.height, 0.75, delta=0.01)
                 self.assertGreater(r.imagem.height, 420)  # usa o detalhe do arquivo, não o da busca
                 self.assertGreater(r.papel[1], 235)
-                self.assertIsNotNone(fe.melhorar(*r)["branco"])
+                self.assertIsNotNone(fe.melhorar(*r).get("branco"))
 
     def test_tira_a_beirada_do_documento(self) -> None:
         """Foto apertada, com o rosto grande: o recorte passa da foto e pega o papel e as letras."""
@@ -141,7 +189,7 @@ class Recorte(unittest.TestCase):
                 self.assertLessEqual(y, (pf.ROSTO[1] - apertada[1]) * e + 3)
                 self.assertLessEqual(r.imagem.width - x - w, (apertada[2] - pf.ROSTO[0] - pf.ROSTO[2]) * e + 3)
                 self.assertGreater(y, 0.08 * r.rosto[3])  # não corta o alto da cabeça
-                b = fe.melhorar(*r)["branco"]
+                b = fe.melhorar(*r).get("branco")
                 self.assertIsNotNone(b)
                 b.save(f"{SAIDA}/{nome}.png") if SAIDA else None
 
@@ -167,7 +215,9 @@ class DetectorDoWindows(unittest.TestCase):
         falhas = []
         for nome, dados in casos.items():
             t = time.time()
-            r = fd.extrair(dados, "a.pdf" if "pdf" in nome else "a.jpg")
+            # no programa a leitura roda em segundo plano, nunca na linha da janela
+            with ThreadPoolExecutor(1) as fila:
+                r = fila.submit(fd.extrair, dados, "a.pdf" if "pdf" in nome else "a.jpg").result(60)
             print("FOTO", nome, r and (r.imagem.size, [round(v) for v in r.rosto], [round(v) for v in r.papel]), round(time.time() - t, 1), "s")
             if not r or not 0.35 < r.rosto[2] / r.imagem.width < 0.66 or r.rosto[1] < 0.3 * r.rosto[3]:
                 falhas.append(nome)

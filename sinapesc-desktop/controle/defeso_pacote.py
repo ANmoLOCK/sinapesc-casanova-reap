@@ -71,9 +71,9 @@ def achar_anexo_arquivo(cpf: str, kind: str, cfg: Optional[dict] = None) -> Opti
 
     def rank(p: Path) -> tuple:
         ext = p.suffix.lower()
-        # PDF primeiro; depois imagens
+        # o mais novo: quem troca .pdf por .jpg deixa os dois na pasta, e o antigo não pode ir no pacote
         pref = 0 if ext == ".pdf" else (1 if ext in _IMG_EXT else 9)
-        return (pref, -p.stat().st_mtime)
+        return (pref == 9, -p.stat().st_mtime, pref)
 
     found.sort(key=rank)
     return found[0]

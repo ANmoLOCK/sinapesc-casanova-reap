@@ -837,8 +837,7 @@ class SinapescApi:
             estado = rc.situacao(r)["estado"]
             if acao == "nascimento":
                 detalhe.append(f"data de nascimento: {r.nascimento or '(vazia)'} → {nasc}")
-                r.nascimento = nasc
-                r.conta_desde = r.conta_desde or hoje_iso()
+                rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso(), admin=self._papel == usuarios_mod.PAPEL_ADMIN)
                 return
             if estado == "sem_data":
                 raise ValueError("Informe a data de nascimento primeiro.")
@@ -3150,7 +3149,8 @@ class SinapescApi:
             return ""
 
     def foto_documento(self, payload: Any = None) -> Dict[str, Any]:
-        """Tira a foto 3x4 da identidade ou da carteira de pesca, ou de outro arquivo escolhido."""
+        """Um clique só: acha a foto no documento (ou no arquivo escolhido), recorta, tira o risco,
+        corrige luz e cor e põe fundo branco. Nada é salvo aqui."""
         from drive.client import ANEXO_NOMES
 
         data = self._payload_dict(payload)
@@ -3159,6 +3159,7 @@ class SinapescApi:
 
         def work():
             from controle import foto_documento as fd
+            from controle import foto_edicao as fe
             from controle.defeso_anexos import _decode_b64
             from controle.winrt import WindowsSemRecurso
 
@@ -3178,7 +3179,11 @@ class SinapescApi:
                 fontes.sort(key=lambda f: f[0] != "identidade")
             saida: Dict[str, Any] = {
                 "ficha_id": ficha.id, "nome": display_nome(ficha.nome), "salva": self._foto_salva(ficha.cpf),
-                "documento": "", "origem": "", "aviso": "" if fontes else "Anexe a identidade ou escolha um arquivo.",
+                "documento": "", "origem": "", "prontas": {},
+                "aviso": "" if fontes else (
+                    "O documento foi anexado, mas não está na pasta deste computador. Escolha um arquivo."
+                    if str(ficha.tem_identidade or ficha.tem_carteira_pesca or "").strip() else "Anexe a identidade ou escolha um arquivo."
+                ),
             }
             self._foto = {}
             for origem, nome, abrir in fontes:
@@ -3191,32 +3196,15 @@ class SinapescApi:
                     saida["aviso"] = f"Não consegui abrir o arquivo: {str(exc)[:120]}"
                     continue
                 if rec:
-                    self._foto = {"ficha_id": ficha.id, "cpf": only_digits(ficha.cpf), "nome": ficha.nome, "recorte": rec}
+                    prontas = {k: fd.em_jpeg(v) for k, v in fe.preparar(*rec).items()}
+                    self._foto = {"ficha_id": ficha.id, "cpf": only_digits(ficha.cpf), "nome": ficha.nome, "prontas": prontas}
                     saida.update(documento=_data_url(fd.em_jpeg(rec.imagem, 90)), origem=origem, aviso="",
-                                 tamanho=f"{rec.imagem.width} x {rec.imagem.height}")
+                                 prontas={k: _data_url(v) for k, v in prontas.items()})
                     break
                 saida["aviso"] = "Não achei a foto da pessoa. Escaneie de novo, colorido e em 200 dpi ou mais, ou escolha outro arquivo."
             return saida
 
-        return self._run_async("foto_documento", work, "Procurando a foto no documento…")
-
-    def foto_melhorar(self, ficha_id: str = "") -> Dict[str, Any]:
-        def work():
-            from controle import foto_edicao as fe
-            from controle.foto_documento import em_jpeg
-
-            foto = self._foto
-            if not foto or foto["ficha_id"] != ficha_id:
-                raise ValueError("Abra a foto de novo.")
-            prontas = {k: em_jpeg(v) for k, v in fe.melhorar(*foto["recorte"]).items() if v is not None}
-            foto["prontas"] = prontas
-            return {
-                "ficha_id": ficha_id, "normal": _data_url(prontas["normal"]),
-                "branco": _data_url(prontas["branco"]) if "branco" in prontas else "",
-                "tamanho": f"{fe.LARGURA} x {fe.ALTURA}",
-            }
-
-        return self._run_async("foto_melhorada", work, "Melhorando a foto…")
+        return self._run_async("foto_documento", work, "Preparando a foto…")
 
     def foto_salvar(self, payload: Any = None) -> Dict[str, Any]:
         data = self._payload_dict(payload)
@@ -3227,7 +3215,7 @@ class SinapescApi:
         foto = self._foto
         versao = str(data.get("versao") or "")
         if not foto or foto["ficha_id"] != str(data.get("ficha_id") or "") or versao not in foto.get("prontas", {}):
-            return err("Melhore a foto antes de salvar.")
+            return err("Abra a foto de novo antes de salvar.")
 
         def work():
             from controle.foto_documento import caminho
@@ -3320,8 +3308,7 @@ class SinapescApi:
 
                 def mudar(r: Any) -> None:
                     antes.append(r.nascimento)
-                    r.nascimento = nasc
-                    r.conta_desde = r.conta_desde or hoje_iso()
+                    rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso(), admin=self._papel == usuarios_mod.PAPEL_ADMIN)
 
                 try:
                     self._recadastramento().alterar(cpf, nome or display_nome(atual.nome), mudar)
@@ -3331,6 +3318,10 @@ class SinapescApi:
                         f"{nome or atual.nome} (CPF {format_cpf(cpf)}): data de nascimento pelo documento: "
                         f"{antes[0] or '(vazia)'} → {nasc}", nome=nome or atual.nome,
                     )
+                except ValueError as exc:
+                    if not (nome or rg):
+                        raise
+                    falhas.append(f"data de nascimento ({exc})")
                 except Exception:  # noqa: BLE001
                     falhas.append("data de nascimento")
 

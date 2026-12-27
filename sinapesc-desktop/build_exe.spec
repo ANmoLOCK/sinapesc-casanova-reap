@@ -61,6 +61,7 @@ hiddenimports = [
     "controle.winrt",
     "controle.foto_documento",
     "controle.foto_edicao",
+    "controle.foto_risco",
     "numpy",
     "controle.recadastramento",
     "sheets.recadastramento_service",

@@ -27,7 +27,8 @@ Formato: mais recente primeiro.
 
 **Foto do pescador**
 
-- Botão «Foto do pescador» na ficha do Defeso: tira a foto 3x4 do documento, aumenta, melhora a luz e a nitidez e põe fundo branco
+- Botão «Foto do pescador» na ficha do Defeso: em um clique, tira a foto 3x4 do documento, aumenta, corrige luz, cor e nitidez e põe fundo branco
+- Se houver um risco claro atravessando o rosto (dobra ou reflexo do plástico), ele é retirado. Dá para comparar e voltar
 - A foto aparece na Tarrafa no lugar das iniciais. Fica na pasta de anexos do pescador, junto dos documentos
 - Se o fundo não puder ser separado com segurança, a foto fica com o fundo original
 
