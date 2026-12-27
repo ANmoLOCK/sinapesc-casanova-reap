@@ -53,6 +53,7 @@ hiddenimports = [
     "sheets.service",
     "sheets.informe_mensal_service",
     "sheets.config_geral",
+    "atualizacao",
     "webapp.consulta_rgp_ext",
     "pymupdf",
     "fitz",

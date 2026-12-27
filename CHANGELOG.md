@@ -6,6 +6,23 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.5] — 2026-12-27 — Atualização com um clique
+
+**Tag:** [`v2.1.0.5`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.5)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.5/SinapescREAP-Windows-v2.1.0.5.zip
+
+**Atualização sozinha, sem o antivírus barrar**
+
+- Ao abrir, o programa procura versão nova e, se houver, mostra uma faixa no alto: a pessoa clica em «Ver e atualizar», vê o que mudou e confirma. Nunca reinicia sozinho sem clicar
+- A atualização **não baixa nenhum programa novo**: troca só o miolo (telas e regras, arquivos de texto leves). Por isso o Windows Defender e o SmartScreen não barram, e não pede senha de administrador (grava na pasta pessoal)
+- O arquivo baixado é conferido pelo SHA-256; se vier incompleto, nada é trocado. Se a internet cair, a pessoa continua na versão de agora
+- Depois de trocar, o programa fecha e abre de novo sozinho, já na versão nova, com as configurações mantidas
+- Se um dia a novidade precisar do programa completo (raro), o aviso diz isso e leva à página de download
+
+**Como ligar:** troque o `SinapescREAP.exe` por esta versão **uma última vez** em cada computador. Da v2.1.0.5 em diante, as próximas atualizações chegam sozinhas.
+
+---
+
 ## [v2.1.0.4] — 2026-12-26 — Precificação dos peixes refeita
 
 **Tag:** [`v2.1.0.4`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.4)  

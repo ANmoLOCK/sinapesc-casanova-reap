@@ -22,6 +22,52 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def _ativar_miolo_atualizado() -> None:
+    """Carrega o miolo baixado (telas/regras) no lugar do que vem no .exe.
+
+    Só no .exe. Falha aqui nunca pode impedir o programa de abrir: qualquer
+    erro volta ao código empacotado. Roda antes de importar webapp/ui/controle.
+    """
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        import atualizacao as at
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        at.aplicar_pendente()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        pasta = at.miolo_ativo()
+    except Exception:  # noqa: BLE001
+        pasta = None
+    if not pasta:
+        return
+    caminho = str(pasta)
+    sys.path.insert(0, caminho)
+    import os
+
+    os.environ["SINAPESC_APP_ROOT"] = caminho
+    # Prova rápida: se o miolo novo não importar, desfaz e segue com o do .exe.
+    try:
+        import importlib
+
+        for mod in ("ui.theme", "webapp.api"):
+            importlib.import_module(mod)
+    except Exception:  # noqa: BLE001
+        os.environ.pop("SINAPESC_APP_ROOT", None)
+        try:
+            sys.path.remove(caminho)
+        except ValueError:
+            pass
+        for nome in [n for n in list(sys.modules) if n.split(".")[0] in ("ui", "webapp", "controle", "sheets")]:
+            sys.modules.pop(nome, None)
+
+
+_ativar_miolo_atualizado()
+
+
 def main() -> None:
     if "--consulta-rgp-worker" in sys.argv:
         from controle.consulta_rgp_mpa import run_worker_cli

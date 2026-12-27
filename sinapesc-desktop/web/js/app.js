@@ -859,6 +859,7 @@
       state.pedidosCarregado = true;
       api("list_pedidos", "");
     }
+    if (window.SinapescAtualizacao) window.SinapescAtualizacao.aoAbrirHome();
     $("#go-reap").addEventListener("click", goReap);
     $("#go-informe").addEventListener("click", goInformeMensal);
     $("#go-defeso").addEventListener("click", goDefeso);

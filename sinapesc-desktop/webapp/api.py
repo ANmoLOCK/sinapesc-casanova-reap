@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import threading
 import webbrowser
 from datetime import datetime
@@ -590,6 +591,107 @@ class SinapescApi:
             return ok(count=n)
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
+
+    # ---- atualização sem trocar o .exe (não dispara o antivírus) -----------
+
+    @staticmethod
+    def _abrir_url(url: str, timeout: int = 30):
+        import urllib.request
+
+        # User-Agent genérico: nunca enviar nome, e-mail ou dados do usuário.
+        req = urllib.request.Request(url, headers={"User-Agent": "SinapescREAP"})
+        return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310
+
+    def verificar_atualizacao(self, _payload: Any = None) -> Dict[str, Any]:
+        """Procura versão nova (arquivo leve). Não baixa nada ainda."""
+        import atualizacao as at
+
+        def work():
+            if not getattr(sys, "frozen", False):
+                return {"suportado": False, "tem_nova": False}
+            def buscar(url: str) -> str:
+                with self._abrir_url(url) as resp:
+                    return resp.read().decode("utf-8")
+            info = at.verificar(buscar)
+            info["suportado"] = True
+            return info
+
+        return self._run_async("atualizacao_info", work, "Procurando atualização…")
+
+    def baixar_atualizacao(self, payload: Any = None) -> Dict[str, Any]:
+        """Baixa e confere o miolo novo. Nada é trocado até reiniciar."""
+        import atualizacao as at
+
+        data = _informe_args(payload) if payload else {}
+
+        def work():
+            if not getattr(sys, "frozen", False):
+                raise ValueError("Atualização automática só funciona no programa instalado.")
+            def buscar(url: str) -> str:
+                with self._abrir_url(url) as resp:
+                    return resp.read().decode("utf-8")
+            info = data if data.get("url") else at.verificar(buscar)
+            if not info.get("tem_nova"):
+                return {"sem_nova": True}
+            if info.get("precisa_exe_completo"):
+                raise ValueError(
+                    "Esta atualização precisa do programa completo. "
+                    f"Baixe em: {info.get('pagina_download') or at.PAGINA_DOWNLOAD}"
+                )
+
+            def baixar(url: str, destino, progresso) -> None:
+                with self._abrir_url(url, timeout=120) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    feito = 0
+                    with open(destino, "wb") as fh:
+                        while True:
+                            pedaco = resp.read(1 << 18)
+                            if not pedaco:
+                                break
+                            fh.write(pedaco)
+                            feito += len(pedaco)
+                            if progresso:
+                                progresso(feito, total)
+
+            ultimo = [0.0]
+
+            def progresso(feito: int, total: int) -> None:
+                import time as _t
+
+                agora = _t.monotonic()
+                if agora - ultimo[0] >= 0.25 or feito == total:
+                    ultimo[0] = agora
+                    self._dispatch("atualizacao_progresso", {"feito": feito, "total": total})
+
+            res = at.instalar(info, baixar, progresso)
+            if not res.get("ok"):
+                raise ValueError(res.get("erro") or "Falha ao baixar a atualização.")
+            return {"pronto": True, "versao": res.get("versao") or info.get("versao")}
+
+        return self._run_async("atualizacao_baixada", work, "Baixando atualização…")
+
+    def reiniciar_programa(self, _payload: Any = None) -> Dict[str, Any]:
+        """Fecha e abre o programa de novo (mesmo .exe) para carregar o miolo novo."""
+        if not getattr(sys, "frozen", False):
+            return err("Só no programa instalado.")
+        try:
+            subprocess.Popen([sys.executable], close_fds=True)
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não consegui reabrir o programa: {exc}")
+
+        def _sair() -> None:
+            import time
+
+            time.sleep(0.4)
+            try:
+                if self._window:
+                    self._window.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            os._exit(0)
+
+        threading.Thread(target=_sair, daemon=True).start()
+        return ok()
 
     # ---- configurações que valem para todos os computadores ----------------
 
