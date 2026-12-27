@@ -75,7 +75,50 @@ def _recortar(img: Image.Image, giro: int, caixa: Tuple[float, ...]) -> Recorte:
     q = tuple(int(round(v)) for v in (esq, topo, esq + larg, topo + alt))
     volta = img.crop((max(0, round(esq - 2 * larg)), max(0, round(topo - alt)), min(img.width, round(esq + 3 * larg)), min(img.height, round(topo + 2 * alt))))
     volta.thumbnail((500, 500))
-    return Recorte(img.crop(q).convert("RGB"), (x - q[0], y - q[1], w, h), medir_papel(volta))
+    recorte = img.crop(q).convert("RGB")
+    rosto = (x - q[0], y - q[1], w, h)
+    a = _aparar(recorte, rosto)
+    return Recorte(recorte.crop(a), (rosto[0] - a[0], rosto[1] - a[1], w, h), medir_papel(volta))
+
+
+def _aparar(img: Image.Image, rosto: Tuple[float, ...]) -> Tuple[int, int, int, int]:
+    """Tira a beirada do documento: acha a borda reta da foto 3x4 em volta do rosto.
+
+    Borda é uma linha que muda de cor quase de ponta a ponta. Volta sempre em 3x4.
+    """
+    import numpy as np
+
+    cor = np.asarray(img, np.float64)
+    alt, larg = cor.shape[:2]
+    x, y, w, h = rosto
+    passo = max(3, alt // 70)
+    lim = {"cima": y + 0.02 * h, "esq": x - 0.02 * w, "dir": larg - (x + w) - 0.02 * w, "baixo": alt - (y + h) - 0.05 * h}
+
+    def corte(a: "np.ndarray", limite: float) -> int:
+        """Quantas linhas tirar do começo de ``a``."""
+        n = int(min(limite, len(a) - passo - 1))
+        if n < 1:
+            return 0
+        # média em 16 pedaços da linha: apaga o ruído e deixa ver borda de claro com claro
+        cortes = np.linspace(0, a.shape[1], 17).astype(int)[:-1]
+        tam = np.diff(np.append(cortes, a.shape[1]))[None, :, None]
+        b = np.add.reduceat(a[: n + passo], cortes, axis=1) / tam
+        difer = np.abs(b[passo:passo + n] - b[:n]).max(-1) > 6
+        fortes = np.nonzero(difer.mean(1) > 0.72)[0]
+        return int(fortes.max()) + passo if len(fortes) else 0
+
+    miolo_x = slice(int(max(0, x - 0.1 * w)), int(min(larg, x + 1.1 * w)))
+    miolo_y = slice(int(max(0, y - 0.1 * h)), int(min(alt, y + h)))
+    cima = corte(cor[:, miolo_x], lim["cima"])
+    esq = corte(cor[miolo_y].transpose(1, 0, 2), lim["esq"])
+    dir_ = larg - corte(cor[miolo_y].transpose(1, 0, 2)[::-1], lim["dir"])
+    baixo = alt - corte(cor[::-1][:, miolo_x], lim["baixo"])
+    # volta a 3x4 dentro do que sobrou, com o rosto no meio e sem cortar o alto da cabeça
+    nl = min(dir_ - esq, (baixo - cima) * 3 / 4)
+    na = nl * 4 / 3
+    e = max(esq, min(x + w / 2 - nl / 2, dir_ - nl))
+    c = max(cima, min(y - 0.3 * h, baixo - na))
+    return int(round(e)), int(round(c)), int(round(e + nl)), int(round(c + na))
 
 
 def extrair(conteudo: bytes, nome_arquivo: str, achar: Optional[Callable[..., Any]] = None) -> Optional[Recorte]:

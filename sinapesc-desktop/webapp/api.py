@@ -3169,9 +3169,11 @@ class SinapescApi:
                 fontes = [("arquivo escolhido", str(data.get("nome") or "foto.jpg"), lambda: _decode_b64(arquivo_b64))]
             else:
                 nomes = {ANEXO_NOMES["identidade"]: "identidade", ANEXO_NOMES["pesca"]: "carteira de pesca"}
+                # o anexo mais novo primeiro: trocar .pdf por .jpg deixa os dois na pasta
+                anexos = sorted(listar_anexos_local(ficha.cpf, load_config()), key=lambda a: a["modified"], reverse=True)
                 fontes = [
                     (nomes[a["name"].rsplit(".", 1)[0]], a["name"], Path(a["path"]).read_bytes)
-                    for a in listar_anexos_local(ficha.cpf, load_config()) if a["name"].rsplit(".", 1)[0] in nomes
+                    for a in anexos if a["name"].rsplit(".", 1)[0] in nomes
                 ]
                 fontes.sort(key=lambda f: f[0] != "identidade")
             saida: Dict[str, Any] = {
@@ -3267,11 +3269,12 @@ class SinapescApi:
             if not ficha:
                 raise ValueError("Salve a ficha primeiro.")
             por_nome = {ANEXO_NOMES[k]: k for k in ("identidade", "pesca")}
-            docs = []
-            for a in sorted(listar_anexos_local(ficha.cpf, load_config()), key=lambda a: a["name"]):
+            novos: Dict[str, Any] = {}  # só o anexo mais novo de cada tipo
+            for a in sorted(listar_anexos_local(ficha.cpf, load_config()), key=lambda a: a["modified"]):
                 tipo = por_nome.get(a["name"].rsplit(".", 1)[0])
                 if tipo:
-                    docs.append((tipo, a["name"], Path(a["path"]).read_bytes))
+                    novos[tipo] = (tipo, a["name"], Path(a["path"]).read_bytes)
+            docs = [novos[t] for t in ("identidade", "pesca") if t in novos]
             if not docs:
                 raise ValueError("Não há identidade nem carteira de pesca na pasta deste computador.")
             return self._ler_documentos(ficha, docs)

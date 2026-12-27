@@ -116,6 +116,8 @@
 .ft-quadro { height: 320px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 6px; background: #EEF3F6; overflow: hidden; padding: 8px; box-sizing: border-box; color: #5B6B7C; font-size: 13px; }
 .ft-quadro img { max-width: 100%; max-height: 100%; border: 1px solid #C9D6DE; }
 .ft-fundo { display: flex; justify-content: center; gap: 18px; margin-top: 12px; font-size: 14px; }
-.ft-fundo label { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+.ft-fundo label { display: inline-flex; gap: 6px; align-items: center; margin: 0; white-space: nowrap; width: auto; }
+.ft-fundo input { width: auto; margin: 0; flex: none; }
+.ft-modal .page-sub { margin-bottom: 8px; }
 .ft-ver { text-align: center; }
 .ft-ver img { max-height: 62vh; max-width: 100%; border: 1px solid #C9D6DE; border-radius: 6px; }

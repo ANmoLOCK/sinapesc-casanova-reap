@@ -5,6 +5,7 @@ Como o desenho diz onde a pessoa termina, dá para medir o acerto do fundo branc
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Tuple
 
 import numpy as np
@@ -24,6 +25,7 @@ def _forma(pontos=None, elipse=None, borra: float = 1.5) -> np.ndarray:
     return np.asarray(m.filter(ImageFilter.GaussianBlur(borra)), np.float64)[..., None] / 255
 
 
+@lru_cache(maxsize=None)
 def desenhar(pele=(196, 146, 112), cabelo=(48, 36, 30), roupa=(70, 90, 130), fundo=(205, 212, 220), semente=1,
              fundo_desenhado=False, cabelo_longo=False) -> Tuple[Image.Image, np.ndarray]:
     """(imagem 600x800, máscara verdadeira 0 a 1)."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import time
 import unittest
@@ -16,6 +17,8 @@ from controle import foto_documento as fd
 from controle import foto_edicao as fe
 
 # lugar da foto na folha, em fração
+ROSTO_REAL = os.environ.get("FOTO_ROSTO_REAL", "")
+SAIDA = os.environ.get("FOTO_SAIDA", "")  # pasta para olhar o resultado
 FX, FY, FW, FH = 0.26, 0.24, 0.143, 0.135
 
 
@@ -108,29 +111,59 @@ class Recorte(unittest.TestCase):
                 self.assertGreater(r.papel[1], 235)
                 self.assertIsNotNone(fe.melhorar(*r)["branco"])
 
+    def test_tira_a_beirada_do_documento(self) -> None:
+        """Foto apertada, com o rosto grande: o recorte passa da foto e pega o papel e as letras."""
+        for nome, apertada, kw in (
+            ("cima e lados", (70, 60, 530, 673), {}), ("só em cima", (0, 50, 562, 800), {}), ("apagada", (70, 60, 530, 673), {"fundo": (225, 228, 230)}),
+            ("sem sobra", (0, 0, 600, 800), {}),
+        ):
+            with self.subTest(nome):
+                foto = pf.desenhar(**kw)[0].crop(apertada)
+                a4 = folha(foto, 2480)
+                lado = FW * 2480
+                e = lado / foto.width
+                caixa = [round(FX * 2480 + (pf.ROSTO[0] - apertada[0]) * e), round(FY * a4.height + (pf.ROSTO[1] - apertada[1]) * e),
+                         round(pf.ROSTO[2] * e), round(pf.ROSTO[3] * e)]
+                r = fd.extrair(jpeg(a4), "a.jpg", lambda img: [tuple(round(v * img.width / 2480) for v in caixa)])
+                self.assertAlmostEqual(r.imagem.width / r.imagem.height, 0.75, delta=0.01)
+                # nada além da foto: as distâncias do rosto até cada lado cabem dentro dela
+                x, y, w, _h = r.rosto
+                self.assertLessEqual(x, (pf.ROSTO[0] - apertada[0]) * e + 3)
+                self.assertLessEqual(y, (pf.ROSTO[1] - apertada[1]) * e + 3)
+                self.assertLessEqual(r.imagem.width - x - w, (apertada[2] - pf.ROSTO[0] - pf.ROSTO[2]) * e + 3)
+                self.assertGreater(y, 0.08 * r.rosto[3])  # não corta o alto da cabeça
+                b = fe.melhorar(*r)["branco"]
+                self.assertIsNotNone(b)
+                b.save(f"{SAIDA}/{nome}.png") if SAIDA else None
+
     def test_sem_rosto(self) -> None:
         self.assertIsNone(fd.extrair(jpeg(folha(Image.new("RGB", (60, 80), "gray"))), "a.jpg", lambda i: []))
 
 
-@unittest.skipUnless(sys.platform == "win32", "o detector é o do Windows")
+@unittest.skipUnless(sys.platform == "win32" and ROSTO_REAL, "o detector é o do Windows e só aceita rosto de verdade")
 class DetectorDoWindows(unittest.TestCase):
-    def test_documento_inteiro(self) -> None:
-        base = folha(pf.desenhar()[0])
+    """Só acha e recorta. A foto é de domínio público (NASA) e não fica no projeto."""
+
+    def test_acha_e_recorta(self) -> None:
+        rosto = Image.open(ROSTO_REAL).convert("RGB")
+        inteira, apertada = folha(rosto.crop((125, 0, 325, 266))), folha(rosto.crop((155, 10, 305, 210)))
+        pdf = pymupdf.open()
+        pdf.new_page(width=595, height=842)
+        pdf.new_page(width=595, height=842).insert_image(pymupdf.Rect(0, 0, 595, 842), stream=jpeg(inteira))
         casos = {
-            "reto": base, "deitado": base.rotate(90, expand=True), "escuro": base.point(lambda v: int(v * 0.4 + 12)),
-            "pele escura": folha(pf.desenhar(**ESCURA, fundo=(168, 172, 176))[0]), "torto": base.rotate(4, expand=True, fillcolor=(120, 100, 80)),
+            "reto": jpeg(inteira), "deitado": jpeg(inteira.rotate(90, expand=True)), "de ponta-cabeça": jpeg(inteira.rotate(180)),
+            "escuro": jpeg(inteira.point(lambda v: int(v * 0.4 + 12))), "torto": jpeg(inteira.rotate(4, expand=True, fillcolor=(120, 100, 80))),
+            "apertada": jpeg(apertada), "pdf, no verso": pdf.tobytes(),
         }
         falhas = []
-        for nome, img in casos.items():
+        for nome, dados in casos.items():
             t = time.time()
-            r = fd.extrair(jpeg(img), "a.jpg")
-            pronta = fe.melhorar(*r) if r else {}
-            print(nome, r and (r.imagem.size, [round(v) for v in r.rosto]), "branco" if pronta.get("branco") else "sem branco", round(time.time() - t, 1), "s")
-            if not r or not 0.6 < r.rosto[2] / (r.imagem.width * pf.ROSTO[2] / pf.W) < 1.6:
+            r = fd.extrair(dados, "a.pdf" if "pdf" in nome else "a.jpg")
+            print("FOTO", nome, r and (r.imagem.size, [round(v) for v in r.rosto], [round(v) for v in r.papel]), round(time.time() - t, 1), "s")
+            if not r or not 0.35 < r.rosto[2] / r.imagem.width < 0.95:
                 falhas.append(nome)
         self.assertEqual(falhas, [])
-        vazio = folha(Image.new("RGB", (60, 80), (214, 228, 214)))
-        self.assertIsNone(fd.extrair(jpeg(vazio), "a.jpg"))
+        self.assertIsNone(fd.extrair(jpeg(folha(Image.new("RGB", (60, 80), (214, 228, 214)))), "a.jpg"))
 
 
 if __name__ == "__main__":
