@@ -899,7 +899,7 @@
     const email = state.bootstrap?.login_email_salvo || "";
     setPage(`
       <div class="form-panel" style="max-width:400px;margin:28px auto">
-        <h2 style="margin:0 0 14px;font-size:17px;line-height:1.35;text-align:center;text-wrap:balance">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</h2>
+        <p class="page-sub" style="margin:0 0 12px">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</p>
         <label>E-mail</label>
         <input type="email" id="login-email" value="${esc(email)}" autocomplete="off" placeholder="Digite seu e-mail" />
         <label>Senha</label>
