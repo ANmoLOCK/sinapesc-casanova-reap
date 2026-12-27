@@ -1,0 +1,25 @@
+name: Protótipo da foto do documento
+
+on:
+  push:
+    paths:
+      - "sinapesc-desktop/prototipos/foto_documento/**"
+
+permissions:
+  contents: read
+
+jobs:
+  foto:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - shell: pwsh
+        run: |
+          python -m pip install -q pillow pythonnet
+          python -m pip install -q --no-deps scikit-image
+          $f = python -c "import site,glob;print([p for s in site.getsitepackages() for p in glob.glob(s+'/skimage/data/astronaut.png')][0])"
+          python -X utf8 sinapesc-desktop/prototipos/foto_documento/testar.py $f
