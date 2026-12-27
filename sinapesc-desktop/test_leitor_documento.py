@@ -86,6 +86,14 @@ class PdfDigital(unittest.TestCase):
         sem_nasc = [i for i in RG_ANTIGO if i[3] != "06/04/1980"]
         self.assertFalse(ler(pdf(sem_nasc), "x.pdf")["nascimento_certo"])
 
+    def test_titulo_do_nascimento_coberto(self) -> None:
+        """RG da Bahia: a data sai impressa em cima do título. Sugere, mas pede para conferir."""
+        coberto = [i for i in RG_ANTIGO if i[3] != "DATA DE NASCIMENTO"]
+        r = ler(pdf(coberto), "x.pdf")
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", False))
+        so_uma = [i for i in coberto if i[3] != "12/03/2004" and "LEI" not in i[3]]
+        self.assertEqual(ler(pdf(so_uma), "x.pdf")["nascimento"], "")
+
     def test_pdf_ruim(self) -> None:
         with self.assertRaises(Exception):
             ld.ler(b"isto nao e pdf", "x.pdf")

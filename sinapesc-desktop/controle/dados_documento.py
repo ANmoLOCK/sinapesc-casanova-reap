@@ -120,6 +120,10 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
             ds = [d for d in _datas(t["txt"]) if plausivel(d)]
             if ds:
                 return ds[0], ds[0] == antiga
+    # título ilegível (a data costuma ser impressa em cima dele): o nascimento é a data
+    # mais antiga, mas só com outra para comparar; vai como dúvida, para conferir no papel
+    if antiga and len(set(todas)) >= 2 and plausivel(antiga):
+        return antiga, False
     return None, False
 
 

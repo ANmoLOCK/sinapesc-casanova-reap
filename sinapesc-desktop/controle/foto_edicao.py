@@ -158,12 +158,17 @@ def medir_papel(em_volta: Image.Image) -> Tuple[float, float]:
 
 
 def _luz(foto: Image.Image, papel: Tuple[float, float]) -> Image.Image:
+    """Clareia pelo tanto que o papel ficou escuro e firma o preto, sem escurecer o rosto."""
     preto, branco = papel
-    alvo_p, alvo_b = min(preto, 25.0), max(branco, 235.0)
-    if branco - preto < 20 or (alvo_p == preto and alvo_b == branco):
+    alvo_p, alvo_b = min(preto, 25.0), max(branco, 245.0)
+    if branco - preto < 20 or (alvo_p == preto and alvo_b - branco < 4):
         return foto
-    ganho = min((alvo_b - alvo_p) / (branco - preto), 4.0)
-    return foto.point([int(round(min(255, max(0, (t - preto) * ganho + alvo_p)))) for t in range(256)] * 3)
+    t = np.clip((np.arange(256, dtype=np.float64) - preto) / (branco - preto), 0, None)
+    # firmar o preto puxaria o rosto para baixo: o tom do meio só acompanha o papel
+    meio = min(max((preto + branco) / 2 * alvo_b / branco, alvo_p + 1), alvo_b - 1)
+    gama = float(np.clip(np.log((meio - alvo_p) / (alvo_b - alvo_p)) / np.log(0.5), 0.55, 1.0))
+    curva = np.where(t < 1, t ** gama, t) * (alvo_b - alvo_p) + alvo_p
+    return foto.point([int(round(v)) for v in np.clip(curva, 0, 255)] * 3)
 
 
 def melhorar(recorte: Image.Image, rosto: Rosto, papel: Tuple[float, float]) -> Dict[str, Any]:

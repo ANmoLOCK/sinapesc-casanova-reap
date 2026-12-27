@@ -89,6 +89,15 @@ class FundoBranco(unittest.TestCase):
                     depois = np.asarray(saida)[390:430, 200:240].mean((0, 1))
                     self.assertLess(abs(antes - depois).max(), 26, (kw, antes, depois))
 
+    def test_nunca_escurece(self) -> None:
+        """Foto de celular lavada, com o preto claro: firmar o preto não pode apagar o rosto."""
+        cinza = Image.fromarray(np.arange(256, dtype="uint8")[None].repeat(3, 0)).convert("RGB")
+        for papel in ((59.0, 216.0), (20.0, 150.0), (90.0, 200.0), (5.0, 247.0)):
+            saida = np.asarray(fe._luz(cinza, papel))[0, :, 0].astype(int)
+            meio = int(sum(papel) / 2)
+            self.assertGreaterEqual(saida[meio], meio - 2, papel)
+            self.assertTrue((np.diff(saida) >= 0).all())
+
     def test_na_duvida_mantem_o_fundo(self) -> None:
         cinza = lambda i: i.convert("L").convert("RGB").point(lambda v: int(v * 0.45 + 110))  # noqa: E731
         *_, r = self.rodar(cinza, **{**ESCURA, "fundo": (92, 74, 64)})
