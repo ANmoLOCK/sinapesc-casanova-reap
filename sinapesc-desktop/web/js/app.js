@@ -269,7 +269,9 @@
     const el = document.createElement("div");
     el.id = "tf-volta";
     el.innerHTML = `<span>Aberto pela Tarrafa · <b>${esc(ficha.nome)}</b></span><button type="button">← Voltar à ficha</button>`;
-    el.querySelector("button").addEventListener("click", () => {
+    el.querySelector("button").addEventListener("click", async () => {
+      if ([...document.querySelectorAll(".modal-backdrop")].some(janelaMexida)
+        && !(await confirmModal("Sair sem salvar?", "O que você preencheu nesta janela vai ser perdido."))) return;
       document.querySelectorAll(".modal-backdrop").forEach((m) => (m._close ? m._close(false) : m.remove()));
       navigate("tarrafa", { push: false });
       window.SinapescTarrafa.voltar();
@@ -532,6 +534,40 @@
     });
   }
 
+  /** Alguém digitou ou marcou algo nesta janela? */
+  function janelaMexida(backdrop) {
+    if (!backdrop.dataset.mexida) return false;
+    return [...backdrop.querySelectorAll("input, textarea, select")].some((el) => {
+      if (el.type === "file" || el.type === "search" || el.type === "button") return false;
+      if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+      if (el.tagName === "SELECT") {
+        const padrao = [...el.options].findIndex((o) => o.defaultSelected);
+        return el.selectedIndex !== (padrao < 0 ? 0 : padrao);
+      }
+      return el.value !== el.defaultValue;
+    });
+  }
+
+  /**
+   * Clicar fora fecha a janela, menos quando já tem coisa preenchida: aí só avisa.
+   * O clique tem que começar e terminar fora: arrastar para selecionar um texto e soltar
+   * fora do campo também contava como clique fora e apagava tudo.
+   */
+  function fecharFora(backdrop, fechar) {
+    let comecouFora = false;
+    ["input", "change"].forEach((ev) => backdrop.addEventListener(ev, () => { backdrop.dataset.mexida = "1"; }));
+    backdrop.addEventListener("mousedown", (e) => { comecouFora = e.target === backdrop; });
+    backdrop.addEventListener("click", (e) => {
+      if (e.target !== backdrop || !comecouFora) return;
+      if (!janelaMexida(backdrop)) { fechar(); return; }
+      const caixa = backdrop.firstElementChild;
+      caixa.classList.remove("balanca");
+      void caixa.offsetWidth; // reinicia a animação
+      caixa.classList.add("balanca");
+      toast("O que você preencheu continua aqui. Para sair sem salvar, use Cancelar.");
+    });
+  }
+
   function createModal(html, className = "") {
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
@@ -540,9 +576,7 @@
       backdrop.remove();
       if (backdrop._onClose) backdrop._onClose(result);
     }
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) close(false);
-    });
+    fecharFora(backdrop, () => close(false));
     backdrop.querySelectorAll("[data-modal-close]").forEach((btn) => {
       btn.addEventListener("click", () => close(btn.dataset.modalClose === "ok"));
     });
@@ -646,7 +680,12 @@
     return true;
   }
 
-  function navigate(screen, { push = true, tab = null } = {}) {
+  function navigate(screen, { push = true, tab = null, semPerguntar = false } = {}) {
+    if (state.loggedIn && !semPerguntar && screen !== "defeso_ficha" && Object.keys(fichaNaoSalva()).length) {
+      confirmModal("Sair sem salvar?", "A ficha do Defeso tem alterações que ainda não foram salvas.")
+        .then((sair) => { if (sair) navigate(screen, { push, tab, semPerguntar: true }); });
+      return;
+    }
     // Gate: módulos só depois do login único
     if (!state.loggedIn && !isPublicScreen(screen)) {
       state.afterLogin = screen === "home" ? "home" : screen;
@@ -792,6 +831,8 @@
   }
 
   async function doLogout() {
+    if (Object.keys(fichaNaoSalva()).length
+      && !(await confirmModal("Sair sem salvar?", "A ficha do Defeso tem alterações que ainda não foram salvas."))) return;
     try { await api("logout"); } catch (_e) { /* ignore */ }
     state.loggedIn = false;
     state.adminUser = "";
@@ -1230,7 +1271,7 @@
         renderAdminList();
       });
     }
-    $("#admin-refresh").addEventListener("click", loadPessoas);
+    $("#admin-refresh").addEventListener("click", () => loadPessoas(true));
     $("#admin-new")?.addEventListener("click", () => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
       openPessoaModal();
@@ -1258,6 +1299,32 @@
     const dt = parseToggleDate(p.ultimo_toggle_em);
     if (!dt) return null;
     return Math.max(0, (Date.now() - dt.getTime()) / 86400000);
+  }
+
+  const POR_PAGINA = 50;
+  /**
+   * Mostra 50 por vez: desenhar todos travava a tela com muitos pescadores.
+   * ``filtro``: tudo o que muda a lista; se mudar, volta para a primeira página.
+   */
+  function paginar(chave, itens, filtro) {
+    const ps = state.paginas || (state.paginas = {});
+    const f = JSON.stringify(filtro);
+    if (!ps[chave] || ps[chave].filtro !== f) ps[chave] = { filtro: f, n: 1 };
+    const total = Math.max(1, Math.ceil(itens.length / POR_PAGINA));
+    const n = ps[chave].n = Math.min(ps[chave].n, total);
+    const de = (n - 1) * POR_PAGINA;
+    return {
+      itens: itens.slice(de, de + POR_PAGINA),
+      html: total < 2 ? "" : `<div class="paginas"><span>${de + 1} a ${Math.min(de + POR_PAGINA, itens.length)} de ${fmtBrNum(itens.length)}</span>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-pagina="-1" ${n <= 1 ? "disabled" : ""}>← Anteriores</button>
+        <span>${n}/${total}</span>
+        <button type="button" class="btn btn-outline-dark btn-sm" data-pagina="1" ${n >= total ? "disabled" : ""}>Próximos →</button></div>`,
+      ligar: (raiz, pintar) => raiz.querySelectorAll("[data-pagina]").forEach((b) => b.addEventListener("click", () => {
+        ps[chave].n = n + Number(b.dataset.pagina);
+        pintar();
+        raiz.scrollIntoView({ block: "start" });
+      })),
+    };
   }
 
   function filteredPessoas() {
@@ -1298,8 +1365,9 @@
     } else {
       // Mais recente / 30d / 1y: prioriza última marca/desmarca REAP
       copy.sort((a, b) => {
-        const ta = a.p.ultimo_toggle_em || "";
-        const tb = b.p.ultimo_toggle_em || "";
+        // a ordem é a de quando a lista foi lida: ao marcar um mês o cartão não pula de lugar
+        const ta = a.p._ordem || "";
+        const tb = b.p._ordem || "";
         if (ta && tb && ta !== tb) return tb.localeCompare(ta);
         if (ta && !tb) return -1;
         if (!ta && tb) return 1;
@@ -1333,7 +1401,9 @@
       return;
     }
     const editable = !!state.podeEditar;
-    list.innerHTML = pessoas.map((p) => pessoaCardHtml(p, editable)).join("");
+    const pag = paginar("reap", pessoas, [state.search, state.sortMode, state.adminLocalidade, state.reapLote]);
+    list.innerHTML = pag.itens.map((p) => pessoaCardHtml(p, editable)).join("") + pag.html;
+    pag.ligar(list, renderAdminList);
     bindPessoaCards(list, editable || state.podePedirExclusao || state.podeExcluirDireto);
     list.querySelectorAll("[data-pedir-reap]").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1360,7 +1430,8 @@
       list.innerHTML = `<div class="empty-msg">${todos.length ? "Nenhum resultado." : "Ninguém neste lote: todos já estão no REAP."}</div>`;
       return;
     }
-    list.innerHTML = itens.map((x) => `
+    const pag = paginar("fora", itens, [state.reapFora, state.search, loc]);
+    list.innerHTML = pag.itens.map((x) => `
       <div class="card">
         <div class="card-head">
           <div class="card-info">
@@ -1371,7 +1442,8 @@
             ${state.podeCadastrar ? `<button type="button" class="icon-btn" data-fora-cad="${esc(x.cpf)}">+ Cadastrar sócio</button>` : ""}
           </div>
         </div>
-      </div>`).join("");
+      </div>`).join("") + pag.html;
+    pag.ligar(list, () => renderForaDoReap(list));
     list.querySelectorAll("[data-fora-cad]").forEach((b) => b.addEventListener("click", () => {
       const x = itens.find((i) => i.cpf === b.dataset.foraCad);
       if (x) openPessoaModal(null, x);
@@ -1459,9 +1531,19 @@
 
   function applyLocalMes(pid, ano, mes, on) {
     const p = state.pessoas.find((x) => x.id === pid);
-    if (!p) return;
-    const a = (p.anos || []).find((x) => String(x.ano) === String(ano));
+    const a = p && (p.anos || []).find((x) => String(x.ano) === String(ano));
     if (a && a.meses) a.meses[mes] = on;
+    return Boolean(a);
+  }
+
+  // cliques de mês ainda sem confirmação: { "pessoa|ano|mes": marcado }
+  const mesesNoAr = new Map();
+  /** A resposta é do último clique naquele mês? (se clicou de novo depois, a próxima resposta decide) */
+  function mesConfirmado(it) {
+    const k = `${it.person_id}|${it.ano}|${it.mes}`;
+    if (mesesNoAr.has(k) && mesesNoAr.get(k) !== it.on) return false;
+    mesesNoAr.delete(k);
+    return true;
   }
 
   function bindPessoaCards(root, editable) {
@@ -1502,6 +1584,7 @@
       const wantOn = novo === "1";
       paintPill(b, wantOn);
       applyLocalMes(pid, ano, mes, wantOn);
+      mesesNoAr.set(`${pid}|${ano}|${mes}`, wantOn);
       const pessoa = state.pessoas.find((x) => x.id === pid);
       if (pessoa) {
         pessoa.ultimo_toggle_label = "agora";
@@ -1509,16 +1592,14 @@
         if (state.screen === "admin") renderAdminList();
       }
       api("toggle_mes", pid, parseInt(ano, 10), mes, wantOn).then((r) => {
-        if (r && r.ok === false && !r.pending) {
-          paintPill(b, !wantOn);
-          applyLocalMes(pid, ano, mes, !wantOn);
-          toast(r.error || "Não foi possível marcar o mês.");
-        }
-      }).catch(() => {
-        paintPill(b, !wantOn);
+        if (r && r.ok === false && !r.pending) desfazer(r.error);
+      }).catch(() => desfazer());
+      function desfazer(msg) {
+        mesesNoAr.delete(`${pid}|${ano}|${mes}`);
         applyLocalMes(pid, ano, mes, !wantOn);
-        toast("Não foi possível marcar o mês.");
-      });
+        if (state.screen === "admin") renderAdminList();
+        toast(msg || "Não foi possível marcar o mês.");
+      }
     }));
     root.querySelectorAll("[data-add-ano]").forEach((b) => b.addEventListener("click", () => {
       if (!state.podeEditar) { toast("Sem permissão para editar."); return; }
@@ -2000,8 +2081,9 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
-  function loadPessoas() {
-    api("load_pessoas");
+  /** ``deNovo``: botão Atualizar. Sem ele, a lista lida há poucos segundos é reaproveitada. */
+  function loadPessoas(deNovo) {
+    api("load_pessoas", deNovo === true);
   }
 
   function renderPendencias() {
@@ -2024,9 +2106,9 @@
       </div>
       <div id="pend-list"></div>
     `);
-    const reload = () => api("load_pendencias", parseInt($("#pend-ano").value, 10));
-    $("#pend-refresh").addEventListener("click", reload);
-    $("#pend-ano").addEventListener("change", reload);
+    const reload = (deNovo) => api("load_pendencias", parseInt($("#pend-ano").value, 10), deNovo === true);
+    $("#pend-refresh").addEventListener("click", () => reload(true));
+    $("#pend-ano").addEventListener("change", () => reload());
     $("#pend-cal-btn").addEventListener("click", openCalendarioModal);
     $("#pend-marcar").addEventListener("click", marcarPendentesLista);
     reload();
@@ -2054,7 +2136,8 @@
       list.innerHTML = `<div class="empty-msg">${nP + nR === 0 ? "Nenhum sócio cadastrado." : "Nenhum pendente nesta lista."}</div>`;
       return;
     }
-    list.innerHTML = items.map((s) => {
+    const pag = paginar("pend", items, [data.ano, q]);
+    list.innerHTML = pag.itens.map((s) => {
       const pills = (s.faltando || []).map((m) =>
         `<span class="pill warn">${m.toUpperCase()} !</span>`
       ).join(" ");
@@ -2072,7 +2155,8 @@
           </div>
         </div>
       </div>`;
-    }).join("");
+    }).join("") + pag.html;
+    pag.ligar(list, () => renderPendenciasList(data));
     list.querySelectorAll("[data-marcar]").forEach((b) => b.addEventListener("click", async () => {
       const s = items.find((x) => x.person_id === b.dataset.marcar);
       if (!s || !s.faltando.length) return;
@@ -2081,6 +2165,8 @@
       api("marcar_meses_massa", s.ano, s.faltando, [s.person_id], false);
     }));
     list.querySelectorAll("[data-ficha]").forEach((b) => b.addEventListener("click", () => {
+      const s = items.find((x) => x.person_id === b.dataset.ficha);
+      Object.assign(state, { search: s ? formatCpf(s.cpf) : "", adminLocalidade: "", reapFora: "", reapLote: "", reapLoteEscolhido: true, sortMode: "recent" });
       state.expanded.add(b.dataset.ficha);
       navigate("admin", { tab: "socies" });
     }));
@@ -2873,7 +2959,9 @@
       if (!state.pessoas.length) loadPessoas();
       return;
     }
-    list.innerHTML = pessoas.map((p) => pessoaCardHtml({ ...p, cpf: maskCpf(p.cpf_raw) }, false)).join("");
+    const pag = paginar("lista", pessoas, [state.search, state.sortMode, state.adminLocalidade, state.reapLote]);
+    list.innerHTML = pag.itens.map((p) => pessoaCardHtml({ ...p, cpf: maskCpf(p.cpf_raw) }, false)).join("") + pag.html;
+    pag.ligar(list, renderListaCards);
     bindPessoaCards(list, false);
   }
 
@@ -3029,7 +3117,7 @@
       state.defesoSomenteParcelas = !!e.target.checked;
       paintDefesoLista();
     });
-    $("#defeso-refresh").addEventListener("click", () => api("load_defeso_lista"));
+    $("#defeso-refresh").addEventListener("click", () => api("load_defeso_lista", true));
     $("#defeso-relatorio")?.addEventListener("click", openDefesoRelatorioModal);
     paintDefesoLista();
     api("load_defeso_lista");
@@ -3196,7 +3284,8 @@
       list.innerHTML = `<div class="empty-msg">${vazioLote || ((state.defesoItens || []).length ? "Nenhum resultado." : "Carregando ou sem sócios no REAP.")}</div>`;
       return;
     }
-    list.innerHTML = itens.map((x) => {
+    const pag = paginar("defeso", itens, [state.defesoLocalidade, state.defesoSomenteConfirmadas, state.defesoSomentePendentesEntrada, state.defesoSomenteParcelas, state.defesoLote, state.defesoSearch]);
+    list.innerHTML = pag.itens.map((x) => {
       const st = x.tem_ficha ? (x.status || "salvo") : "sem ficha";
       const conf = x.confirmada ? " · confirmada" : "";
       const docs = [
@@ -3231,7 +3320,8 @@
             </div>
           </div>
         </div>`;
-    }).join("");
+    }).join("") + pag.html;
+    pag.ligar(list, paintDefesoLista);
     list.querySelectorAll("[data-defeso-open]").forEach((b) => {
       b.addEventListener("click", () => {
         state.defesoFicha = {
@@ -4072,8 +4162,13 @@
     $("#df-back").addEventListener("click", () => navigate("defeso", { push: false }));
     $("#df-foto").addEventListener("click", () => window.SinapescFoto.abrir($("#df-id")?.value || ""));
     $("#df-ler-docs").addEventListener("click", () => api("ler_documentos_defeso", $("#df-id")?.value || ""));
-    $("#df-save").addEventListener("click", () => {
-      api("save_defeso_ficha", JSON.stringify(collectDefesoPayload()));
+    state.defesoBase = null;
+    $("#df-save").addEventListener("click", async () => {
+      const antes = state.defesoBase;
+      state.defesoBase = camposFicha(); // o que está indo agora; o que digitar depois continua «não salvo»
+      state.defesoBaseAntes = antes;
+      const r = await api("save_defeso_ficha", JSON.stringify(collectDefesoPayload()));
+      if (r && r.ok === false) { state.defesoBase = antes; toast(r.error); }
     });
     $("#df-print").addEventListener("click", () => {
       const payload = collectDefesoPayload();
@@ -4254,8 +4349,38 @@
     };
   }
 
+  // ---- ficha do Defeso: não perder o que foi digitado e ainda não salvo ----
+
+  /** Valor de cada campo da ficha: { id: valor }. */
+  function camposFicha() {
+    const v = {};
+    document.querySelectorAll('[id^="df-"]').forEach((el) => {
+      if (!["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || ["file", "hidden"].includes(el.type)) return;
+      v[el.id] = el.type === "checkbox" ? el.checked : el.value;
+    });
+    return v;
+  }
+
+  /** Só o que mudou desde que a ficha foi aberta ou salva. */
+  function fichaNaoSalva() {
+    const base = state.defesoBase;
+    if (state.screen !== "defeso_ficha" || !base) return {};
+    return Object.fromEntries(Object.entries(camposFicha()).filter(([k, v]) => k in base && base[k] !== v));
+  }
+
+  /** Preenche com o que veio da planilha e devolve por cima o que a pessoa tinha digitado. */
   function fillDefesoForm(d) {
     if (!d) return;
+    const digitado = fichaNaoSalva();
+    pintarFichaDefeso(d);
+    state.defesoBase = camposFicha();
+    Object.entries(digitado).forEach(([id, v]) => {
+      const el = document.getElementById(id);
+      if (el.type === "checkbox") el.checked = v; else el.value = v;
+    });
+  }
+
+  function pintarFichaDefeso(d) {
     const set = (id, v) => { const el = $(id); if (el) el.value = v || ""; };
     const setChk = (id, v) => {
       const el = $(id);
@@ -4697,7 +4822,7 @@
       </div>`;
     document.body.appendChild(backdrop);
     const close = () => backdrop.remove();
-    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+    fecharFora(backdrop, close);
     $("#rgp-ed-cancel").addEventListener("click", close);
     $("#rgp-ed-x").addEventListener("click", close);
     mascaraData($("#rgp-ed-data"));
@@ -4925,7 +5050,7 @@
       state.consultaRgpEditMode = false;
       state.consultaRgpSideTab = "resumo";
     };
-    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+    fecharFora(backdrop, close);
     $("#rgp-det-x")?.addEventListener("click", close);
 
     backdrop.querySelectorAll(".rgp-tab[data-tab]").forEach((tabEl) => {
@@ -5391,7 +5516,7 @@
     AppEvents.on("pessoas", (r) => {
       if (r.ok) {
         // Sempre confia na planilha (evita contador preso em "agora").
-        state.pessoas = (r.data || []).map((p, i) => ({ ...p, _idx: i }));
+        state.pessoas = (r.data || []).map((p, i) => ({ ...p, _idx: i, _ordem: p.ultimo_toggle_em || "" }));
         state.adminLocalidades = [...new Set(
           state.pessoas.map((p) => String(p.municipio || "").trim()).filter(Boolean)
         )].sort((a, b) => a.localeCompare(b, "pt-BR", { sensitivity: "base" }));
@@ -5426,23 +5551,15 @@
       else toast(r.error);
     });
     AppEvents.on("mes_toggled", (r) => {
-      if (r.ok && r.data && r.data.person_id) {
-        // Atualiza o contador na hora (sem esperar a planilha).
-        const p = state.pessoas.find((x) => x.id === r.data.person_id);
-        if (p) {
-          p.ultimo_toggle_label = "agora";
-          p.ultimo_toggle_em = nowLocalStamp();
-          if (state.screen === "admin") renderAdminList();
-          if (state.screen === "lista") renderListaCards();
-        }
-        if (state.screen === "pendencias") {
-          const anoEl = $("#pend-ano");
-          if (anoEl) api("load_pendencias", parseInt(anoEl.value, 10));
-        }
-      } else if (!r.ok) {
-        toast(r.error || "Não foi possível marcar o mês.");
-        loadPessoas();
-      }
+      // a tela já mostrou o clique; aqui só chega a confirmação do grupo gravado
+      if (!r.ok) { toast(r.error || "Não foi possível marcar o mês."); loadPessoas(true); return; }
+      (r.data?.itens || []).forEach(mesConfirmado);
+      const falhas = (r.data?.falhas || []).filter((f) => mesConfirmado(f) && applyLocalMes(f.person_id, f.ano, f.mes, !f.on));
+      if (!falhas.length) return;
+      const nomes = [...new Set(falhas.map((f) => state.pessoas.find((p) => p.id === f.person_id)?.nome_display).filter(Boolean))];
+      toast(`Não gravou ${falhas.length} mês(es)${nomes.length ? ` de ${nomes.slice(0, 3).join(", ")}${nomes.length > 3 ? "…" : ""}` : ""}. Desfiz na tela: marque de novo. ${falhas[0].motivo || ""}`, 9000);
+      if (state.screen === "admin") renderAdminList();
+      if (state.screen === "lista") renderListaCards();
     });
     AppEvents.on("ano_added", (r) => {
       if (r.ok) loadPessoas();
@@ -5664,7 +5781,10 @@
         };
         if (state.screen === "defeso_ficha") fillDefesoForm(state.defesoFicha);
         api("load_defeso_lista");
-      } else toast(r.error);
+      } else {
+        if (state.defesoBaseAntes) state.defesoBase = state.defesoBaseAntes; // não salvou: continua pendente
+        toast(r.error);
+      }
     });
     AppEvents.on("defeso_print", (r) => {
       if (r.ok) {
@@ -5977,6 +6097,11 @@
       return a.cpf;
     };
     window.sinapescCreateModal = createModal;
+    window.sinapescFecharFora = fecharFora;
+    window.sinapescJanelaMexida = janelaMexida;
+    window.sinapescPaginar = paginar;
+    // estes campos já foram para a planilha por outro caminho: não contam como «não salvo»
+    window.sinapescFichaGravada = (campos) => Object.entries(campos).forEach(([k, v]) => { if (v && state.defesoBase) state.defesoBase[k] = v; });
     window.sinapescConfirm = confirmModal;
     window.sinapescApi = api;
     // nome corrigido pelo documento: as listas dos outros módulos são lidas de novo

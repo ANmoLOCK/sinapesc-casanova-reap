@@ -6,6 +6,32 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.7] — 2026-12-27 — Mais rápido e sem perder o que foi preenchido
+
+**Tag:** [`v2.1.0.7`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.7)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.7/SinapescREAP-Windows-v2.1.0.7.zip
+
+**Não perde mais o que você preencheu**
+
+- Clicar fora de uma janela com algo preenchido não fecha mais: ela avisa e continua aberta. Vale para cadastros, declarações e todas as outras janelas
+- Selecionar um texto arrastando o mouse para fora da janela também não fecha mais
+- Declaração (EmitirDec) e ficha do Defeso perguntam antes de sair sem salvar
+- Anexar um documento na ficha do Defeso não apaga mais o que estava digitado e ainda não salvo
+
+**Mais rápido**
+
+- Listas em páginas de 50: Abrir REAP, Defeso Fácil, Informe Mensal, Pendências e Lista pública não travam mais com muitos pescadores
+- Marcar mês responde na hora e grava os cliques seguidos de uma vez. Se a internet falhar, o programa desfaz na tela e avisa qual pescador não gravou. Ao fechar, espera a gravação terminar
+- Voltar a uma tela em até 45 segundos não lê a planilha de novo. O que outro computador mudou aparece depois disso, ou na hora com «Atualizar»
+
+**Corrigido**
+
+- Se a internet caísse na hora de cadastrar, o mesmo pescador podia entrar duas vezes
+- Ao marcar um mês, o pescador pulava para o começo da lista
+- Campos da declaração ficavam longe dos títulos
+
+---
+
 ## [v2.1.0.6] — 2026-12-27 — Tarrafa, recadastramento, leitura de documentos e foto do pescador
 
 **Tag:** [`v2.1.0.6`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.6)  

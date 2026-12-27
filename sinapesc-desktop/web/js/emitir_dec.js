@@ -45,8 +45,14 @@
 
   function campo(id, label, value, extra) {
     return `
-      <label for="${id}">${label}</label>
-      <input id="${id}" value="${esc(value || "")}" ${extra || ""} />`;
+      <div><label for="${id}">${label}</label>
+      <input id="${id}" value="${esc(value || "")}" ${extra || ""} /></div>`;
+  }
+
+  /** Declaração já preenchida: pergunta antes de jogar fora. */
+  async function podeSair(backdrop) {
+    if (!window.sinapescJanelaMexida(backdrop)) return true;
+    return window.sinapescConfirm("Sair sem gerar o PDF?", "O que você preencheu na declaração vai ser perdido.");
   }
 
   function modal(html) {
@@ -55,10 +61,10 @@
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
     backdrop.innerHTML = html;
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) backdrop.remove();
-    });
-    backdrop.querySelectorAll("[data-ed-close]").forEach((b) => b.addEventListener("click", () => backdrop.remove()));
+    window.sinapescFecharFora(backdrop, () => backdrop.remove());
+    backdrop.querySelectorAll("[data-ed-close]").forEach((b) => b.addEventListener("click", async () => {
+      if (await podeSair(backdrop)) backdrop.remove();
+    }));
     root.appendChild(backdrop);
     return backdrop;
   }
@@ -167,7 +173,8 @@
         </div>
       </div>`);
     if (!backdrop) return;
-    backdrop.querySelector("[data-ed-voltar]")?.addEventListener("click", () => {
+    backdrop.querySelector("[data-ed-voltar]")?.addEventListener("click", async () => {
+      if (!(await podeSair(backdrop))) return;
       backdrop.remove();
       open(reg);
     });

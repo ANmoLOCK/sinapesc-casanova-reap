@@ -52,7 +52,10 @@
       if (!r.ok) { toast(r.error, 7000); return; }
       const d = r.data;
       const por = (sel, v) => { const el = document.querySelector(sel); if (el && v) el.value = v; };
-      if (document.querySelector("#df-id")?.value === d.ficha_id) { por("#df-nome", d.nome); por("#df-rg", d.rg); }
+      if (document.querySelector("#df-id")?.value === d.ficha_id) {
+        por("#df-nome", d.nome); por("#df-rg", d.rg);
+        window.sinapescFichaGravada?.({ "df-nome": d.nome, "df-rg": d.rg });
+      }
       toast(d.falhas.length ? `Salvo, mas não em: ${d.falhas.join(", ")}. Tente de novo em um minuto.` : `Salvo: ${d.salvos.join(", ")}.`, d.falhas.length ? 8000 : 4000);
       window.sinapescRecarregarListas?.(d.nome);
     });

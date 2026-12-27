@@ -41,13 +41,24 @@ Config:     chave | valor   (calendário REAP compartilhado entre admins)
 
 from __future__ import annotations
 
+import http.client
 import time
 from typing import Any, List, Optional, Sequence
 
+import httplib2
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 
+from . import cache_leitura
 from .models import MESES
+
+
+def _pode_ter_entrado(exc: BaseException) -> bool:
+    """O Google pode ter gravado e só a resposta se perdeu (conexão caiu, tempo esgotado, 5xx)."""
+    status = str(getattr(getattr(exc, "resp", None), "status", "") or "")
+    if status:
+        return status.startswith("5") or status == "408"
+    return isinstance(exc, (OSError, http.client.HTTPException, httplib2.HttpLib2Error))
 
 
 def _is_retryable_sheets_error(exc: BaseException) -> bool:
@@ -299,6 +310,10 @@ class GoogleSheetsClient:
         Retorna lista de linhas; cada linha é lista de strings.
         Células vazias no final da linha podem ser omitidas pela API.
         """
+        lembrado = cache_leitura.pegar(self.spreadsheet_id, range_a1)
+        if lembrado is not None:
+            return lembrado
+        antes = cache_leitura.versao(self.spreadsheet_id, range_a1)
         last_exc: Exception | None = None
         for attempt in range(4):
             try:
@@ -308,7 +323,9 @@ class GoogleSheetsClient:
                     .get(spreadsheetId=self.spreadsheet_id, range=range_a1)
                     .execute()
                 )
-                return result.get("values", []) or []
+                linhas = result.get("values", []) or []
+                cache_leitura.guardar(self.spreadsheet_id, range_a1, linhas, antes)
+                return linhas
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 if attempt < 3 and _is_retryable_sheets_error(exc):
@@ -321,6 +338,12 @@ class GoogleSheetsClient:
 
     def update_values(self, range_a1: str, values: Sequence[Sequence[Any]]) -> None:
         """Escreve valores em um intervalo (sobrescreve). Retry em 429/5xx."""
+        try:
+            self._update_values(range_a1, values)
+        finally:
+            cache_leitura.esquecer(self.spreadsheet_id, range_a1)
+
+    def _update_values(self, range_a1: str, values: Sequence[Sequence[Any]]) -> None:
         last_exc: Exception | None = None
         for attempt in range(4):
             try:
@@ -346,29 +369,61 @@ class GoogleSheetsClient:
 
         `insertDataOption=INSERT_ROWS` empurra linhas em vez de sobrescrever.
         Repete até 4 vezes se o Google devolver 429/500/503/timeout (lote grande).
+
+        Se a conexão caiu no meio, não dá para saber se as linhas entraram: antes de
+        repetir, confere na planilha. Sem isso o mesmo pescador era cadastrado duas vezes.
         """
-        last_exc: Exception | None = None
-        for attempt in range(4):
-            try:
-                self._service.spreadsheets().values().append(
-                    spreadsheetId=self.spreadsheet_id,
-                    range=range_a1,
-                    valueInputOption="RAW",
-                    insertDataOption="INSERT_ROWS",
-                    body={"values": list(values)},
-                ).execute()
-                return
-            except Exception as exc:  # noqa: BLE001
-                last_exc = exc
-                if attempt < 3 and _is_retryable_sheets_error(exc):
+        linhas = [list(v) for v in values]
+        try:
+            for attempt in range(4):
+                try:
+                    self._service.spreadsheets().values().append(
+                        spreadsheetId=self.spreadsheet_id,
+                        range=range_a1,
+                        valueInputOption="RAW",
+                        insertDataOption="INSERT_ROWS",
+                        body={"values": linhas},
+                    ).execute()
+                    return
+                except Exception as exc:  # noqa: BLE001
+                    incerto = _pode_ter_entrado(exc)
+                    if not incerto and not _is_retryable_sheets_error(exc):
+                        raise
+                    if attempt == 3:
+                        if incerto and self._ja_entrou(range_a1, linhas):
+                            return
+                        raise
                     time.sleep(1.2 * (attempt + 1))
-                    continue
-                raise
-        if last_exc:
-            raise last_exc
+                    if incerto and self._ja_entrou(range_a1, linhas):
+                        return
+        finally:
+            cache_leitura.esquecer(self.spreadsheet_id, range_a1)
+
+    def _ja_entrou(self, range_a1: str, linhas: List[List[Any]]) -> bool:
+        """As linhas já estão na aba? Se nem isso der para saber, levanta o erro."""
+        if not linhas:
+            return True
+
+        def chave(linha: Sequence[Any]) -> tuple:
+            cel = ["" if c is None else str(c) for c in linha]
+            while cel and not cel[-1]:
+                cel.pop()
+            return tuple(cel)
+
+        aba = range_a1.split("!", 1)[0]
+        ultima = chr(ord("A") + min(25, max(len(v) for v in linhas) - 1))
+        existentes = {chave(r) for r in self.get_values(f"{aba}!A2:{ultima}")}
+        return all(chave(v) in existentes for v in linhas)
 
     def batch_update_values(self, data: List[dict], *, chunk_size: int = 100) -> None:
         """Várias faixas de células em poucas chamadas (com retry 429)."""
+        try:
+            self._batch_update_values(data, chunk_size)
+        finally:
+            for faixa in {str(d.get("range") or "") for d in data}:
+                cache_leitura.esquecer(self.spreadsheet_id, faixa)
+
+    def _batch_update_values(self, data: List[dict], chunk_size: int) -> None:
         if not data:
             return
         size = max(1, int(chunk_size))
@@ -399,10 +454,13 @@ class GoogleSheetsClient:
         """Envia várias alterações estruturais de uma vez (ex.: apagar linhas)."""
         if not requests:
             return
-        self._service.spreadsheets().batchUpdate(
-            spreadsheetId=self.spreadsheet_id,
-            body={"requests": requests},
-        ).execute()
+        try:
+            self._service.spreadsheets().batchUpdate(
+                spreadsheetId=self.spreadsheet_id,
+                body={"requests": requests},
+            ).execute()
+        finally:
+            cache_leitura.esquecer(self.spreadsheet_id)
 
     def get_sheet_ids_by_title(self) -> dict[str, int]:
         """Mapa título da aba -> sheetId numérico (necessário para deleteDimension)."""

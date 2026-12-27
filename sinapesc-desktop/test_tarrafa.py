@@ -131,7 +131,9 @@ class Ficha(Base):
         self.assertNotIn("senhaGov1", json.dumps(d))
 
     def test_ficha_completa_sem_senha(self) -> None:
-        self.ok(self.api.toggle_mes(self.ficha()["person_id"], ANO, "mar", True))
+        self.api.toggle_mes(self.ficha()["person_id"], ANO, "mar", True)
+        self.api._run_async("mes_toggled", self.api._gravar_meses)
+        self.ok()
         self.ok(self.api.gerar_informe_mes(json.dumps({"person_id": self.ficha()["person_id"], "ano": ANO, "mes": "mar"})))
         f = self.ficha()
         self.assertEqual((f["rgp"]["data_rgp"], f["rgp"]["tem_senha"]), ("14/03/2019", True))
@@ -190,7 +192,8 @@ class Ficha(Base):
         self.assertFalse(self.api.imprimir_tarrafa(json.dumps({"cpf": CPF, "secoes": ["assinatura"]}))["ok"])
         # planilha fora do ar: a ficha abre com aviso, mas o papel não sai errado
         G.fora_do_ar.add("RGP")
-        self.assertEqual(self.ficha()["falhas"], ["Consulta RGP"])  # só ela
+        self.api.load_tarrafa_ficha(CPF, True)
+        self.assertEqual(self.ok()["falhas"], ["Consulta RGP"])  # só ela
         n = len(abertos)
         self.api.imprimir_tarrafa(json.dumps(pedido))
         self.assertIn("Consulta RGP", self.eventos[-1][1]["error"])

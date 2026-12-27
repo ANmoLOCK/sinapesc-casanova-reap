@@ -8,8 +8,9 @@ Cada função pública corresponde a uma ação da interface.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .client import (
     AUDITORIA_TAB,
@@ -143,11 +144,13 @@ class SheetsService:
 
     def get_all_pessoas_com_reap(self) -> List[PessoaComReap]:
         pessoas = self.get_all_pessoas()
-        reap = self.get_all_reap()
+        por_pessoa: Dict[str, List[ReapAno]] = {}
+        for r in self.get_all_reap():
+            por_pessoa.setdefault(r.person_id, []).append(r)
         resultado: List[PessoaComReap] = []
         for p in pessoas:
             anos = sorted(
-                [r for r in reap if r.person_id == p.id],
+                por_pessoa.get(p.id, []),
                 key=lambda x: x.ano,
                 reverse=True,
             )
@@ -659,6 +662,39 @@ class SheetsService:
             meses=[str(mes)],
         )
 
+    def marcar_meses(self, itens: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Vários cliques de mês numa gravação só. Devolve (gravados, recusados com ``motivo``).
+
+        item: person_id, ano, mes, on. São 2 leituras e 2 gravações, seja 1 clique ou 50.
+        """
+        from controle.auditoria import novo_evento
+
+        nomes = {p.id: p.nome for p in self.get_all_pessoas()}
+        rows, start = self._reap_rows()  # por último: é o número da linha que vai ser usado
+        linha = {(r[1], str(r[2]).strip()): start + i for i, r in enumerate(rows) if len(r) > 2 and r[1]}
+        now = _now_iso()
+        col_quando = _col_letter(3 + len(MESES))
+        feitos, recusados, dados, eventos = [], [], {}, []
+        for it in itens:
+            n = linha.get((it["person_id"], str(it["ano"])))
+            if n is None or it["mes"] not in MESES:
+                recusados.append({**it, "motivo": "Este ano não existe mais para esta pessoa."})
+                continue
+            dados[f"{REAP_TAB}!{_col_letter(3 + MESES.index(it['mes']))}{n}"] = "TRUE" if it["on"] else "FALSE"
+            dados[f"{REAP_TAB}!{col_quando}{n}"] = now
+            feitos.append(it)
+            nome = nomes.get(it["person_id"], "")
+            verbo = "marcou" if it["on"] else "desmarcou"
+            eventos.append(replace(
+                novo_evento(self.actor, "toggle_mes", f"{verbo} {str(it['mes']).upper()}/{it['ano']} em {nome or it['person_id']}",
+                            person_id=it["person_id"], nome=nome),
+                ano=str(it["ano"]), meses=str(it["mes"]),
+            ))
+        if dados:
+            self.client.batch_update_values([{"range": k, "values": [[v]]} for k, v in dados.items()])
+            self._gravar_auditoria(eventos)
+        return feitos, recusados
+
     def add_ano(self, person_id: str, ano: int, *, nome: str = "") -> ReapAno:
         rows, _ = self._reap_rows()
         ja_existe = any(
@@ -1018,6 +1054,15 @@ class SheetsService:
             pass
         finally:
             self._audit_silent = False
+
+    def _gravar_auditoria(self, eventos: List[Any]) -> None:
+        """Vários eventos numa gravação só. Falhar aqui não desfaz a ação, que já foi feita."""
+        from controle.auditoria import evento_para_row
+
+        try:
+            self.client.append_values(f"{AUDITORIA_TAB}!A2", [evento_para_row(e) for e in eventos])
+        except Exception:  # noqa: BLE001
+            pass
 
     def registrar_evento(self, acao: str, detalhe: str, **kwargs) -> None:
         """Uso da UI (backup, relatório) — mesma aba que as outras ações."""

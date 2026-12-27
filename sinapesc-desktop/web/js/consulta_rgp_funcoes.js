@@ -97,12 +97,7 @@
         window._rgpVencidosModal = null;
       }
     };
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) onClose();
-    });
-    backdrop.querySelectorAll("[data-modal-close]").forEach((b) => {
-      b.addEventListener("click", onClose);
-    });
+    backdrop._onClose = onClose; // só quando a janela fecha de verdade
 
     startBtn.addEventListener("click", async () => {
       if (!ids.length) {

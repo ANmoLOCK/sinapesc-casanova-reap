@@ -149,11 +149,11 @@
     return [...anos].sort((a, b) => b - a);
   }
 
-  function load(ano) {
+  function load(ano, deNovo) {
     if (ano) S.ano = Number(ano);
     S.loading = true;
     render();
-    api("load_informe_mensal", S.ano).catch((e) => toast(String(e)));
+    api("load_informe_mensal", S.ano, deNovo === true).catch((e) => toast(String(e)));
   }
 
   // ---------------------------------------------------------------- lista
@@ -296,7 +296,7 @@
     `);
     bindTabs();
     document.querySelector("#im-ano")?.addEventListener("change", (e) => load(e.target.value));
-    document.querySelector("#im-refresh")?.addEventListener("click", () => load());
+    document.querySelector("#im-refresh")?.addEventListener("click", () => load(undefined, true));
     document.querySelector("#im-peixes")?.addEventListener("click", () => openPeixes());
     document.querySelector("#im-tabela")?.addEventListener("click", openTabelaOpcoes);
     document.querySelector("#im-search")?.addEventListener("input", (e) => {
@@ -339,7 +339,8 @@
       tbody.innerHTML = `<tr><td colspan="8" class="im-empty">${S.socios.length ? "Nenhum sócio neste filtro." : "Nenhum sócio na planilha REAP. Cadastre em Abrir REAP."}</td></tr>`;
       return;
     }
-    tbody.innerHTML = lista.map((s) => {
+    const pag = window.sinapescPaginar("informe", lista, [S.search, S.filtro, S.ano]);
+    tbody.innerHTML = pag.itens.map((s) => {
       const g = s.resumo?.gerados || 0;
       const avisos = (s.resumo?.avisos || []).length;
       const iguais = s.padrao_igual || [];
@@ -374,7 +375,8 @@
             </div>
           </td>
         </tr>`;
-    }).join("");
+    }).join("") + (pag.html ? `<tr><td colspan="8">${pag.html}</td></tr>` : "");
+    pag.ligar(tbody, paintTable);
     tbody.querySelectorAll("[data-im-open]").forEach((el) => {
       el.addEventListener("click", (e) => {
         e.stopPropagation();

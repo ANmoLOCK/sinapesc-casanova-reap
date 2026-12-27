@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from datetime import datetime
 from io import BytesIO
@@ -57,6 +58,7 @@ from controle.defeso_relatorio import (
 from controle.relatorio import itens_para_relatorio, montar_html, nome_arquivo_relatorio, salvar_html
 from drive import DriveDefesoClient
 from sheets import MESES, MESES_LABEL, MesKey, SheetsConfigError, SheetsService
+from sheets import cache_leitura
 from sheets.config_geral import CHAVE_LOCAL as GERAL_LOCAL
 from sheets.config_geral import CHAVES as GERAL_CHAVES
 from sheets.config_geral import ConfigGeral
@@ -212,6 +214,15 @@ def _data_url(jpeg: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
 
 
+def _para_tela(work: Any, atualizar: Any) -> Any:
+    """Leitura só para mostrar: pode usar o que foi lido há pouco (ver sheets/cache_leitura)."""
+    def com_lembranca() -> Any:
+        with cache_leitura.para_tela(not atualizar):
+            return work()
+
+    return com_lembranca
+
+
 class SinapescApi:
     """Métodos expostos ao JS via window.pywebview.api."""
 
@@ -243,6 +254,11 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._recad_service: Any = None
+        self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
+        self._meses_lock = threading.Lock()
+        self._meses_gravacao = threading.Lock()
+        self._meses_timer: Optional[threading.Timer] = None
+        self._meses_desde = 0.0
         self._foto: Dict[str, Any] = {}  # foto aberta na janela, ainda não salva
         self._consulta_rgp_lote_cancel = False
 
@@ -491,6 +507,9 @@ class SinapescApi:
         return ok(**self._sessao_payload())
 
     def logout(self) -> Dict[str, Any]:
+        if self._meses_pend:
+            self._terminar_meses()
+        cache_leitura.limpar()  # outro usuário pode não ver os mesmos módulos
         if self._logged_in and self._admin_user:
             try:
                 svc = self._ensure_service(require_login=False)
@@ -686,7 +705,7 @@ class SinapescApi:
     def _calendario_tarrafa(self, ano: int) -> List[str]:
         return self._ensure_service().get_calendario(ano)
 
-    def load_tarrafa(self) -> Dict[str, Any]:
+    def load_tarrafa(self, atualizar: bool = False) -> Dict[str, Any]:
         """Lista de pescadores de todos os módulos, para a busca."""
         from controle import tarrafa as tf
 
@@ -712,7 +731,7 @@ class SinapescApi:
                 ),
             }
 
-        return self._run_async("tarrafa_lista", work, "Lendo os módulos…")
+        return self._run_async("tarrafa_lista", _para_tela(work, atualizar), "Lendo os módulos…")
 
     def _ficha_tarrafa(self, cpf: str) -> Dict[str, Any]:
         from controle import tarrafa as tf
@@ -784,11 +803,12 @@ class SinapescApi:
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
 
-    def load_tarrafa_ficha(self, cpf: str = "") -> Dict[str, Any]:
+    def load_tarrafa_ficha(self, cpf: str = "", atualizar: bool = False) -> Dict[str, Any]:
         def work():
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
-            return self._ficha_tarrafa(cpf)
+            with cache_leitura.para_tela(not atualizar):
+                return self._ficha_tarrafa(cpf)
 
         return self._run_async("tarrafa_ficha", work, "Abrindo a ficha…")
 
@@ -994,6 +1014,7 @@ class SinapescApi:
         """Fecha e abre o programa de novo (mesmo .exe) para carregar o miolo novo."""
         if not getattr(sys, "frozen", False):
             return err("Só no programa instalado.")
+        self._terminar_meses()
         try:
             # Sem isto a cópia nova usaria a pasta temporária desta, que é apagada ao fechar.
             env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
@@ -1374,7 +1395,9 @@ class SinapescApi:
         return self._run_async("lote_defeso", work, f"Atualizando {lote}…")
 
     def on_closing(self) -> None:
+        # primeiro para de falar com a tela: ela está ocupada fechando e travaria a gravação
         self._fechando = True
+        self._terminar_meses()
 
     def _dispatch(self, event: str, payload: Any) -> None:
         if not self._window or getattr(self, "_fechando", False):
@@ -1416,6 +1439,9 @@ class SinapescApi:
         self._dispatch("status", {"msg": busy})
 
         def target() -> None:
+            if op != "mes_toggled" and self._meses_pend:
+                # quem lê ou grava agora precisa encontrar os meses já marcados na planilha
+                self._dispatch("mes_toggled", ok(self._gravar_meses()))
             try:
                 payload = ok(work())
             except Exception as exc:  # noqa: BLE001
@@ -1586,11 +1612,12 @@ class SinapescApi:
 
     # ---- sócios ----------------------------------------------------------
 
-    def load_pessoas(self) -> Dict[str, Any]:
+    def load_pessoas(self, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             svc = self._ensure_service()
-            ultimo = _ultimo_toggle_map(svc)
-            pessoas = svc.get_all_pessoas_com_reap()
+            with cache_leitura.para_tela(not atualizar):
+                ultimo = _ultimo_toggle_map(svc)
+                pessoas = svc.get_all_pessoas_com_reap()
             # Só dados da planilha REAP — Defeso não altera o que aparece aqui
             return [
                 pessoa_to_dict(p, ultimo_toggle=ultimo.get(p.id)) for p in pessoas
@@ -1807,22 +1834,57 @@ class SinapescApi:
             "Aprovando exclusão…" if aprovar else "Recusando pedido…",
         )
 
+    # ---- marcar mês: o clique responde na hora, a gravação sai em grupo ------
+
+    MESES_ESPERA_S = 0.8  # junta os cliques seguidos
+    MESES_ESPERA_MAX_S = 5.0  # clicando sem parar, grava pelo menos a cada 5 s
+
     def toggle_mes(self, person_id: str, ano: int, mes: str, novo: bool) -> Dict[str, Any]:
+        """Anota o clique e volta na hora. Quem grava é ``_gravar_meses``, que avisa se falhar."""
         if mes not in MESES:
             return err("Mês inválido.")
-        try:
-            self._require_perm(usuarios_mod.PERM_EDITAR)
-        except SheetsConfigError as exc:
-            return err(str(exc))
+        if not self._logged_in or not (self._papel == usuarios_mod.PAPEL_ADMIN or self._pode_editar):
+            return err("Seu usuário não pode marcar meses.")
+        with self._meses_lock:
+            agora = time.monotonic()
+            if not self._meses_pend:
+                self._meses_desde = agora
+            # o último clique no mesmo mês é o que vale
+            self._meses_pend[(str(person_id), int(ano), mes)] = bool(novo)
+            if self._meses_timer is not None:
+                self._meses_timer.cancel()
+            espera = min(self.MESES_ESPERA_S, max(0.0, self.MESES_ESPERA_MAX_S - (agora - self._meses_desde)))
+            self._meses_timer = threading.Timer(
+                espera, lambda: self._run_async("mes_toggled", self._gravar_meses, "Gravando meses…")
+            )
+            self._meses_timer.daemon = True
+            self._meses_timer.start()
+        return ok(pending=True, op="mes_toggled")
 
-        def work():
-            svc = self._ensure_service(require_write=True)
-            pessoa = svc.get_pessoa_com_reap(person_id)
-            nome = pessoa.nome if pessoa else ""
-            svc.toggle_mes(person_id, int(ano), mes, bool(novo), nome=nome)  # type: ignore[arg-type]
-            return {"person_id": person_id, "ano": int(ano), "mes": mes, "on": bool(novo)}
+    def _gravar_meses(self) -> Optional[Dict[str, Any]]:
+        """Grava os cliques anotados. Não levanta erro: devolve o que falhou para a tela desfazer."""
+        with self._meses_gravacao:  # uma gravação por vez, na ordem dos cliques
+            with self._meses_lock:
+                pend, self._meses_pend = self._meses_pend, {}
+                if self._meses_timer is not None:
+                    self._meses_timer.cancel()
+                    self._meses_timer = None
+            if not pend:
+                return None
+            itens = [{"person_id": p, "ano": a, "mes": m, "on": on} for (p, a, m), on in pend.items()]
+            try:
+                self._require_perm(usuarios_mod.PERM_EDITAR)
+                feitos, falhas = self._ensure_service().marcar_meses(itens)  # a permissão acabou de ser conferida
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("marcar meses", exc)
+                feitos, falhas = [], [{**it, "motivo": str(exc)[:200]} for it in itens]
+            return {"itens": feitos, "falhas": falhas}
 
-        return self._run_async("mes_toggled", work, f"Atualizando {mes}/{ano}…")
+    def _terminar_meses(self, limite_s: float = 15.0) -> None:
+        """Antes de fechar ou sair: espera os cliques de mês chegarem à planilha."""
+        t = threading.Thread(target=self._gravar_meses, daemon=True)
+        t.start()
+        t.join(limite_s)
 
     def add_ano(self, person_id: str, ano: int) -> Dict[str, Any]:
         try:
@@ -1945,7 +2007,7 @@ class SinapescApi:
 
     # ---- pendências ------------------------------------------------------
 
-    def load_pendencias(self, ano: int) -> Dict[str, Any]:
+    def load_pendencias(self, ano: int, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             svc = self._ensure_service()
             ultimo = _ultimo_toggle_map(svc)
@@ -1960,7 +2022,7 @@ class SinapescApi:
                 "regulares_count": len(reg),
             }
 
-        return self._run_async("pendencias", work, "Carregando pendências…")
+        return self._run_async("pendencias", _para_tela(work, atualizar), "Carregando pendências…")
 
     def save_calendario(self, ano: int, meses: List[str]) -> Dict[str, Any]:
         def work():
@@ -2592,7 +2654,7 @@ class SinapescApi:
 
     # ---- Defeso Fácil ----------------------------------------------------
 
-    def load_defeso_lista(self) -> Dict[str, Any]:
+    def load_defeso_lista(self, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             # 1) REAP (CPFs) — obrigatório e isolado
             try:
@@ -2686,7 +2748,7 @@ class SinapescApi:
                 "aviso": defeso_aviso,
             }
 
-        return self._run_async("defeso_lista", work, "Carregando Defeso Fácil…")
+        return self._run_async("defeso_lista", _para_tela(work, atualizar), "Carregando Defeso Fácil…")
 
     def load_defeso_ficha(self, person_id: str = "", cpf: str = "", ficha_id: str = "") -> Dict[str, Any]:
         def work():
@@ -3348,7 +3410,7 @@ class SinapescApi:
 
     # ---- Consulta RGP ----------------------------------------------------
 
-    def load_consulta_rgp(self) -> Dict[str, Any]:
+    def load_consulta_rgp(self, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             svc = self._ensure_consulta_rgp()
             self._renovar_config_geral()
@@ -3380,7 +3442,7 @@ class SinapescApi:
                 "mpa_url": MPA_CONSULTA_URL,
             }
 
-        return self._run_async("consulta_rgp", work, "Carregando Consulta RGP…")
+        return self._run_async("consulta_rgp", _para_tela(work, atualizar), "Carregando Consulta RGP…")
 
     def save_consulta_rgp_prefs(self, payload: Any = None) -> Dict[str, Any]:
         """Grava preferências na planilha Consulta RGP (aba Config)."""
@@ -4037,7 +4099,7 @@ class SinapescApi:
             raise ValueError("Sócio não encontrado na planilha REAP.")
         return pessoa
 
-    def load_informe_mensal(self, ano: Any = None) -> Dict[str, Any]:
+    def load_informe_mensal(self, ano: Any = None, atualizar: bool = False) -> Dict[str, Any]:
         ano_i = _informe_ano(ano)
 
         def work():
@@ -4055,7 +4117,7 @@ class SinapescApi:
             iguais = _informe_iguais(por_pessoa, socios)
             return {"ano": ano_i, "socios": socios, "padroes_iguais": iguais, **self._informe_meta()}
 
-        return self._run_async("informe_lista", work, "Carregando Informe Mensal…")
+        return self._run_async("informe_lista", _para_tela(work, atualizar), "Carregando Informe Mensal…")
 
     def abrir_informe_tabela(self, ano: Any = None) -> Dict[str, Any]:
         """Gera HTML com tabela por sócio (meses preenchidos) e abre no navegador.

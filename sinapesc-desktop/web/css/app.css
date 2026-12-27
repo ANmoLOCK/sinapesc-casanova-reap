@@ -2238,3 +2238,11 @@ body.screen-rgp .footer-legal {
 .at-passos .agora::before { content:"\25CF"; color:var(--accent); }
 .at-passos .ok { color:#1F7A4A; }
 .at-passos .ok::before { content:"\2713"; }
+
+/* listas em páginas de 50 */
+.paginas { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 12px 0 4px; font-size: 13px; color: var(--muted, #5B6B7C); }
+/* clicou fora com a janela preenchida: ela balança e continua aberta */
+@keyframes balanca { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.balanca { animation: balanca .32s ease; }
+@media (prefers-reduced-motion: reduce) { .balanca { animation: none; } }
+#admin-list, #lista-cards, #defeso-list, #pend-list, #im-tbody { scroll-margin-top: 110px; }

@@ -47,9 +47,9 @@
 
   // ---------------------------------------------------------------- busca
 
-  function carregar() {
+  function carregar(deNovo) {
     S.carregando = true;
-    api("load_tarrafa").then((r) => {
+    api("load_tarrafa", deNovo === true).then((r) => {
       if (r && r.ok === false) { S.carregando = false; toast(r.error, 6000); if (naTela() && !S.cpf) telaBusca(); }
     }).catch((e) => { S.carregando = false; toast(String(e)); });
   }
@@ -95,7 +95,7 @@
     });
     q.focus();
     q.setSelectionRange(q.value.length, q.value.length);
-    document.querySelector("#tf-atualizar").addEventListener("click", () => { S.carregada = false; carregar(); telaBusca(); });
+    document.querySelector("#tf-atualizar").addEventListener("click", () => { S.carregada = false; carregar(true); telaBusca(); });
     document.querySelector("#tf-resultado").addEventListener("click", (e) => {
       const b = e.target.closest("[data-tf-cpf]");
       if (b) abrirFicha(b.dataset.tfCpf);
@@ -104,13 +104,13 @@
 
   // ---------------------------------------------------------------- ficha
 
-  function abrirFicha(cpf, manterAba) {
+  function abrirFicha(cpf, manterAba, deNovo) {
     S.cpf = cpf;
     S.ficha = null;
     S.erro = "";
     if (!manterAba) S.aba = "painel";
     render();
-    api("load_tarrafa_ficha", cpf).catch((e) => { S.erro = String(e); if (naTela()) render(); });
+    api("load_tarrafa_ficha", cpf, deNovo === true).catch((e) => { S.erro = String(e); if (naTela()) render(); });
   }
 
   function cartao({ titulo, modulo, tag, corpo, editar, falhou, abrir }) {
@@ -300,7 +300,7 @@
       <div class="tf-abas" role="tablist"><button type="button" data-tf-aba="painel" class="${S.aba === "painel" ? "on" : ""}">Painel</button><button type="button" data-tf-aba="imprimir" class="${S.aba === "imprimir" ? "on" : ""}">Imprimir</button></div>
       <div id="tf-conteudo">${S.aba === "imprimir" ? imprimirHtml() : painel()}</div>`);
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
-    document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true));
+    document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true, true));
     document.querySelector("#tf-foto")?.addEventListener("click", () => window.SinapescFoto.ver(f.nome, f.foto));
     document.querySelectorAll("[data-tf-aba]").forEach((b) => b.addEventListener("click", () => { S.aba = b.dataset.tfAba; telaFicha(); }));
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
