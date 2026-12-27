@@ -74,6 +74,11 @@ def main() -> None:
 
         raise SystemExit(run_worker_cli())
 
+    if "--autoteste" in sys.argv:
+        from controle.autoteste import rodar
+
+        raise SystemExit(rodar(sys.argv[sys.argv.index("--autoteste") + 1]))
+
     if "--tk" in sys.argv:
         from ui import SinapescApp
 

@@ -1,0 +1,62 @@
+name: Velocidade do EXE
+
+on:
+  push:
+    paths:
+      - "sinapesc-desktop/build_exe.spec"
+      - "sinapesc-desktop/controle/autoteste.py"
+      - ".github/workflows/velocidade-exe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: sinapesc-desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r requirements.txt
+      - name: Montar enxuto e em pasta
+        run: |
+          python -m PyInstaller --noconfirm --log-level ERROR build_exe.spec
+          $env:SINAPESC_EM_PASTA = "1"
+          python -m PyInstaller --noconfirm --log-level ERROR --distpath dist_pasta --workpath build2 build_exe.spec
+          Invoke-WebRequest https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.5/SinapescREAP-Windows-v2.1.0.5.zip -OutFile antigo.zip
+          Expand-Archive antigo.zip antigo
+      - name: Medir
+        run: |
+          function Medir($nome, $exe) {
+            $dir = Split-Path $exe
+            $mb = [math]::Round(((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum)/1MB)
+            foreach ($i in 1..4) {
+              $t = [Diagnostics.Stopwatch]::StartNew()
+              $p = Start-Process $exe -PassThru -WorkingDirectory $dir
+              $abriu = $null
+              while ($t.Elapsed.TotalSeconds -lt 60) {
+                $w = Get-Process SinapescREAP -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }
+                if ($w) { $abriu = [math]::Round($t.Elapsed.TotalSeconds, 2); break }
+                Start-Sleep -Milliseconds 40
+              }
+              Write-Output "TEMPO $nome vez$i janela=$abriu s pasta=${mb}MB"
+              Start-Sleep 2
+              Get-Process SinapescREAP -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep 1
+            }
+          }
+          Write-Output "DEFENDER $((Get-MpComputerStatus -ErrorAction SilentlyContinue).RealTimeProtectionEnabled)"
+          Medir "atual" (Resolve-Path antigo\SinapescREAP.exe).Path
+          Medir "enxuto" (Resolve-Path dist\SinapescREAP.exe).Path
+          if (Test-Path dist_pasta\SinapescREAP\SinapescREAP.exe) { Medir "pasta" (Resolve-Path dist_pasta\SinapescREAP\SinapescREAP.exe).Path }
+      - name: Autoteste
+        run: |
+          $p = Start-Process dist\SinapescREAP.exe -ArgumentList "--autoteste","$pwd\at.json" -Wait -PassThru
+          Get-Content at.json -Encoding utf8
+          if ($p.ExitCode -ne 0) { exit 1 }

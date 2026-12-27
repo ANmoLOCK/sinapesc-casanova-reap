@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec — gera SinapescREAP.exe (Windows)."""
 
+import os
+
 from PyInstaller.utils.hooks import collect_all
 
 datas = [("assets", "assets"), ("web", "web")]
@@ -59,6 +61,7 @@ hiddenimports = [
     "controle.leitor_documento",
     "controle.dados_documento",
     "controle.winrt",
+    "controle.autoteste",
     "controle.foto_documento",
     "controle.foto_edicao",
     "controle.foto_risco",
@@ -106,21 +109,35 @@ a = Analysis(
     noarchive=False,
 )
 
+
+def _peso_morto(destino):
+    """Arquivos que vêm de carona nas bibliotecas e o programa nunca usa.
+
+    O .exe é desempacotado a cada abertura e o antivírus olha arquivo por arquivo:
+    isto era mais da metade da espera. O --autoteste confere se nada fez falta.
+    """
+    d = destino.replace("\\", "/")
+    if "/discovery_cache/documents/" in d:  # manuais de ~600 serviços do Google
+        return not d.endswith(("/sheets.v4.json", "/drive.v3.json"))
+    return (
+        d.startswith(("pymupdf/mupdf-devel/", "pymupdf/layout/"))  # para programador; modelos de IA
+        or d.startswith("PIL/_avif")
+        or d.startswith(("_tcl_data/tzdata/", "_tcl_data/msgs/", "_tk_data/msgs/", "_tk_data/images/", "tcl/tzdata/"))
+    )
+
+
+a.datas = [x for x in a.datas if not _peso_morto(x[0])]
+a.binaries = [x for x in a.binaries if not _peso_morto(x[0])]
+
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
+em_pasta = os.environ.get("SINAPESC_EM_PASTA") == "1"  # pasta: não desempacota ao abrir
+opcoes = dict(
     name="SinapescREAP",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
+    upx=False,  # compactar de novo só atrasa a abertura e assusta o antivírus
     console=False,  # janela sem terminal
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -129,3 +146,8 @@ exe = EXE(
     entitlements_file=None,
     icon="assets/icon.ico",
 )
+if em_pasta:
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **opcoes)
+    COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SinapescREAP")
+else:
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], runtime_tmpdir=None, **opcoes)
