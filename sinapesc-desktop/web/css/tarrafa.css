@@ -148,3 +148,29 @@
 .sb-ver { text-align: center; max-height: 74vh; overflow: auto; }
 .sb-ver img { max-width: 100%; border: 1px solid #C9D6DE; margin-bottom: 8px; }
 @media (max-width: 900px) { .sb-item { grid-template-columns: 20px 84px 1fr; } .sb-dono { grid-column: 3; } }
+
+/* Defeso em Massa */
+.ms-pacote, .ms-filtros, .ms-selecao { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.ms-pacote { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 12px 16px; margin-bottom: 10px; }
+.ms-pacote fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 13px; align-items: center; }
+.ms-pacote legend { float: left; font-weight: 600; font-size: 13px; margin-right: 2px; padding: 0; }
+.ms-lote { font-weight: 600; font-size: 13px; margin: 0; }
+.ms-pacote select, .ms-filtros select { padding: 8px 9px; border: 1px solid var(--border); border-radius: 5px; background: #fff; font: inherit; }
+.ms-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.ms-check input { width: 16px; height: 16px; margin: 0; }
+.ms-filtros input[type="search"] { flex: 1 1 320px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 5px; font: inherit; }
+.ms-fixo { position: sticky; top: 0; z-index: 5; background: #E7F0F7; padding: 10px 0 8px; }
+.ms-m { position: static; margin: 0 0 8px; }
+.ms-selecao .btn-primary { margin-left: auto; }
+.ms-li { display: grid; grid-template-columns: 20px minmax(200px, 1fr) auto auto; gap: 14px; align-items: center; background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin: 0 0 7px; cursor: pointer; font-weight: 400; }
+.ms-li.on { border-color: var(--accent); background: #F5FAFE; }
+.ms-li > input { width: 18px; height: 18px; margin: 0; }
+.ms-quem b { display: block; font-size: 14.5px; } .ms-quem small { color: #5B6B7C; font-size: 12.5px; }
+.ms-li .tf-tags { justify-content: flex-end; max-width: 430px; }
+.ms-bt { display: flex; gap: 6px; justify-content: flex-end; }
+.ms-arqs { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 4px 18px; margin: 10px 0; }
+.ms-arq { display: grid; grid-template-columns: 52px 1fr auto; gap: 14px; align-items: center; padding: 13px 0; border-top: 1px solid var(--border); }
+.ms-arq:first-child { border-top: 0; }
+.ms-arq small { display: block; color: #5B6B7C; margin-top: 2px; }
+.ms-ic { width: 50px; height: 46px; border: 1px solid var(--border); border-radius: 4px; background: #F4F7F8; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #4A6275; }
+@media (max-width: 980px) { .ms-li { grid-template-columns: 20px 1fr auto; } .ms-li .tf-tags { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; max-width: none; } }

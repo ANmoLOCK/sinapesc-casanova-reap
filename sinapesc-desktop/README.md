@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.8** — Documentos em Lote: guarda uma pilha de documentos escaneados, cada um na ficha certa.
+**v2.1.0.9** — Defeso em Massa: o pacote de muitos pescadores de uma vez.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.8.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.8/SinapescREAP-Windows-v2.1.0.8.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.9.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.9/SinapescREAP-Windows-v2.1.0.9.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -68,7 +68,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.8.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.8/SinapescREAP-Windows-v2.1.0.8.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.9.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.9/SinapescREAP-Windows-v2.1.0.9.zip)
 
 ## Estrutura
 
@@ -82,6 +82,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 | `web/js/masks.js` | Máscaras CPF/nome compartilhadas (REAP / Defeso / RGP) |
 | `controle/tarrafa.py`, `recadastramento.py` | Ficha única do pescador |
 | `controle/leitor_documento.py`, `dados_documento.py` | Lê PDF e foto de documento (leitor do Windows) |
+| `controle/defeso_massa.py` | Defeso em Massa |
 | `controle/sambura.py` | Documentos em Lote: pilha de documentos |
 | `controle/foto_*.py` | Foto do pescador: achar, tirar risco, luz, cor e fundo branco |
 | `sheets/` | Cliente e serviço Google Sheets |

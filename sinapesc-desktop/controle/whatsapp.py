@@ -132,6 +132,16 @@ def mensagem_entrada_defeso(
     return "\n".join(linhas) + "\n" + _rodape(contato)
 
 
+def mensagem_documentos_defeso(*, nome: str, faltam: Sequence[str], lote: str = "", contato: str = "") -> str:
+    itens = [str(x) for x in faltam if str(x).strip()]
+    lista = itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1] if itens else "conferir os documentos"
+    return (
+        f"Olá, {primeiro_nome(nome)}! Aqui é do Sinapesc.\n\n"
+        f"Para dar entrada no seu seguro-defeso{f' ({lote})' if lote else ''} ainda falta: *{lista}*.\n\n"
+        f"Traga ao sindicato o quanto antes, para não perder o prazo.{_rodape(contato)}"
+    )
+
+
 def mensagem_parcela(*, nome: str, numero: int, data: str, lote: str = "", contato: str = "") -> str:
     d = parse_data(data)
     quando = data_br(d) if d else str(data or "").strip()

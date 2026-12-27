@@ -334,8 +334,12 @@ def preencher_pdf(
     *,
     fonte_id: str = "allura",
     size: float = 0.0,
+    destino: Optional[Path] = None,
 ) -> Path:
-    """Gera PDF do modelo oficial com texto azul (letra de mão quando aplicável)."""
+    """Gera PDF do modelo oficial com texto azul (letra de mão quando aplicável).
+
+    ``destino``: grava ali e não mexe nas declarações já geradas do pescador.
+    """
     try:
         import pymupdf as fitz
     except ImportError as exc:  # pragma: no cover
@@ -392,6 +396,11 @@ def preencher_pdf(
                 size=want,
                 center=center,
             )
+
+    if destino is not None:
+        doc.save(destino)
+        doc.close()
+        return destino
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", (ficha.nome or "pescador"))[:40].strip("-") or "pescador"

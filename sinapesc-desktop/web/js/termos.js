@@ -76,6 +76,13 @@
       ["Cota", "A pilha inteira gasta cerca de 10 chamadas, seja de 1 ou de 300 pescadores."],
       ["Documento trocado", "O antigo não é apagado: vai para a pasta «anteriores», dentro da pasta do pescador."],
     ], "Arquivos: pasta de anexos do pescador. Planilha Defeso: abas <b>Defeso</b>, <b>Recadastramento</b> e <b>DefesoAuditoria</b>."],
+    massa: ["Defeso em Massa", [
+      ["Completo", "Tem no computador os arquivos do pacote e, na ficha, tudo o que a declaração pede: RG, endereço, número, bairro, município, UF e CEP."],
+      ["Em outro computador", "A planilha marca como entregue, mas o arquivo não está na pasta de anexos daqui."],
+      ["Gerado em", "Tirado da Auditoria do Defeso. Conta também o «Juntar PDF» feito pela ficha."],
+      ["Partes", "Um arquivo de imprimir a cada 50 pescadores, para a impressora não travar."],
+      ["Cota", "4 leituras para abrir e 2 chamadas para gerar, seja de 1 ou de 300."],
+    ], "PDFs neste computador, na pasta <b>defeso-em-massa</b>. Na planilha, só a aba <b>DefesoAuditoria</b>."],
     config: ["Configurações", [
       ["ID da planilha", "Código no endereço da planilha. Deve ser igual em todos os computadores."],
       ["Conta de serviço", "Usuário-robô do Google que o programa usa. O arquivo JSON é a chave dele."],

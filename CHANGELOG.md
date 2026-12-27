@@ -6,6 +6,27 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.9] — 2026-12-27 — Defeso em Massa
+
+**Tag:** [`v2.1.0.9`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.9)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.9/SinapescREAP-Windows-v2.1.0.9.zip
+
+**Defeso em Massa**
+
+- Gera o pacote (declaração, identidade, carteira de pesca e CAF) de muitos pescadores de uma vez. É o «Juntar PDF» da ficha, para o lote inteiro
+- Mostra quem está completo, quem falta documento e quem falta dado na ficha
+- Pesquisa por nome, CPF, telefone ou município. A seleção não se perde ao pesquisar
+- Sai um PDF por pescador, os arquivos para imprimir em partes de 50 e a lista de assinatura
+- Quem falta documento: aviso pronto no WhatsApp, um por um, e lista para imprimir
+- Mostra em que dia o pacote de cada um já foi gerado
+- Documento que não abre deixa só aquele pescador de fora, e o programa avisa
+
+**Corrigido**
+
+- Foto de documento tirada com o celular em pé saía deitada no pacote PDF
+
+---
+
 ## [v2.1.0.8] — 2026-12-27 — Documentos em Lote
 
 **Tag:** [`v2.1.0.8`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.8)  

@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.8 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.8/SinapescREAP-Windows-v2.1.0.8.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.9 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.9/SinapescREAP-Windows-v2.1.0.9.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,10 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.9
+
+- **Defeso em Massa**: escolha o lote, pesquise e selecione os pescadores, e o programa gera a declaração e junta os documentos de todos de uma vez.
 
 ## Novidades da v2.1.0.8
 
@@ -48,6 +52,7 @@ Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORI
 | **Abrir REAP** | Sócios, meses do REAP, pendências, relatório, backup e pedidos da diretoria |
 | **Informe Mensal** | REAP mês a mês por sócio, com tabela e PDF |
 | **Documentos em Lote** | Guarda uma pilha de documentos escaneados, cada um na ficha certa |
+| **Defeso em Massa** | O pacote do seguro-defeso de muitos pescadores de uma vez |
 | **Defeso Fácil** | Ficha, declaração, anexos no Google Drive, leitura dos documentos, foto, parcelas e lotes |
 | **Consulta RGP** | Cadastro e situação do RGP no MPA, um por um ou em lote |
 | **EmitirDec** | Declaração de residência e declaração de filiação em PDF |
@@ -71,6 +76,7 @@ https://anmolock.github.io/sinapesc-casanova-reap
 | Ligar com o Google | [`COMO_INTEGRAR_API`](./sinapesc-desktop/COMO_INTEGRAR_API.md) |
 | Defeso Fácil | [`DEFESO-FACIL`](./docs/DEFESO-FACIL.md) |
 | Documentos em Lote | [`DOCUMENTOS-EM-LOTE`](./docs/DOCUMENTOS-EM-LOTE.md) |
+| Defeso em Massa | [`DEFESO-EM-MASSA`](./docs/DEFESO-EM-MASSA.md) |
 | Informe Mensal | [`INFORME-MENSAL`](./docs/INFORME-MENSAL.md) |
 | Publicar o site | [`COMO_PUBLICAR_SITE`](./COMO_PUBLICAR_SITE.md) |
 

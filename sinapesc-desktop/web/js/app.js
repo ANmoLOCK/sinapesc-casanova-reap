@@ -646,7 +646,7 @@
 
   function isSecretariaScreen(screen) {
     return ![
-      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura",
+      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa",
     ].includes(screen || "");
   }
 
@@ -697,6 +697,8 @@
     if (push && state.screen && state.screen !== screen) {
       state.navHistory.push(state.screen);
     }
+    if (screen !== "defeso_ficha" || state.screen !== "massa") state.fichaVoltaPara = "";
+    else state.fichaVoltaPara = "massa";
     state.screen = screen;
     if (["home", "login", "tarrafa"].includes(screen)) { state.tarrafaAlvo = null; tarrafaRetorno(null); }
     window.SinapescTermos?.fechar();
@@ -790,7 +792,7 @@
         state.screen === "defeso_ficha" ? "← Voltar" : "← Módulos",
         "btn-outline",
         () => {
-          if (state.screen === "defeso_ficha") navigate("defeso", { push: false });
+          if (state.screen === "defeso_ficha") navigate(state.fichaVoltaPara || "defeso", { push: false });
           else navigate("home", { push: false });
         }
       ));
@@ -801,7 +803,7 @@
       return;
     }
 
-    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura"].includes(state.screen)) {
+    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa"].includes(state.screen)) {
       headerActions.appendChild(mkBtn("← Módulos", "btn-outline", () => navigate("home", { push: false })));
       if (state.loggedIn) {
         headerActions.appendChild(mkBtn("Sair", "btn-outline", doLogout));
@@ -849,6 +851,7 @@
     window.SinapescTermos?.permitir(false);
     window.SinapescTarrafa?.esquecer();
     window.SinapescSambura?.esquecer();
+    window.SinapescMassa?.esquecer();
     tarrafaRetorno(null);
     state.homeBusca = "";
     state.pedidos = [];
@@ -893,6 +896,7 @@
       informe_mensal: renderInformeMensal,
       tarrafa: () => window.SinapescTarrafa.render(),
       sambura: () => window.SinapescSambura.render(),
+      massa: () => window.SinapescMassa.render(),
     };
     (fns[state.screen] || renderHome)();
   }
@@ -971,6 +975,7 @@
           <div class="home-card-actions">
             <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
             ${state.podeEditar ? '<button type="button" class="btn btn-primary" id="go-sambura" title="Guarda uma pilha de documentos escaneados, cada um na ficha certa">Documentos em Lote</button>' : ""}
+            <button type="button" class="btn btn-primary" id="go-massa" title="Gera a declaração e junta os documentos de muitos pescadores de uma vez">Defeso em Massa</button>
           </div>
         </div>
         <div class="home-card">
@@ -1004,6 +1009,11 @@
     }
     if (window.SinapescAtualizacao) window.SinapescAtualizacao.aoAbrirHome();
     $("#go-tarrafa-q").addEventListener("input", (e) => { state.homeBusca = e.target.value; });
+    $("#go-massa")?.addEventListener("click", () => {
+      if (!requireLogin("home")) return;
+      if (!podeModulo("defeso")) { toast("Seu usuário não tem acesso a este módulo."); return; }
+      navigate("massa");
+    });
     $("#go-sambura")?.addEventListener("click", () => {
       if (!requireLogin("home")) return;
       if (!podeModulo("defeso")) { toast("Seu usuário não tem acesso a este módulo."); return; }
@@ -3664,7 +3674,7 @@
       const x = comTel[i];
       box.innerHTML = `
         <p class="wa-para">${i + 1} de ${comTel.length}: <strong>${esc(x.nome)}</strong> · ${esc(x.telefone)}</p>
-        <p class="card-cpf">${esc(x.numero)}ª parcela em ${esc(x.data_br)}${x.lote ? ` · ${esc(x.lote)}` : ""}</p>`;
+        <p class="card-cpf">${x.detalhe ? esc(x.detalhe) : `${esc(x.numero)}ª parcela em ${esc(x.data_br)}${x.lote ? ` · ${esc(x.lote)}` : ""}`}</p>`;
     };
     backdrop.querySelector("#wa-seq-pular").addEventListener("click", () => { i += 1; pinta(); });
     backdrop.querySelector("#wa-seq-abrir").addEventListener("click", async () => {
@@ -3672,7 +3682,7 @@
       if (!x) return;
       const r = await whatsappAbrir({
         telefone: x.telefone, texto: x.mensagem, person_id: x.person_id, nome: x.nome,
-        origem: `parcela ${x.numero} (${x.data_br})`,
+        origem: x.origem || `parcela ${x.numero} (${x.data_br})`,
       });
       if (r) { i += 1; pinta(); }
     });
@@ -4169,7 +4179,7 @@
         </div>
       </div>
     `);
-    $("#df-back").addEventListener("click", () => navigate("defeso", { push: false }));
+    $("#df-back").addEventListener("click", () => navigate(state.fichaVoltaPara || "defeso", { push: false }));
     $("#df-foto").addEventListener("click", () => window.SinapescFoto.abrir($("#df-id")?.value || ""));
     $("#df-ler-docs").addEventListener("click", () => api("ler_documentos_defeso", $("#df-id")?.value || ""));
     state.defesoBase = null;
@@ -6114,6 +6124,13 @@
     window.sinapescFichaGravada = (campos) => Object.entries(campos).forEach(([k, v]) => { if (v && state.defesoBase) state.defesoBase[k] = v; });
     window.sinapescConfirm = confirmModal;
     window.sinapescAbrirTarrafa = goTarrafa;
+    window.sinapescWhatsApp = openWhatsAppModal;
+    window.sinapescAvisarEmSequencia = avisarEmSequencia;
+    window.sinapescLetraDeclaracao = openDefesoFonteModal;
+    window.sinapescAbrirFichaDefeso = (x) => {
+      state.defesoFicha = { person_id: x.person_id || "", cpf: x.cpf, ficha_id: x.id };
+      navigate("defeso_ficha");
+    };
     window.sinapescNovoSocio = (dados) => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
       openPessoaModal(null, dados);

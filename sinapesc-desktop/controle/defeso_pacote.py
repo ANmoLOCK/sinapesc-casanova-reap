@@ -98,7 +98,17 @@ def _append_image(dest: Any, src: Path) -> int:
     rect = page.rect
     margin = 24
     box = fitz.Rect(margin, margin, rect.width - margin, rect.height - margin)
-    page.insert_image(box, filename=str(src), keep_proportion=True)
+    if src.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+        # respeita o «em pé» que o celular marca na foto: sem isso ela saía deitada
+        import io
+
+        from controle.leitor_documento import abrir_foto
+
+        buf = io.BytesIO()
+        abrir_foto(src.read_bytes()).convert("RGB").save(buf, "JPEG", quality=90)
+        page.insert_image(box, stream=buf.getvalue(), keep_proportion=True)
+    else:
+        page.insert_image(box, filename=str(src), keep_proportion=True)
     return 1
 
 

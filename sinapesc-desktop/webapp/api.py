@@ -254,6 +254,7 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._recad_service: Any = None
+        self._massa: Dict[str, Any] = {}  # geração em andamento do Defeso em Massa
         self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
         self._meses_lock = threading.Lock()
@@ -520,6 +521,8 @@ class SinapescApi:
                 pass
         self._set_sessao(None)
         self._foto = {}
+        self._massa["parar"] = True
+        self._massa = {}
         self._sambura = {}  # a leitura em andamento percebe que a pilha mudou e para
         self._service = None
         self._defeso_service = None
@@ -3211,6 +3214,156 @@ class SinapescApi:
             return _data_url(arq.read_bytes()) if arq.is_file() else ""
         except (OSError, ValueError):
             return ""
+
+    # ---- Defeso em Massa ----------------------------------------------------
+
+    def _exigir_defeso(self) -> None:
+        if not self._logged_in:
+            raise SheetsConfigError("Faça login.")
+        if not self._pode_modulo("defeso"):
+            raise SheetsConfigError("Seu usuário não tem acesso ao Defeso Fácil.")
+
+    def defeso_massa_abrir(self, atualizar: bool = False) -> Dict[str, Any]:
+        """Todas as fichas com o que cada uma tem, o que falta e quando o pacote foi gerado."""
+        from controle import defeso_massa as dm
+        from controle.lotes import LOTE_DEFESO_PADRAO, lotes_efetivos, ordenar_lotes
+        from controle.whatsapp import telefone_legivel
+
+        try:
+            self._exigir_defeso()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+
+        def work():
+            cfg = load_config()
+            defeso = self._ensure_defeso()
+            fichas = defeso.listar()
+            pessoas: Dict[str, Any] = {}
+            try:
+                pessoas = {only_digits(p.cpf): p for p in self._ensure_service().get_all_pessoas()}
+            except Exception as exc:  # noqa: BLE001 — sem o REAP só falta o telefone de lá
+                _log_erro_silencioso("massa reap", exc)
+            gerado: Dict[str, str] = {}
+            try:
+                for e in defeso.auditoria.listar():  # do mais novo para o mais antigo
+                    if e.acao == "defeso_pacote" and e.person_id:
+                        gerado.setdefault(e.person_id, str(e.em)[:10])
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("massa auditoria", exc)
+            itens, lotes = [], {}
+            for f in fichas:
+                p = pessoas.get(only_digits(f.cpf))
+                do_lote = lotes_efetivos(f.lotes)
+                for nome in do_lote:
+                    lotes[nome] = lotes.get(nome, 0) + 1
+                itens.append({
+                    "id": f.id, "person_id": f.person_id, "cpf": only_digits(f.cpf), "cpf_formatado": format_cpf(f.cpf),
+                    "nome": display_nome(f.nome), "lotes": do_lote,
+                    "telefone": telefone_legivel((getattr(p, "telefone", "") if p else "") or f.telefone_reap or f.telefone),
+                    "municipio": str((getattr(p, "municipio", "") if p else "") or f.municipio or "").strip(),
+                    "entrada": entrada_confirmada_flag(f), "gerado": gerado.get(f.person_id or f.id, ""),
+                    **dm.situacao(f, cfg),
+                })
+            try:
+                atual = str(self._ensure_service().lotes_config()["defeso_atual"])
+            except Exception:  # noqa: BLE001
+                atual = LOTE_DEFESO_PADRAO
+            itens.sort(key=lambda x: x["nome"].casefold())
+            return {
+                "itens": itens, "lotes": [{"nome": n, "total": lotes[n]} for n in ordenar_lotes(list(lotes))],
+                "atual": atual if atual in lotes else (ordenar_lotes(list(lotes)) or [atual])[0], "por_parte": dm.POR_PARTE,
+            }
+
+        return self._run_async("defeso_massa", _para_tela(work, atualizar), "Conferindo as fichas…")
+
+    def defeso_massa_gerar(self, payload: Any = None) -> Dict[str, Any]:
+        """ids das fichas, itens do pacote, lote e frente_verso. Roda em segundo plano."""
+        from controle import defeso_massa as dm
+
+        try:
+            self._exigir_defeso()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        data = self._payload_dict(payload)
+        ids = {str(i) for i in data.get("ids") or []}
+        itens = [i for i in dm.ITENS if i in (data.get("itens") or [])]
+        lote = str(data.get("lote") or "Defeso").strip()[:60]
+        if not ids:
+            return err("Selecione pelo menos um pescador.")
+        if not itens:
+            return err("Marque o que vai no pacote.")
+        if self._massa.get("ocupada"):
+            return err("Já há uma geração em andamento.")
+        trabalho: Dict[str, Any] = {"ocupada": True, "parar": False}
+        self._massa = trabalho
+
+        def gerar() -> None:
+            try:
+                cfg = load_config()
+                defeso = self._ensure_defeso()
+                fichas = [f for f in defeso.listar() if f.id in ids]  # dados da hora, não os da tela
+                if not fichas:
+                    raise ValueError("As fichas escolhidas não existem mais. Clique em Atualizar.")
+                r = dm.gerar(
+                    fichas, itens=itens, lote=lote, fonte=normalize_fonte(str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)),
+                    cfg=cfg, org=ORG_FULL, frente_verso=bool(data.get("frente_verso")),
+                    andar=lambda n, t, nome: self._massa is trabalho and self._dispatch("massa_andando", ok({"feito": n, "total": t, "nome": nome})),
+                    parar=lambda: trabalho["parar"] or self._fechando_agora(),
+                )
+                feitos = r.pop("feitos")
+                if feitos:
+                    try:
+                        with defeso.auditoria.agrupar():
+                            for f in feitos:
+                                defeso._auditar(f, "defeso_pacote", f"Defeso em Massa: gerou o pacote de {f.nome} ({lote})")
+                    except Exception as exc:  # noqa: BLE001
+                        _log_erro_silencioso("massa auditoria", exc)
+                hoje = datetime.now().strftime("%Y-%m-%d")
+                if self._massa is trabalho:  # saiu do programa: o próximo usuário não recebe
+                    self._dispatch("massa_pronta", ok({**r, "gerados": [f.id for f in feitos], "hoje": hoje, "lote": lote}))
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("defeso em massa", exc)
+                if self._massa is trabalho:
+                    self._dispatch("massa_pronta", err(f"Não consegui gerar: {str(exc)[:200]}"))
+            finally:
+                trabalho["ocupada"] = False
+
+        threading.Thread(target=gerar, daemon=True).start()
+        return ok(pending=True, op="massa_pronta")
+
+    def defeso_massa_parar(self) -> Dict[str, Any]:
+        self._massa["parar"] = True
+        return ok()
+
+    def defeso_massa_pendencias(self, payload: Any = None) -> Dict[str, Any]:
+        """Lista de quem falta, para imprimir."""
+        from controle import defeso_massa as dm
+        from controle.relatorio import pasta_relatorios
+
+        try:
+            self._exigir_defeso()
+            data = self._payload_dict(payload)
+            linhas = data.get("linhas") or []
+            if not linhas:
+                return err("Ninguém nesta lista.")
+            destino = pasta_relatorios() / f"defeso-pendencias-{datetime.now():%Y%m%d_%H%M%S}.html"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(dm.html_pendencias(linhas, lote=str(data.get("lote") or ""), org=ORG_FULL), encoding="utf-8")
+            _abrir_no_navegador(destino)
+        except (SheetsConfigError, OSError) as exc:
+            return err(str(exc))
+        return ok(path=str(destino))
+
+    def defeso_massa_mensagens(self, payload: Any = None) -> Dict[str, Any]:
+        """Texto do WhatsApp de cada um: [{nome, faltam}] na mesma ordem."""
+        from controle import whatsapp as wa
+
+        data = self._payload_dict(payload)
+        contato = self._whatsapp_contato()
+        return ok({"textos": [
+            wa.mensagem_documentos_defeso(nome=str(x.get("nome") or ""), faltam=x.get("faltam") or [], lote=str(data.get("lote") or ""), contato=contato)
+            for x in data.get("itens") or []
+        ]})
 
     # ---- Samburá: pilha de documentos ---------------------------------------
 
