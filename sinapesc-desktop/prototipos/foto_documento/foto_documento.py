@@ -65,8 +65,14 @@ def achar_rostos(img: Image.Image) -> List[Caixa]:
     cinza = metodo(t_bmp, "Convert", 2).Invoke(None, args(bmp, Enum.ToObject(t_fmt, 62)))  # Gray8
     det = esperar(metodo(t_det, "CreateAsync", 0).Invoke(None, None), t_det)
     op_met = metodo(t_det, "DetectFacesAsync", 1)
-    rostos = esperar(op_met.Invoke(det, args(cinza)), op_met.ReturnType.GetGenericArguments()[0])
-    caixas = [(int(r.FaceBox.X), int(r.FaceBox.Y), int(r.FaceBox.Width), int(r.FaceBox.Height)) for r in rostos]
+    t_lista = op_met.ReturnType.GetGenericArguments()[0]  # IList<DetectedFace>
+    rostos = esperar(op_met.Invoke(det, args(cinza)), t_lista)
+    t_conta = next(i for i in t_lista.GetInterfaces() if i.Name == "ICollection`1")
+    caixas = []
+    for i in range(int(t_conta.GetProperty("Count").GetValue(rostos, None))):
+        rosto = t_lista.GetProperty("Item").GetValue(rostos, args(i))
+        c = t_lista.GetGenericArguments()[0].GetProperty("FaceBox").GetValue(rosto, None)
+        caixas.append((int(c.X), int(c.Y), int(c.Width), int(c.Height)))
     mem.Dispose()
     return caixas
 
