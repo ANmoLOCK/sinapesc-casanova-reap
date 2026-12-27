@@ -57,8 +57,16 @@
   function mostraNovidades() {
     const info = S.info || {};
     const notas = String(info.notas || "").trim();
-    const linhas = notas
-      ? notas.split(/\r?\n/).filter((l) => l.trim()).map((l) => `<li>${esc(l.replace(/^[-*•\s]+/, ""))}</li>`).join("")
+    // Mostra só as mudanças (linhas com marcador "-"), sem o cabeçalho técnico
+    // do changelog (Tag, Download, links) nem a marcação de negrito/markdown.
+    const itens = notas
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => /^[-*•]\s+/.test(l))
+      .map((l) => l.replace(/^[-*•]\s+/, "").replace(/\*\*/g, "").replace(/`/g, "").trim())
+      .filter(Boolean);
+    const linhas = itens.length
+      ? itens.map((l) => `<li>${esc(l)}</li>`).join("")
       : "<li>Melhorias e correções.</li>";
     modal(`<div class="modal-head">Atualizar para a versão ${esc(info.versao || "")}</div>
       <div class="modal-body">
