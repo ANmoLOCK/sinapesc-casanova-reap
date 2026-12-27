@@ -160,7 +160,6 @@ def test_js_ui_usuarios_e_filtro() -> None:
     assert "pedir_exclusao" in js
     assert "decidir_exclusao" in js
     assert "reset_usuario_senha" in js
-    assert "Login online" in js or "aba Usuarios" in js
     im = (ROOT / "web" / "js" / "informe_mensal.js").read_text(encoding="utf-8")
     assert "im-aud-user" in im
     api = (ROOT / "webapp" / "api.py").read_text(encoding="utf-8")
@@ -256,7 +255,7 @@ def test_proxy_consulta_sem_senha() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.5"' in theme
+    assert 'APP_VERSION = "2.1.0.6"' in theme
 
 
 if __name__ == "__main__":

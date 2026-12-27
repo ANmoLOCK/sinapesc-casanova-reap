@@ -20,6 +20,7 @@ CHAVES = (
     "consulta_rgp_govbr_opcional",
     "public_site_url",
     "public_base_url",
+    "presidente_nome",
 )
 PREFIXO = "geral_"
 TAB = "Config"

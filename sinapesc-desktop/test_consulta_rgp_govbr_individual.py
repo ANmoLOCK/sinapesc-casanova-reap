@@ -88,7 +88,7 @@ def test_ui_lote_tem_campo_por_linha():
     assert "el-govbr" in js
     assert "Atualizar senha Gov.br do módulo" not in js
     app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert "Senha Gov.br deste sócio" in app
+    assert 'id="rgp-ed-govbr"' in app and 'id="rgp-det-govbr"' in app
     assert "Uma senha para o módulo" not in app
 
 

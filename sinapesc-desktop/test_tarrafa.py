@@ -1,0 +1,260 @@
+"""Tarrafa, Data do RGP, histórico, termos técnicos, medidor e preferências de tela."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+import config as cfgmod
+import ui  # noqa: F401  (evita import circular)
+import webapp.api as api_mod
+from controle import tarrafa as tf
+from controle import usuarios as um
+from controle.consulta_rgp import normalizar_data_rgp
+from google_falso import GoogleFalso
+
+um.PBKDF2_ROUNDS = 1000  # senha de teste: não precisa ser lenta
+G = GoogleFalso()
+G.instalar()
+CPF, OUTRO = "11144477735", "52998224725"
+ANO = datetime.now().year
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        G.db.clear()
+        G.fora_do_ar.clear()
+        self.pasta = Path(tempfile.mkdtemp())
+        antes = cfgmod.app_data_dir, cfgmod.exe_dir
+        cfgmod.app_data_dir = cfgmod.exe_dir = lambda: self.pasta
+        self.addCleanup(lambda: setattr(cfgmod, "app_data_dir", antes[0]))
+        self.addCleanup(lambda: setattr(cfgmod, "exe_dir", antes[1]))
+        cfgmod.save_config({**cfgmod.load_config(), "spreadsheet_id": "REAP", "defeso_spreadsheet_id": "DEFESO",
+                            "consulta_rgp_spreadsheet_id": "RGP", "service_account_email": "x", "private_key": "y",
+                            "admin_email": "adm@x.org", "admin_password": "segredo12"})
+        self.api = api_mod.SinapescApi()
+        # salvar configurações regrava o config.js do site: o teste não pode tocar nele
+        self.api._sync_site_config_js = lambda *_a: None
+        self.eventos: list = []
+
+        def direto(op, work, busy=""):
+            try:
+                self.eventos.append((op, {"ok": True, "data": work()}))
+            except Exception as exc:  # noqa: BLE001
+                self.eventos.append((op, {"ok": False, "error": str(exc)}))
+            return {"ok": True}
+
+        self.api._run_async = direto
+        self.assertTrue(self.api.login("adm@x.org", "segredo12")["ok"])
+        self.ok(self.api.save_pessoa({"nome": "José Araújo da Silva", "cpf": CPF, "municipio": "Casa Nova", "telefone": "74999990000"}))
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "José Araújo da Silva", "cpf": CPF, "data_rgp": "14/03/2019", "govbr_senha": "senhaGov1"}))
+
+    def ok(self, resposta=None) -> dict:
+        self.assertTrue(resposta is None or resposta["ok"], resposta)
+        self.assertTrue(self.eventos[-1][1]["ok"], self.eventos[-1])
+        return self.eventos[-1][1]["data"]
+
+    def entrar_como(self, **kw) -> None:
+        dados = {"nome": "Maria", "email": "maria@x.org", "senha": "senha-forte1", "papel": "operador", **kw}
+        self.ok(self.api.create_usuario(json.dumps(dados)))
+        self.api.logout()
+        r = self.api.login("maria@x.org", "senha-forte1")
+        self.assertTrue(r["ok"], r)
+
+    def reg(self) -> dict:
+        self.ok(self.api.load_consulta_rgp())
+        return next(x for x in self.eventos[-1][1]["data"]["itens"] if x["cpf"] == CPF)
+
+
+class DataEHistorico(Base):
+    def test_data_do_rgp(self) -> None:
+        self.assertEqual([normalizar_data_rgp(v) for v in ("14/03/2019", "14032019", "2019-03-14", "")],
+                         ["14/03/2019", "14/03/2019", "14/03/2019", ""])
+        for ruim in ("31/02/2019", "14/03", "abc", "01/01/2999"):
+            with self.assertRaises(ValueError):
+                normalizar_data_rgp(ruim)
+        self.assertEqual(self.reg()["data_rgp"], "14/03/2019")
+        self.assertEqual(G.aba("RGP", "ConsultaRGP")[0][20], "dataRgp")
+
+    def test_editar_outra_coisa_nao_apaga_a_data_nem_a_senha(self) -> None:
+        r = self.reg()
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({"id": r["id"], "nome": r["nome"], "cpf": CPF, "municipio": "Remanso"})))
+        self.ok(self.api.importar_lote_consulta_rgp(json.dumps([{"nome": "José Araújo da Silva", "cpf": CPF, "municipio": "Sobradinho"}])))
+        r = self.reg()
+        self.assertEqual((r["data_rgp"], r["govbr_senha"], r["municipio"]), ("14/03/2019", "senhaGov1", "Sobradinho"))
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({"id": r["id"], "nome": r["nome"], "cpf": CPF, "data_rgp": ""})))
+        self.assertEqual(self.reg()["data_rgp"], "")
+
+    def test_apagar_uma_linha_e_tudo(self) -> None:
+        r = self.reg()
+        self.ok(self.api.importar_lote_consulta_rgp(json.dumps([{"nome": "José Araújo da Silva", "cpf": CPF, "telefone": "7488"}])))
+        velho = r["timeline"]
+        r = self.reg()
+        self.assertEqual(len(r["timeline_items"]), 2)
+        t = r["timeline_items"][0]
+        self.ok(self.api.excluir_historico_consulta_rgp(json.dumps({"id": r["id"], "item": f"{t['em']}|{t['ator']}|{t['evento']}"})))
+        self.assertEqual(len(self.reg()["timeline_items"]), 1)
+        self.ok(self.api.excluir_historico_consulta_rgp(json.dumps({"id": r["id"]})))
+        depois = self.reg()
+        self.assertEqual((depois["timeline_items"], depois["data_rgp"], depois["govbr_senha"]), ([], "14/03/2019", "senhaGov1"))
+        # outra tela, aberta antes, não traz o histórico apagado de volta
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({"id": r["id"], "nome": r["nome"], "cpf": CPF, "timeline": velho})))
+        self.assertEqual(self.reg()["timeline_items"], [])
+        texto = json.dumps(G.aba("RGP", "Auditoria"), ensure_ascii=False)
+        self.assertIn("Apagou o histórico inteiro", texto)
+        self.assertNotIn("senhaGov1", texto)
+
+    def test_leitura_nao_apaga(self) -> None:
+        r = self.reg()
+        self.entrar_como(papel="leitura")
+        self.assertFalse(self.api.excluir_historico_consulta_rgp(json.dumps({"id": r["id"]}))["ok"])
+        self.assertTrue(self.reg()["timeline_items"])
+
+
+class Ficha(Base):
+    def ficha(self, cpf: str = CPF) -> dict:
+        self.api.load_tarrafa_ficha(cpf)
+        return self.ok()
+
+    def test_busca_junta_os_modulos_pelo_cpf(self) -> None:
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "Só No Rgp", "cpf": OUTRO}))
+        d = self.ok(self.api.load_tarrafa())
+        self.assertEqual([x["cpf"] for x in d["itens"]], [CPF, OUTRO])
+        jose, so = d["itens"]
+        self.assertTrue(jose["reap"] and jose["rgp"] and jose["defeso"])
+        self.assertTrue(so["rgp"] and not so["reap"] and not so["defeso"])
+        self.assertNotIn("senhaGov1", json.dumps(d))
+
+    def test_ficha_completa_sem_senha(self) -> None:
+        self.ok(self.api.toggle_mes(self.ficha()["person_id"], ANO, "mar", True))
+        self.ok(self.api.gerar_informe_mes(json.dumps({"person_id": self.ficha()["person_id"], "ano": ANO, "mes": "mar"})))
+        f = self.ficha()
+        self.assertEqual((f["rgp"]["data_rgp"], f["rgp"]["tem_senha"]), ("14/03/2019", True))
+        self.assertTrue(f["reap"]["meses"]["mar"] and "abr" in f["reap"]["faltam"])
+        self.assertEqual((f["informe"]["gerados"], f["informe"]["total"]), (1, 8))
+        self.assertGreater(f["informe"]["kg"], 0)
+        self.assertEqual(len(f["defeso"]["documentos"]), 3)
+        self.assertNotIn("senhaGov1", json.dumps(f))
+        self.api.load_tarrafa_ficha("39053344705")
+        self.assertIn("não encontrado", self.eventos[-1][1]["error"])
+
+    def test_declaracoes_emitidas(self) -> None:
+        self.api._auditar_modulo("emitir_dec", "emitir_dec", "Emitiu Declaração de Residência de José (CPF 111.444.777-35)", nome="José")
+        d = self.ficha()["declaracoes"]
+        self.assertTrue(d["residencia"] and not d["filiacao"], d)
+
+    def test_so_le(self) -> None:
+        self.ficha()
+        n = len(G.chamadas)
+        self.ficha()
+        self.api.load_tarrafa()
+        self.assertEqual(set(G.chamadas[n:]), {"GET"})
+
+    def test_respeita_os_modulos_do_usuario(self) -> None:
+        self.entrar_como(modulos=["reap"])
+        f = self.ficha()
+        self.assertIsNone(f["rgp"])
+        self.assertIsNone(f["defeso"])
+        self.assertFalse(f["modulos"]["consulta_rgp"])
+        self.assertNotIn("14/03/2019", json.dumps(f))
+
+    def test_imprimir(self) -> None:
+        abertos: list = []
+        antes = api_mod._abrir_no_navegador, api_mod._mostrar_na_pasta
+        api_mod._abrir_no_navegador = api_mod._mostrar_na_pasta = abertos.append
+        self.addCleanup(lambda: setattr(api_mod, "_abrir_no_navegador", antes[0]))
+        self.addCleanup(lambda: setattr(api_mod, "_mostrar_na_pasta", antes[1]))
+        pasta = tf.pasta_fichas
+        tf.pasta_fichas = lambda: self.pasta
+        self.addCleanup(lambda: setattr(tf, "pasta_fichas", pasta))
+        self.assertTrue(self.api.save_settings({"presidente_nome": "Fulana  de Tal"})["ok"])
+        pedido = {"cpf": CPF, "secoes": ["dados", "rgp", "reap", "defeso", "assinatura"]}
+        self.ok(self.api.imprimir_tarrafa(json.dumps(pedido)))
+        html = Path(abertos[-1]).read_text(encoding="utf-8")
+        for esperado in ("14/03/2019", "Fulana de Tal", "Presidente", "FICHA DO PESCADOR", "window.print"):
+            self.assertIn(esperado, html)
+        for proibido in ("senhaGov1", "Secretaria", "Informe Mensal"):
+            self.assertNotIn(proibido, html)
+        self.ok(self.api.imprimir_tarrafa(json.dumps({**pedido, "formato": "pdf"})))
+        import pymupdf
+
+        pdf = pymupdf.open(abertos[-1])
+        self.assertEqual(len(pdf), 1)
+        self.assertIn("14/03/2019", pdf[0].get_text())
+        self.assertLess(Path(abertos[-1]).stat().st_size, 300_000)
+        self.assertFalse(self.api.imprimir_tarrafa(json.dumps({"cpf": CPF, "secoes": ["assinatura"]}))["ok"])
+        # planilha fora do ar: a ficha abre com aviso, mas o papel não sai errado
+        G.fora_do_ar.add("RGP")
+        self.assertEqual(self.ficha()["falhas"], ["Consulta RGP"])
+        n = len(abertos)
+        self.api.imprimir_tarrafa(json.dumps(pedido))
+        self.assertIn("Consulta RGP", self.eventos[-1][1]["error"])
+        self.assertEqual(len(abertos), n)
+
+    def test_html_escapa(self) -> None:
+        f = self.ficha()
+        f["nome"] = "<script>x</script>"
+        self.assertNotIn("<script>x", tf.montar_html(f, org_full="S", secoes=["dados"]))
+
+
+class TermosEPrefs(Base):
+    def test_opcao_por_operador(self) -> None:
+        self.assertTrue(self.api._sessao_payload()["pode_termos"])  # admin sempre
+        self.entrar_como()
+        self.assertFalse(self.api._sessao_payload()["pode_termos"])
+        self.assertFalse(self.api.medidor_cota()["ok"])
+        self.api.logout()
+        self.api.login("adm@x.org", "segredo12")
+        u = next(x for x in self.api._ensure_service().listar_usuarios() if x.email == "maria@x.org")
+        self.ok(self.api.update_usuario(json.dumps({"id": u.id, "nome": u.nome, "email": u.email, "papel": u.papel, "permissoes": [*u.permissoes, um.PERM_TERMOS]})))
+        self.api.logout()
+        r = self.api.login("maria@x.org", "senha-forte1")
+        self.assertTrue(r["pode_termos"] and r["pode_editar"], r)
+        self.assertFalse(r["pode_admin_usuarios"] or r["pode_excluir_direto"])
+        so_termos = um.Usuario(id="1", email="a@b", nome="", senha_hash="", papel="leitura", permissoes=["termos"], _perms_explicit=True)
+        self.assertFalse(so_termos.pode_escrever)
+
+    def test_medidor(self) -> None:
+        from sheets import medidor
+
+        antes = medidor.resumo()["sessao"]
+        medidor.registrar("GET", "https://sheets.googleapis.com/v4/x")
+        medidor.registrar("PUT", "https://sheets.googleapis.com/v4/x")
+        medidor.registrar("GET", "https://www.googleapis.com/drive/v3/files")
+        d = self.api.medidor_cota()["data"]
+        self.assertEqual((d["sessao"]["leituras"] - antes["leituras"], d["sessao"]["gravacoes"] - antes["gravacoes"]), (1, 1))
+        medidor._recentes.clear()
+        medidor._recentes.append((time.monotonic() - 61, True))
+        self.assertEqual(medidor.resumo()["minuto"], {"leituras": 0, "gravacoes": 0})
+
+    def test_preferencias_de_tela(self) -> None:
+        self.assertTrue(self.api.salvar_pref_tela("sinapesc_rel_defeso", '{"colunas":["nome"]}')["ok"])
+        self.assertTrue(self.api.salvar_pref_tela("sinapesc_sort", "az")["ok"])
+        self.assertFalse(self.api.salvar_pref_tela("sinapesc_lote_draft", "dados de pescador")["ok"])
+        novo = api_mod.SinapescApi()
+        self.assertEqual(novo.get_bootstrap()["data"]["prefs_tela"],
+                         {"sinapesc_rel_defeso": '{"colunas":["nome"]}', "sinapesc_sort": "az"})
+
+
+class WhatsAppLongo(Base):
+    def test_abre_com_resumo_quando_nao_cabe(self) -> None:
+        links: list = []
+        antes = api_mod.webbrowser.open
+        api_mod.webbrowser.open = links.append
+        self.addCleanup(lambda: setattr(api_mod.webbrowser, "open", antes))
+        base = {"telefone": "74999990000"}
+        r = self.api.abrir_whatsapp(json.dumps({**base, "texto": "x" * 3000, "texto_curto": "resumo"}))
+        self.assertTrue(r["resumido"] and r["com_texto"] and links[-1].endswith("text=resumo"), r)
+        r = self.api.abrir_whatsapp(json.dumps({**base, "texto": "x" * 3000}))
+        self.assertFalse(r["com_texto"] or r["resumido"])
+        r = self.api.abrir_whatsapp(json.dumps({**base, "texto": "oi", "texto_curto": "resumo"}))
+        self.assertTrue(links[-1].endswith("text=oi") and not r["resumido"])
+        time.sleep(0.2)
+
+
+if __name__ == "__main__":
+    unittest.main()

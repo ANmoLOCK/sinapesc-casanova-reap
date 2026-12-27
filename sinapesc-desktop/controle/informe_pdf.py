@@ -98,10 +98,13 @@ def gerar_pdf_pescador(
         import pymupdf as fitz
     except ImportError as exc:  # pragma: no cover
         raise ValueError("Biblioteca pymupdf não instalada. Atualize o EXE.") from exc
-    from ui.brand import asset_path
+    from controle.logo_leve import logo_png
 
-    logo = asset_path("logo.png")
-    archive = fitz.Archive(str(logo.parent)) if logo.exists() else None
+    logo = logo_png()
+    archive = None
+    if logo:
+        archive = fitz.Archive()
+        archive.add(logo, "logo.png")
     html_txt = montar_html_pescador(
         org_short=org_short, org_full=org_full, nome=nome, cpf=cpf, ano=ano, meses=meses,
         com_logo=archive is not None,

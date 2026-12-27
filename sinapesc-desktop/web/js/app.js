@@ -238,6 +238,95 @@
     state.podePedirExclusao = !!data.pode_pedir_exclusao;
     state.podeExcluirDireto = !!data.pode_excluir_direto || state.papel === "admin";
     state.podeSolicitar = !!data.pode_solicitar || state.papel === "admin";
+    window.SinapescTermos?.permitir(!!data.pode_termos);
+    window.sinapescPode = { editar: state.podeEditar, escrever: state.podeEscrever };
+  }
+
+  const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
+
+  /** Escolhas de tela: o navegador interno esquece ao fechar, então ficam no arquivo local. */
+  const PREFS = /^(sinapesc_sort|sinapesc\.emitirdec\.tamanho|sinapesc_tarrafa_secoes|sinapesc_rel_[a-z_]+)$/;
+  function ligarPrefs(salvas) {
+    if (window.sinapescPrefsLigadas) return;
+    window.sinapescPrefsLigadas = true;
+    const gravar = Storage.prototype.setItem;
+    Object.entries(salvas || {}).forEach(([k, v]) => {
+      if (PREFS.test(k)) try { gravar.call(localStorage, k, v); } catch (_e) { /* sem espaço */ }
+    });
+    state.sortMode = localStorage.getItem("sinapesc_sort") || state.sortMode;
+    Storage.prototype.setItem = function (k, v) {
+      gravar.call(this, k, v);
+      if (this === localStorage && PREFS.test(k)) api("salvar_pref_tela", String(k), String(v)).catch(() => {});
+    };
+  }
+
+  // ---- Tarrafa: abrir cada módulo já no pescador certo --------------------
+
+  function tarrafaRetorno(ficha) {
+    state.tarrafaFicha = ficha;
+    document.querySelector("#tf-volta")?.remove();
+    if (!ficha) return;
+    const el = document.createElement("div");
+    el.id = "tf-volta";
+    el.innerHTML = `<span>Aberto pela Tarrafa · <b>${esc(ficha.nome)}</b></span><button type="button">← Voltar à ficha</button>`;
+    el.querySelector("button").addEventListener("click", () => {
+      document.querySelectorAll(".modal-backdrop").forEach((m) => (m._close ? m._close(false) : m.remove()));
+      navigate("tarrafa", { push: false });
+      window.SinapescTarrafa.voltar();
+    });
+    document.querySelector("#app .header").before(el);
+  }
+
+  function goTarrafa(busca) {
+    if (!requireLogin("home")) return;
+    window.SinapescTarrafa.entrar(typeof busca === "string" ? busca : "");
+    navigate("tarrafa");
+  }
+
+  window.sinapescTarrafaIr = (modulo, ficha, editar) => {
+    const cpf = ficha.cpf;
+    const acesso = { emitirdec: "consulta_rgp", documentos: "defeso" }[modulo] || modulo;
+    if (!podeModulo(acesso)) { toast("Seu usuário não tem acesso a este módulo."); return; }
+    if (modulo === "emitirdec") {
+      window.SinapescEmitirDec.open(
+        { nome: ficha.nome, cpf: ficha.cpf_formatado, telefone: ficha.telefone, municipio: ficha.municipio },
+        { onAuditoria: state.podeAdminUsuarios ? openAuditoriaEmitirDec : null },
+      );
+      return;
+    }
+    state.tarrafaAlvo = { modulo, cpf, editar };
+    if (modulo === "reap") {
+      Object.assign(state, { search: ficha.cpf_formatado, adminLocalidade: "", reapFora: "", reapLote: "", reapLoteEscolhido: true, sortMode: "recent" });
+      if (ficha.person_id) state.expanded.add(ficha.person_id);
+      goReap();
+    } else if (modulo === "consulta_rgp") {
+      Object.assign(state, { consultaRgpSearch: ficha.cpf_formatado, consultaRgpFiltro: "", consultaRgpPeriodo: "", consultaRgpCruz: "", consultaRgpPage: 1, consultaRgpModTab: "consulta" });
+      goConsultaRgp();
+    } else if (modulo === "informe") {
+      goInformeMensal();
+    } else {
+      state.defesoFicha = { person_id: ficha.person_id || "", cpf, ficha_id: ficha.defeso?.id || "" };
+      navigate("defeso_ficha");
+    }
+    tarrafaRetorno(ficha);
+  };
+
+  /** Quando a lista do módulo chega, abre o pescador pedido pela Tarrafa. */
+  function tarrafaChegou(modulo) {
+    const alvo = state.tarrafaAlvo;
+    if (!alvo || alvo.modulo !== modulo) return;
+    state.tarrafaAlvo = null;
+    if (modulo === "reap" && alvo.editar) {
+      const p = state.pessoas.find((x) => chaveCpf(x.cpf_raw || x.cpf) === alvo.cpf);
+      if (p) openPessoaModal(p);
+    } else if (modulo === "consulta_rgp") {
+      const reg = state.consultaRgpItens.find((x) => chaveCpf(x.cpf) === alvo.cpf);
+      if (!reg) toast("Este pescador ainda não está na Consulta RGP. Use «Cadastrar sócio».", 5200);
+      else if (alvo.editar) openConsultaSocioModal(reg);
+      else openConsultaDetalheModal(reg, { tab: "resumo" });
+    } else if (modulo === "documentos") {
+      document.querySelector("#df-drive-hint")?.scrollIntoView({ block: "center" });
+    }
   }
 
   function podeModulo(mod) {
@@ -472,6 +561,7 @@
           <button type="button" class="btn btn-primary" data-modal-close="ok">Confirmar</button>
         </div>
       `);
+      backdrop.style.zIndex = "1090"; // por cima de qualquer janela já aberta
       backdrop._onClose = resolve;
     });
   }
@@ -522,7 +612,7 @@
 
   function isSecretariaScreen(screen) {
     return ![
-      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal",
+      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa",
     ].includes(screen || "");
   }
 
@@ -569,6 +659,8 @@
       state.navHistory.push(state.screen);
     }
     state.screen = screen;
+    if (["home", "login", "tarrafa"].includes(screen)) { state.tarrafaAlvo = null; tarrafaRetorno(null); }
+    window.SinapescTermos?.fechar();
     document.body.classList.toggle("screen-rgp", screen === "consulta_rgp");
     document.body.classList.toggle("screen-informe", screen === "informe_mensal");
     renderTabs(tab);
@@ -670,7 +762,7 @@
       return;
     }
 
-    if (state.screen === "consulta_rgp" || state.screen === "informe_mensal") {
+    if (["consulta_rgp", "informe_mensal", "tarrafa"].includes(state.screen)) {
       headerActions.appendChild(mkBtn("← Módulos", "btn-outline", () => navigate("home", { push: false })));
       if (state.loggedIn) {
         headerActions.appendChild(mkBtn("Sair", "btn-outline", doLogout));
@@ -713,6 +805,10 @@
     state.podePedirExclusao = false;
     state.podeExcluirDireto = false;
     state.podeSolicitar = false;
+    window.SinapescTermos?.permitir(false);
+    window.SinapescTarrafa?.esquecer();
+    tarrafaRetorno(null);
+    state.homeBusca = "";
     state.pedidos = [];
     state.pedidosCarregado = false;
     state.lotes = null;
@@ -753,6 +849,7 @@
       defeso_ficha: renderDefesoFicha,
       consulta_rgp: renderConsultaRgp,
       informe_mensal: renderInformeMensal,
+      tarrafa: () => window.SinapescTarrafa.render(),
     };
     (fns[state.screen] || renderHome)();
   }
@@ -811,15 +908,15 @@
       return;
     }
     setPage(`
-      <div class="hero">
-        <div class="hero-title">${esc(state.bootstrap?.org_short || "Sinapesc")}</div>
-        <div class="hero-sub">${esc(state.bootstrap?.org_full || "")}</div>
-        <div class="hero-tag">Sessão unificada · escolha o módulo</div>
-      </div>
       <div class="home-cards">
+        <div class="home-card home-tarrafa">
+          <div><h3>Tarrafa</h3><p>A ficha única do pescador: REAP, RGP, Defeso e documentos em uma tela só.</p></div>
+          <form id="go-tarrafa-form"><input type="search" id="go-tarrafa-q" placeholder="Nome, CPF ou telefone" value="${esc(state.homeBusca || "")}" aria-label="Buscar pescador" />
+            <button type="submit" class="btn btn-primary" id="go-tarrafa">Abrir ficha</button></form>
+        </div>
         <div class="home-card">
           <h3>Secretaria</h3>
-          <p>Cadastre sócios, marque REAPs e importe lotes na planilha Google. Informe Mensal gera o REAP de cada mês por sócio.</p>
+          <p>Cadastro de sócios, REAP do ano e REAP de cada mês.</p>
           <div class="home-card-actions">
             <button type="button" class="btn btn-primary" id="go-reap">Abrir REAP${pedidosPendentes("reap") ? ` <span class="notif-badge">${pedidosPendentes("reap")}</span>` : ""}</button>
             <button type="button" class="btn btn-primary" id="go-informe">Informe Mensal</button>
@@ -827,39 +924,46 @@
         </div>
         <div class="home-card">
           <h3>Defeso Fácil</h3>
-          <p>Ficha do pescador, declaração de residência e anexos na pasta do Google Drive.</p>
+          <p>Ficha do seguro-defeso, declaração e documentos.</p>
           <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
         </div>
         <div class="home-card">
-          <h3>Consulta &amp; QR</h3>
-          <p>Site público online (CPF) e QRs permanentes para imprimir na sede.</p>
-          <button type="button" class="btn btn-primary" id="go-lista">Abrir lista e QRs</button>
-        </div>
-        <div class="home-card">
           <h3>Módulo Consulta</h3>
-          <p>Planilha própria: cadastre nome, CPF, município, telefone e observação; consulte o RGP no MPA. EmitirDec emite a declaração de residência ou a de filiação, uma de cada vez.</p>
+          <p>Situação do RGP no MPA e emissão das declarações.</p>
           <div class="home-card-actions">
             <button type="button" class="btn btn-primary" id="go-consulta-rgp">Abrir Consulta RGP</button>
             <button type="button" class="btn btn-primary" id="go-emitirdec">EmitirDec</button>
           </div>
         </div>
+        <div class="home-card">
+          <h3>Consulta &amp; QR</h3>
+          <p>Consulta pública pelo CPF e QR Codes para imprimir.</p>
+          <button type="button" class="btn btn-primary" id="go-lista">Abrir lista e QRs</button>
+        </div>
         ${state.podeAdminUsuarios ? `
         <div class="home-card">
           <h3>Administração</h3>
-          <p>Só aparece para o admin. Cadastre quem pode entrar, bloqueie ou libere logins, troque senhas e aceite ou recuse pedidos de exclusão.</p>
+          <p>Quem pode entrar no programa e pedidos de exclusão.</p>
           <div class="home-card-actions">
             <button type="button" class="btn btn-primary" id="go-usuarios">Usuários</button>
             <button type="button" class="btn btn-primary" id="go-aprovacoes">Aprovações</button>
           </div>
         </div>` : ""}
       </div>
-      <div class="tip-box">Login único ativo (online, aba Usuarios): ${esc(state.adminNome || state.adminUser)} · papel <strong>${esc(state.papel || "—")}</strong>${state.podeEscrever ? "" : " · só leitura"}${state.podeExcluirDireto ? "" : (state.podePedirExclusao ? " · exclusão via aprovação" : "")}. Troque de módulo com ← Módulos. Use Sair para encerrar.${state.papel === "diretoria" ? "<br>Diretoria: no Abrir REAP clique em <strong>📨 Pedir REAP</strong> no sócio; no Defeso Fácil clique em <strong>📨 Pedir entrada no seguro</strong>. Os pedidos aparecem em Notificações." : ""}</div>
+      ${state.papel === "diretoria" ? `<div class="tip-box">Para pedir um REAP, use <strong>📨 Pedir REAP</strong> no sócio, em Abrir REAP. Para a entrada no seguro, use <strong>📨 Pedir entrada no seguro</strong> no Defeso Fácil.</div>` : ""}
     `);
     if (!state.pedidosCarregado) {
       state.pedidosCarregado = true;
       api("list_pedidos", "");
     }
     if (window.SinapescAtualizacao) window.SinapescAtualizacao.aoAbrirHome();
+    $("#go-tarrafa-q").addEventListener("input", (e) => { state.homeBusca = e.target.value; });
+    $("#go-tarrafa-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = state.homeBusca || "";
+      state.homeBusca = "";
+      goTarrafa(q);
+    });
     $("#go-reap").addEventListener("click", goReap);
     $("#go-informe").addEventListener("click", goInformeMensal);
     $("#go-defeso").addEventListener("click", goDefeso);
@@ -969,7 +1073,7 @@
     const res = await api("get_settings");
     const s = res.ok ? res.data : {};
     setPage(`
-      <h1 class="page-title">Configurações</h1>
+      <h1 class="page-title">Configurações ${ajuda("config")}</h1>
       <div class="form-panel" style="margin-top:10px">
         <label>ID da planilha Google (admin / API)</label>
         <input id="cfg-sheet" value="${esc(s.spreadsheet_id || "")}" />
@@ -983,16 +1087,17 @@
           <button type="button" class="btn btn-outline-dark btn-sm" id="cfg-defeso-pick">Escolher pasta…</button>
           <button type="button" class="btn btn-ghost btn-sm" id="cfg-defeso-open">Abrir pasta</button>
         </div>
-        <p class="page-sub" style="margin-top:-6px">Recomendado: pasta dentro do Google Drive instalado (ex. unidade D:). O EXE grava ali e o Drive sincroniza com a sua cota.</p>
+        <p class="page-sub" style="margin-top:-6px">Escolha uma pasta dentro do Google Drive deste computador.</p>
         <label>ID pasta Drive API (avançado / Shared Drive)</label>
         <input id="cfg-defeso-drive" value="${esc(s.defeso_drive_folder_id || "")}" placeholder="Só se usar Drive compartilhado via API" />
         <label>URL do site público (sem /consulta.html)</label>
         <input id="cfg-site" value="${esc(s.public_site_url || "")}" placeholder="https://anmolock.github.io/sinapesc-casanova-reap" />
-        <label>E-mail bootstrap (1º admin / fallback)</label>
+        <label>Nome da presidente (sai na ficha impressa)</label>
+        <input id="cfg-presidente" maxlength="80" value="${esc(s.presidente_nome || "")}" />
+        <label>E-mail do primeiro admin</label>
         <input id="cfg-email" value="${esc(s.admin_email || "")}" />
-        <label>Senha bootstrap (só cria o 1º usuário; deixe vazio para manter a atual)</label>
-        <input id="cfg-pass" type="password" value="" placeholder="${s.admin_password_set ? "•••••••• (inalterada se vazio)" : "Definir senha bootstrap"}" autocomplete="new-password" />
-        <p class="page-sub">O login do dia a dia valida a aba <strong>Usuarios</strong> na planilha. Use a tela Usuários (papel admin) para cadastrar/bloquear operadores. A senha bootstrap não é exibida após salvar.</p>
+        <label>Senha do primeiro admin (vazio mantém a atual)</label>
+        <input id="cfg-pass" type="password" value="" placeholder="${s.admin_password_set ? "•••••••• (inalterada se vazio)" : "Definir senha"}" autocomplete="new-password" />
         <div class="cred-label" id="cfg-cred">${esc(s.credentials_label || "")}</div>
         <input type="file" id="cfg-json" accept=".json,application/json" hidden />
         <button type="button" class="btn btn-primary btn-sm" id="cfg-import">Importar JSON da Conta de Serviço…</button>
@@ -1019,6 +1124,7 @@
       defeso_anexos_dir: $("#cfg-defeso-anexos").value,
       defeso_drive_folder_id: $("#cfg-defeso-drive").value,
       public_site_url: $("#cfg-site").value,
+      presidente_nome: $("#cfg-presidente").value,
       admin_email: $("#cfg-email").value,
       admin_password: $("#cfg-pass").value,
     });
@@ -1072,9 +1178,8 @@
   function renderAdmin() {
     setPage(`
       <div>
-        <span class="page-title">Sócios</span>
+        <span class="page-title">Sócios</span>${ajuda("reap")}
         <span class="page-meta" id="admin-count"></span>
-        <p class="page-sub">Clique no nome para abrir o REAP</p>
       </div>
       <div class="lote-bar" id="reap-lote-bar"></div>
       <div class="toolbar">
@@ -1512,9 +1617,9 @@
 
   function openConsultaLoteModal() {
     const backdrop = createModal(`
-      <div class="modal-head">Cadastro em lote — Consulta RGP</div>
+      <div class="modal-head">Cadastro em lote — Consulta RGP ${ajuda("lote")}</div>
       <div class="modal-body">
-        <p class="page-sub">Uma linha = um sócio. Município, número e senha Gov.br são opcionais; em branco, não apagam o que já está cadastrado. Gravação em lote (não estoura cota do Sheets em ~500).</p>
+        <p class="page-sub">Uma linha = um sócio. Município, número e senha são opcionais; em branco, não apagam o que já existe.</p>
         <div class="btn-row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-primary btn-sm" id="rgp-l-file">📂 Importar PDF / XLS / TXT…</button>
           <span class="page-sub" style="margin:0">ou cole/edite abaixo</span>
@@ -1687,9 +1792,8 @@
     const backdrop = createModal(`
       <div class="modal-head">Consulta automática em lote</div>
       <div class="modal-body">
-        <p class="page-sub">O sistema consulta <strong>um por um</strong> no MPA e grava a situação na planilha.</p>
         <p><strong>${n}</strong> sócio(s)${todos ? " (todos da lista)" : " selecionado(s)"}.</p>
-        <p class="page-sub">Estimativa: <strong>~${mins} min</strong> (modelo ~20 min para 500). O site MPA pode variar.</p>
+        <p class="page-sub">Estimativa: <strong>~${mins} min</strong>. O site do MPA pode demorar mais.</p>
         <div class="rgp-lote-progress" aria-hidden="true"><span id="rgp-lote-bar"></span></div>
         <p class="page-sub" id="rgp-lote-status">Pronto para iniciar.</p>
       </div>
@@ -1751,7 +1855,7 @@
       ? `<div class="banner-ok">Atalho: no ano ${ano} já entram marcados: ${meses.map((m) => m.toUpperCase()).join(", ")}</div>`
       : "";
     const backdrop = createModal(`
-      <div class="modal-head">Cadastro em lote</div>
+      <div class="modal-head">Cadastro em lote ${ajuda("lote")}</div>
       <div class="modal-body">
         <p class="page-sub">Uma linha = um sócio. Município e número são opcionais. Os dados ficam guardados se der erro.</p>
         ${banner}
@@ -1989,7 +2093,7 @@
     const backdrop = createModal(`
       <div class="modal-head">Calendário REAP ${ano}</div>
       <div class="modal-body">
-        <p class="page-sub">Meses obrigatórios (aba Config da planilha).</p>
+        <p class="page-sub">Meses obrigatórios.</p>
         ${presetButtons("cal-m")}
         <div class="month-grid">${monthChecksHtml("cal-m", cal)}</div>
       </div>
@@ -2151,7 +2255,7 @@
     const sel = (id, opts) => `<select id="${id}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
     setPage(`
       <h1 class="page-title">Relatório de conformidade REAP</h1>
-      <p class="page-sub">Somente administrador. CPF completo. Abre no navegador para imprimir ou salvar em PDF. Consulta pública continua mascarada.</p>
+      <p class="page-sub">Abre no navegador para imprimir ou salvar em PDF. Sai com o CPF completo.</p>
       <div class="form-panel rel-painel" style="margin-top:10px">
         <div class="inline-row">
           <label>Ano</label>
@@ -2380,9 +2484,8 @@
     }
     setPage(`
       <div>
-        <span class="page-title">Usuários</span>
+        <span class="page-title">Usuários</span>${ajuda("usuarios")}
         <span class="page-meta" id="usr-hint">Carregando…</span>
-        <p class="page-sub">Contas online na aba <strong>Usuarios</strong> da planilha REAP. Ative, desative, defina papel e redefina senha.</p>
       </div>
       <div class="toolbar">
         <input type="search" id="usr-search" placeholder="Buscar nome ou e-mail" value="${esc(state.usuariosSearch)}" style="flex:0 1 260px;padding:6px 8px;border:1px solid var(--border)" />
@@ -2423,7 +2526,7 @@
           <div class="card-info">
             <p class="card-name">${esc(u.nome || u.email)} ${u.ativo ? "" : "<span class=\"page-meta\">(inativo)</span>"}</p>
             <p class="card-cpf">${esc(u.email)} · ${esc(u.papel)} · módulos: ${esc(u.modulos_texto || "(todos)")}</p>
-            <p class="card-cpf">Permissões: ${esc(u.permissoes_texto || "(nenhuma)")}</p>
+            <p class="card-cpf">Permissões: ${esc((u.permissoes || []).filter((p) => p !== "termos").join(", ") || "(nenhuma)")}${u.papel === "admin" || (u.permissoes || []).includes("termos") ? ` · <strong>vê termos técnicos (?)</strong>` : ""}</p>
             <p class="card-cpf">Último login: ${esc(u.ultimo_login || "—")}</p>
           </div>
           <div class="card-actions">
@@ -2455,6 +2558,7 @@
   function openUsuarioModal(user) {
     const u = user || {};
     const isNew = !u.id;
+    const papelAtual = u.papel || "operador"; // novo usuário nunca começa como admin
     const papeis = (state.bootstrap?.papeis || ["admin", "operador", "diretoria", "leitura"]);
     const papelLabel = {
       admin: "admin — tudo, inclusive usuários",
@@ -2469,6 +2573,7 @@
       excluir_direto: "excluir sem aprovação",
       solicitar: "pedir REAP e entrada no seguro (Notificações)",
     };
+    const termosOn = u.papel === "admin" || (u.permissoes || []).includes("termos");
     const permPadrao = {
       admin: ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar"],
       operador: ["cadastrar", "editar", "pedir_exclusao"],
@@ -2476,7 +2581,7 @@
       leitura: [],
     };
     const modsAll = state.bootstrap?.modulos_todos || ["reap", "defeso", "informe", "consulta_rgp", "lista"];
-    const permsAll = state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar"];
+    const permsAll = (state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar"]).filter((p) => p !== "termos");
     const modsSel = new Set(u.modulos || []);
     const permsSel = new Set(u.permissoes || (u.papel === "leitura" ? [] : ["cadastrar", "editar", "pedir_exclusao"]));
     const backdrop = createModal(`
@@ -2489,7 +2594,7 @@
         ${isNew ? `<label>Senha inicial</label><input id="usr-m-senha" type="password" autocomplete="new-password" />` : ""}
         <label>Papel</label>
         <select id="usr-m-papel">
-          ${papeis.map((p) => `<option value="${esc(p)}" ${u.papel === p ? "selected" : ""}>${esc(papelLabel[p] || p)}</option>`).join("")}
+          ${papeis.map((p) => `<option value="${esc(p)}" ${papelAtual === p ? "selected" : ""}>${esc(papelLabel[p] || p)}</option>`).join("")}
         </select>
         <label class="pacote-check filter-check" style="margin-top:10px">
           <input type="checkbox" id="usr-m-ativo" ${u.ativo !== false ? "checked" : ""} /> Ativo
@@ -2498,11 +2603,11 @@
         <div style="display:flex;flex-wrap:wrap;gap:10px">
           ${modsAll.map((m) => `
             <label class="pacote-check filter-check">
-              <input type="checkbox" class="usr-m-mod" value="${esc(m)}" ${modsSel.has(m) ? "checked" : ""} /> ${esc(m)}
+              <input type="checkbox" class="usr-m-mod" value="${esc(m)}" ${modsSel.has(m) ? "checked" : ""} /> ${esc({ reap: "Abrir REAP", defeso: "Defeso Fácil", informe: "Informe Mensal", consulta_rgp: "Consulta RGP", lista: "Lista e QRs" }[m] || m)}
             </label>
           `).join("")}
         </div>
-        <p class="page-sub" style="margin:10px 0 6px">Permissões (admin ignora e tem tudo). <code>excluir_direto</code> só se você quiser que o operador apague sem aprovação.</p>
+        <p class="page-sub" style="margin:10px 0 6px">Permissões (o admin tem todas)</p>
         <div style="display:flex;flex-wrap:wrap;gap:10px">
           ${permsAll.map((p) => `
             <label class="pacote-check filter-check">
@@ -2510,6 +2615,8 @@
             </label>
           `).join("")}
         </div>
+        <label class="usr-termos"><input type="checkbox" class="usr-m-perm" value="termos" ${termosOn ? "checked" : ""} />
+          <span><b>Termos técnicos (?)</b><small>Mostra o botão ? nas telas deste usuário. O admin sempre vê.</small></span></label>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -2518,7 +2625,10 @@
     `);
     backdrop.querySelector("#usr-m-papel")?.addEventListener("change", (e) => {
       const padrao = new Set(permPadrao[e.target.value] || []);
-      backdrop.querySelectorAll(".usr-m-perm").forEach((cb) => { cb.checked = padrao.has(cb.value); });
+      backdrop.querySelectorAll(".usr-m-perm").forEach((cb) => {
+        if (cb.value !== "termos") cb.checked = padrao.has(cb.value);
+        else if (e.target.value === "admin") cb.checked = true;
+      });
     });
     backdrop.querySelector("#usr-m-save")?.addEventListener("click", () => {
       const mods = [...backdrop.querySelectorAll(".usr-m-mod:checked")].map((c) => c.value);
@@ -2550,9 +2660,9 @@
     }
     setPage(`
       <div>
-        <span class="page-title">Aprovações</span>
+        <span class="page-title">Aprovações</span>${ajuda("usuarios")}
         <span class="page-meta" id="apr-hint">Carregando…</span>
-        <p class="page-sub">Pedidos de exclusão de sócios (operador pede → admin aceita ou recusa). Aba <strong>ExclusoesPendentes</strong>.</p>
+        <p class="page-sub">Pedidos de exclusão de sócios.</p>
       </div>
       <div class="toolbar">
         <button type="button" class="btn btn-ghost btn-sm" id="apr-refresh">Atualizar</button>
@@ -2651,8 +2761,7 @@
   function renderAtalhos() {
     const ano = new Date().getFullYear();
     setPage(`
-      <h1 class="page-title">Config.Atalhos</h1>
-      <p class="page-sub">Automações em lote — poucas chamadas à planilha, sem marcar mês a mês.</p>
+      <h1 class="page-title">Config.Atalhos ${ajuda("atalhos")}</h1>
 
       <div class="atalho-card">
         <h3>1) Lote com REAP já marcado</h3>
@@ -2736,7 +2845,6 @@
           <button type="button" class="btn btn-outline-dark btn-sm" id="qr-pasta">Pasta QRs</button>
         </div>
       </div>
-      <p class="page-sub">Consulta online — CPF mascarado no celular.</p>
       <div class="toolbar">
         <div class="search-wrap">
           <span class="search-icon">⌕</span>
@@ -2799,6 +2907,7 @@
     const r = await api("get_bootstrap");
     if (r.ok) {
       state.bootstrap = r.data;
+      ligarPrefs(r.data.prefs_tela);
       $("#org-short").textContent = r.data.org_short;
       $("#org-full").textContent = r.data.org_full;
       // Restaura sessão Python ↔ JS (evita pedir login de novo ao trocar de módulo)
@@ -2850,9 +2959,8 @@
     setPage(`
       ${defesoMenuHtml()}
       <div>
-        <span class="page-title">Defeso Fácil</span>
+        <span class="page-title">Defeso Fácil</span>${ajuda("defeso")}
         <span class="page-meta" id="defeso-count">Carregando…</span>
-        <p class="page-sub">Sócios do REAP · abra a ficha, salve endereço e imprima a declaração</p>
       </div>
       <div class="lote-bar" id="defeso-lote-bar"></div>
       <div class="toolbar">
@@ -2947,7 +3055,6 @@
     const backdrop = createModal(`
       <div class="modal-head">Relatório Defeso Fácil</div>
       <div class="modal-body" style="max-height:min(70vh,560px);overflow:auto">
-        <p class="page-sub" style="margin:0 0 10px">Monte o relatório: filtros de quem entra + colunas que saem.</p>
         <p style="margin:0 0 6px;font-size:12px;font-weight:700;color:var(--muted)">Quem entra</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px">
           <div>
@@ -3325,7 +3432,9 @@
     await copiarTexto(dados.texto || "");
     const r = await callApi("abrir_whatsapp", JSON.stringify(dados));
     if (!r || !r.ok) return null;
-    toast(r.com_texto
+    toast(r.resumido
+      ? "Mensagem longa: a conversa abriu com o resumo. O texto completo está copiado, se quiser colar (Ctrl+V)."
+      : r.com_texto
       ? "WhatsApp aberto com a mensagem pronta. Confira e aperte Enviar."
       : "Mensagem longa: ela já está copiada. Na conversa, aperte Ctrl+V e depois Enviar.", 7000);
     if (r.salvou_telefone) toast("Telefone salvo no cadastro do REAP.", 4000);
@@ -3337,7 +3446,7 @@
     const telOriginal = String(o.telefone || "").trim();
     const podeSalvar = !!o.person_id && state.podeEscrever;
     const backdrop = createModal(`
-      <div class="modal-head">${esc(o.titulo || "Avisar no WhatsApp")}</div>
+      <div class="modal-head">${esc(o.titulo || "Avisar no WhatsApp")} ${ajuda("whatsapp")}</div>
       <div class="modal-body wa-body">
         <p class="wa-para">Para: <strong>${esc(o.nome || "pescador")}</strong></p>
         <label for="wa-tel">WhatsApp do pescador</label>
@@ -3353,7 +3462,7 @@
         <textarea id="wa-texto" class="wa-texto" rows="12">${esc(o.texto || "")}</textarea>
         <label for="wa-modo">Abrir no</label>
         <select id="wa-modo">${(cfg.modos || []).map((m) => `<option value="${esc(m.id)}" ${m.id === cfg.modo ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
-        <p class="lote-help">O WhatsApp do sindicato precisa estar conectado neste computador. O programa só abre a conversa com o texto: quem envia é você.</p>
+        <p class="lote-help">O programa abre a conversa; quem envia é você.</p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Fechar</button>
@@ -3363,6 +3472,9 @@
     const q = (sel) => backdrop.querySelector(sel);
     const ctl = {
       backdrop,
+      textoGerado: o.texto || "",
+      textoCurto: o.texto_curto || "",
+      setGerado(t, curto) { this.textoGerado = t || ""; this.textoCurto = curto || ""; this.setTexto(t); },
       setTexto(t) { const el = q("#wa-texto"); if (el) el.value = t || ""; },
       getTexto() { return (q("#wa-texto")?.value || "").trim(); },
       getTelefone() { return (q("#wa-tel")?.value || "").trim(); },
@@ -3391,6 +3503,8 @@
       const r = await whatsappAbrir({
         telefone: ctl.getTelefone(),
         texto,
+        // só vale se ninguém editou a mensagem
+        texto_curto: texto === String(ctl.textoGerado || "").trim() ? ctl.textoCurto || "" : "",
         person_id: o.person_id || "",
         nome: o.nome || "",
         origem: o.origem || "",
@@ -3475,7 +3589,6 @@
       <div>
         <span class="page-title">Agenda das parcelas</span>
         <span class="page-meta">${ag ? `${ag.semana} parcela(s) esta semana` : "Carregando…"}</span>
-        <p class="page-sub">Datas das parcelas que estão nas fichas do Defeso. Clique em «📲 Avisar» para abrir o WhatsApp do pescador com o lembrete pronto.</p>
       </div>
       <div class="lote-bar">
         <label class="filter-wrap">Lote
@@ -3652,13 +3765,12 @@
       const n = foraDoReap(id);
       return `<option value="fora:${id}" ${state.reapFora === id ? "selected" : ""}>${nome}${n ? ` (${n.length})` : " · sincronize"}</option>`;
     }).join("") : "";
-    let ajuda = "O lote do REAP é o ano: cada sócio tem os 12 meses daquele ano.";
+    let dica = "";
     const listaFora = state.reapFora ? foraDoReap(state.reapFora) : null;
-    if (state.reapFora) ajuda = "";
     if (listaFora) {
       const total = rgp.itens.filter((x) => x.lote === state.reapFora).length;
       const fora = listaFora.length;
-      ajuda = `${total} ${state.reapFora === "ativos" ? "com RGP ativo" : "aguardando análise"} na Consulta RGP: ${total - fora} já no REAP, ${fora} fora. Só consulta: use «Cadastrar sócio» para levar ao REAP.`
+      dica = `${total} ${state.reapFora === "ativos" ? "com RGP ativo" : "aguardando análise"} na Consulta RGP: ${total - fora} já no REAP, ${fora} fora. Só consulta: use «Cadastrar sócio» para levar ao REAP.`
         + (rgp.nao_consultados ? ` Outros ${rgp.nao_consultados} ainda não foram consultados no MPA.` : "");
     }
     bar.innerHTML = `
@@ -3671,7 +3783,7 @@
       </label>
       ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="reap-lote-novo">+ Abrir novo lote</button>` : ""}
       ${syncBotaoHtml("btn btn-outline-dark btn-sm")}
-      <span class="lote-help">${esc(ajuda)}</span>`;
+      ${dica ? `<span class="lote-help">${esc(dica)}</span>` : ""}`;
     pintarBotoesSync();
     $("#reap-lote-sel")?.addEventListener("change", (e) => {
       const v = e.target.value || "";
@@ -3690,7 +3802,7 @@
     const backdrop = createModal(`
       <div class="modal-head">Abrir novo lote do REAP</div>
       <div class="modal-body">
-        <p class="page-sub" style="margin:0 0 8px">Exemplo: o <strong>Lote REAP ${proximo}</strong> começa em janeiro de ${proximo}. Cada sócio ganha a linha de ${proximo} com os 12 meses em branco, e você marca os meses à medida que forem feitos. O lote anterior continua guardado como está.</p>
+        <p class="page-sub" style="margin:0 0 8px">Cada sócio ganha a linha do ano novo, com os 12 meses em branco. O lote anterior continua guardado, e o novo vira o atual.</p>
         <label>Ano do lote</label>
         <input id="lr-ano" type="number" min="2000" max="2100" value="${proximo}" />
         <label>Quem entra</label>
@@ -3698,7 +3810,6 @@
           ${(l.reap || []).map((x) => `<option value="${x.ano}">Quem está no Lote REAP ${x.ano} (${x.total})</option>`).join("")}
           <option value="">Todos os sócios cadastrados</option>
         </select>
-        <p class="page-sub" style="margin:8px 0 0">Depois de abrir, o lote novo vira o lote atual. Novos sócios entram nele.</p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -3736,7 +3847,6 @@
         </select>
       </label>
       ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="defeso-lote-novo">+ Novo lote</button>` : ""}
-      <span class="lote-help">Cada lote é uma temporada do seguro (ex.: Defeso 2026). Um pescador pode estar em vários.</span>
       ${l.defeso_aviso ? `<span class="lote-help">${esc(l.defeso_aviso)}</span>` : ""}`;
     $("#defeso-lote-sel")?.addEventListener("change", (e) => {
       state.defesoLote = e.target.value || "";
@@ -3752,7 +3862,7 @@
     const backdrop = createModal(`
       <div class="modal-head">Novo lote do Defeso</div>
       <div class="modal-body">
-        <p class="page-sub" style="margin:0 0 8px">Exemplo: o <strong>Defeso ${proximo}</strong> é a temporada que dá entrada a partir de janeiro de ${proximo}. Os lotes anteriores continuam guardados, e dá para ver de que ano é cada pescador.</p>
+        <p class="page-sub" style="margin:0 0 8px">Cada lote é uma temporada do seguro. Os anteriores continuam guardados.</p>
         <label>Nome do lote</label>
         <input id="ld-nome" value="Defeso ${proximo}" />
         <label>Quem entra agora</label>
@@ -3836,11 +3946,10 @@
     const ref = state.defesoFicha || {};
     setPage(`
       <div>
-        <span class="page-title">Ficha Defeso</span>
+        <span class="page-title">Ficha Defeso</span>${ajuda("defeso")}
         <span class="page-meta" id="defeso-ficha-meta">Carregando…</span>
       </div>
       <div class="form-panel defeso-form" id="defeso-form-wrap">
-        <p class="page-sub">Nome e CPF vêm do REAP. Complete o restante e salve.</p>
         <input type="hidden" id="df-id" />
         <input type="hidden" id="df-person" />
         <div class="defeso-grid">
@@ -3860,7 +3969,6 @@
           <div class="span-2 defeso-atalhos-contato">
             <details open>
               <summary>Atalhos rápidos — até 3 telefones e 3 e-mails (valem em todos os computadores)</summary>
-              <p class="page-sub">Preencha e clique «Gravar atalhos». Depois use «Usar» para preencher a declaração.</p>
               <div class="atalho-bloco">
                 <strong>Telefones</strong>
                 <div class="atalho-row">
@@ -3918,7 +4026,6 @@
           <div class="defeso-obs-box" style="margin-top:12px">
             <label for="df-obs">Observação</label>
             <textarea id="df-obs" rows="3" placeholder="Anotação interna da secretaria (aparece no relatório)" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:13px;font-family:var(--font);resize:vertical"></textarea>
-            <p class="page-sub" style="margin:4px 0 0">Salva na planilha Defeso e pode sair no relatório HTML.</p>
           </div>
         </div>
         <div class="form-actions defeso-actions" style="margin-top:14px">
@@ -4093,7 +4200,6 @@
     const backdrop = createModal(`
       <div class="modal-head">Letra da declaração</div>
       <div class="modal-body">
-        <p class="page-sub" style="margin:0 0 10px">Escolha a letra (efeito de caneta no formulário oficial).</p>
         <div class="fonte-list">${options}</div>
       </div>
       <div class="modal-foot">
@@ -4536,7 +4642,6 @@
           <div>
             <div class="rgp-cadastro-kicker">Consulta RGP <span class="rgp-tag">${edit ? "EDITAR" : "CADASTRO"}</span></div>
             <h2 id="rgp-ed-title" class="rgp-cadastro-title">${edit ? "Editar sócio" : "Cadastrar sócio"}</h2>
-            <p class="rgp-cadastro-sub">Dados do sócio e senha Gov.br individual são gravados na planilha Consulta RGP.</p>
           </div>
           <button type="button" class="rgp-cadastro-close" id="rgp-ed-x" aria-label="Fechar">✕</button>
         </div>
@@ -4560,14 +4665,18 @@
               <input id="rgp-ed-mun" type="text" value="${esc(reg?.municipio || "")}" placeholder="Ex.: Casa Nova" />
             </label>
 
-            <div class="rgp-form-section rgp-span-2">Acesso Gov.br <span class="rgp-form-hint">salva na planilha · opcional</span></div>
+            <label class="rgp-field-block rgp-span-2">
+              <span>Data do RGP</span>
+              <input id="rgp-ed-data" type="text" inputmode="numeric" maxlength="10" value="${esc(reg?.data_rgp || "")}" placeholder="dia/mês/ano em que foi registrado" />
+            </label>
+
+            <div class="rgp-form-section rgp-span-2">Acesso Gov.br <span class="rgp-form-hint">opcional</span></div>
             <label class="rgp-field-block rgp-span-2">
               <span>Senha Gov.br</span>
               <div class="rgp-senha-row">
                 <input id="rgp-ed-govbr" type="password" autocomplete="new-password" placeholder="${senhaAtual ? "Senha já salva — altere se quiser" : "Digite a senha Gov.br"}" value="${esc(senhaAtual)}" />
                 <button type="button" class="rgp-btn rgp-btn-ghost rgp-senha-toggle" id="rgp-ed-govbr-toggle" aria-label="Mostrar senha">Mostrar</button>
               </div>
-              <span class="rgp-field-hint">Senha Gov.br deste sócio (cada um tem a sua).</span>
             </label>
 
             <div class="rgp-form-section rgp-span-2">Observação</div>
@@ -4587,6 +4696,7 @@
     backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
     $("#rgp-ed-cancel").addEventListener("click", close);
     $("#rgp-ed-x").addEventListener("click", close);
+    mascaraData($("#rgp-ed-data"));
     const cpfInput = $("#rgp-ed-cpf");
     if (cpfInput && typeof bindCpfMask === "function") bindCpfMask(cpfInput);
     const govbrInput = $("#rgp-ed-govbr");
@@ -4607,9 +4717,12 @@
       if (!nome) { toast("Informe o nome."); return; }
       const cpfN = normalizeCpf(cpf);
       if (cpfN.length !== 11) { toast("CPF inválido."); return; }
+      const dataRgp = ($("#rgp-ed-data")?.value || "").trim();
+      if (!dataRgpOk(dataRgp)) { toast("Data do RGP inválida. Use dia/mês/ano, por exemplo 14/03/2019."); return; }
       const payload = {
         id: reg?.id || "",
         person_id: reg?.person_id || "",
+        data_rgp: dataRgp,
         nome,
         cpf: cpfN,
         municipio,
@@ -4621,7 +4734,6 @@
         ultima_consulta_em: reg?.ultima_consulta_em || "",
         codigo_rgp: reg?.codigo_rgp || "",
         categoria: reg?.categoria || "",
-        timeline: reg?.timeline || "",
         importado_reap_em: reg?.importado_reap_em || "",
         importado_defeso_em: reg?.importado_defeso_em || "",
         cadastro_reap_em: reg?.cadastro_reap_em || "",
@@ -4656,11 +4768,32 @@
       importado_reap_em: selected.importado_reap_em,
       importado_defeso_em: selected.importado_defeso_em,
       cadastro_reap_em: selected.cadastro_reap_em,
-      timeline: selected.timeline,
+      ...($("#rgp-det-data") ? { data_rgp: $("#rgp-det-data").value.trim() } : {}),
       govbr_senha: $("#rgp-det-govbr")
         ? String($("#rgp-det-govbr").value || "")
         : String(selected.govbr_senha || ""),
     };
+  }
+
+  /** '2026-12-12 14:32:05' → '12/12/2026 14:32' */
+  function dataHoraBr(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(v || "");
+    return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ""}` : String(v || "");
+  }
+
+  function dataRgpOk(v) {
+    if (!v) return true;
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v);
+    if (!m) return false;
+    const d = new Date(+m[3], +m[2] - 1, +m[1]);
+    return d.getFullYear() === +m[3] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[1] && +m[3] >= 1900 && d <= new Date();
+  }
+
+  function mascaraData(el) {
+    el?.addEventListener("input", () => {
+      const d = el.value.replace(/\D/g, "").slice(0, 8);
+      el.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join("/");
+    });
   }
 
   function closeConsultaDetalheModal() {
@@ -4731,14 +4864,17 @@
                 <span>Município</span>
                 <input id="rgp-det-mun" type="text" value="${esc(reg.municipio || "")}" placeholder="Município" />
               </label>
-              <div class="rgp-form-section rgp-span-2">Acesso Gov.br <span class="rgp-form-hint">planilha Config · opcional</span></div>
+              <label class="rgp-field-block">
+                <span>Data do RGP</span>
+                <input id="rgp-det-data" type="text" inputmode="numeric" maxlength="10" value="${esc(reg.data_rgp || "")}" placeholder="dia/mês/ano" />
+              </label>
+              <div class="rgp-form-section rgp-span-2">Acesso Gov.br <span class="rgp-form-hint">opcional</span></div>
               <label class="rgp-field-block rgp-span-2">
                 <span>Senha Gov.br</span>
                 <div class="rgp-senha-row">
                   <input id="rgp-det-govbr" type="password" autocomplete="new-password" placeholder="${reg.govbr_senha ? "Senha já salva — altere se quiser" : "Digite a senha Gov.br"}" value="${esc(reg.govbr_senha || "")}" />
                   <button type="button" class="rgp-btn rgp-btn-ghost rgp-senha-toggle" id="rgp-det-govbr-toggle">Mostrar</button>
                 </div>
-                <span class="rgp-field-hint">Senha Gov.br deste sócio (individual).</span>
               </label>
               <div class="rgp-form-section rgp-span-2">Observação</div>
               <label class="rgp-field-block rgp-span-2">
@@ -4749,21 +4885,23 @@
           ` : `
             <h4>Informações principais</h4>
             <div class="rgp-field"><span>Situação RGP</span><strong><span class="rgp-badge ${esc(reg.badge_class || "")}">${esc(reg.situacao_rgp || "Não consultado")}</span></strong></div>
-            <div class="rgp-field"><span>Última consulta</span><strong>${esc(reg.ultima_consulta_em || "—")}</strong></div>
+            <div class="rgp-field"><span>Data do RGP</span><strong>${esc(reg.data_rgp || "—")}</strong></div>
+            <div class="rgp-field"><span>Última consulta</span><strong>${esc(dataHoraBr(reg.ultima_consulta_em) || "—")}</strong></div>
             <div class="rgp-field"><span>Telefone</span><strong>${esc(reg.telefone || "—")}</strong></div>
             <div class="rgp-field"><span>E-mail</span><strong>${esc(reg.email || "—")}</strong></div>
             <div class="rgp-field"><span>Município</span><strong>${esc([reg.municipio, reg.uf].filter(Boolean).join(" - ") || "—")}</strong></div>
             <div class="rgp-field"><span>Observação</span><strong>${esc(reg.observacao || "—")}</strong></div>
-            <h4>Linha do tempo</h4>
+            <div class="rgp-hist-cab"><h4>Histórico de consultas</h4>${state.podeEditar && (reg.timeline_items || []).length ? `<button type="button" class="rgp-hist-del" id="rgp-hist-limpar">🗑 Limpar histórico</button>` : ""}</div>
             <div class="rgp-timeline">
               ${(reg.timeline_items || []).length
-                ? reg.timeline_items.map((t) => `
+                ? reg.timeline_items.map((t, i) => `
                   <div class="rgp-tl-item">
                     <div class="rgp-tl-dot"></div>
-                    <div>
+                    <div class="rgp-tl-txt">
                       <div class="rgp-tl-event">${esc(t.evento || "")}</div>
-                      <div class="rgp-tl-meta">${esc(t.em || "")} · ${esc(t.ator || "")}</div>
+                      <div class="rgp-tl-meta">${esc(dataHoraBr(t.em))} · ${esc(t.ator || "")}</div>
                     </div>
+                    ${state.podeEditar ? `<button type="button" class="rgp-hist-del" data-rgp-hist="${i}" title="Excluir esta linha">Excluir</button>` : ""}
                   </div>`).join("")
                 : `<p class="rgp-empty-note">Sem eventos ainda.</p>`}
             </div>
@@ -4809,11 +4947,13 @@
         toast("CPF inválido.");
         return;
       }
+      if (!dataRgpOk(payload.data_rgp)) { toast("Data do RGP inválida. Use dia/mês/ano, por exemplo 14/03/2019."); return; }
       state.consultaRgpEditMode = false;
       state.consultaRgpSideTab = "resumo";
       state.consultaRgpPendingConsulta = false;
       api("save_consulta_rgp_registro", JSON.stringify(payload));
     });
+    mascaraData($("#rgp-det-data"));
     const cpfDet = $("#rgp-det-cpf");
     if (cpfDet && typeof bindCpfMask === "function") bindCpfMask(cpfDet);
     const detGov = $("#rgp-det-govbr");
@@ -4841,9 +4981,22 @@
         importado_reap_em: reg.importado_reap_em,
         importado_defeso_em: reg.importado_defeso_em,
         cadastro_reap_em: reg.cadastro_reap_em,
-        timeline: reg.timeline,
       }));
     });
+    const apagarHistorico = async (item, texto) => {
+      const nome = reg.nome_display || reg.nome;
+      const sim = await confirmModal(
+        item ? "Excluir esta linha do histórico?" : "Limpar o histórico?",
+        `${texto} de ${nome}.\n\nA situação, a data do RGP e o cadastro não mudam. Fica registrado na Auditoria. Não dá para desfazer.`);
+      if (!sim) return;
+      const r = await api("excluir_historico_consulta_rgp", JSON.stringify({ id: reg.id, item: item || "" }));
+      if (r && r.ok === false) toast(r.error);
+    };
+    $("#rgp-hist-limpar")?.addEventListener("click", () => apagarHistorico("", `Vai apagar ${reg.timeline_items.length} linha(s) do histórico`));
+    backdrop.querySelectorAll("[data-rgp-hist]").forEach((b) => b.addEventListener("click", () => {
+      const t = reg.timeline_items[+b.dataset.rgpHist];
+      if (t) apagarHistorico(`${t.em}|${t.ator}|${t.evento}`, `Vai apagar «${t.evento}»`);
+    }));
     $("#rgp-consultar-sel")?.addEventListener("click", () => {
       consultarRgpRegistro(reg);
     });
@@ -4941,7 +5094,7 @@
 
         <div class="rgp-action-bar">
           <div class="rgp-action-spacer">
-            <span class="page-title" style="font-size:18px">Consulta RGP</span>
+            <span class="page-title" style="font-size:18px">Consulta RGP</span>${ajuda("rgp")}
             <span class="page-meta">${selCount ? `${selCount} selecionado(s)` : "Registro Geral da Atividade Pesqueira"}</span>
           </div>
           <div class="rgp-action-buttons">
@@ -5245,6 +5398,7 @@
           refreshAdminLocalidadeSelect();
           paintReapLoteBar();
           renderAdminList();
+          tarrafaChegou("reap");
         }
         if (state.screen === "lista") renderListaCards();
       } else toast(r.error);
@@ -5483,7 +5637,10 @@
     AppEvents.on("defeso_ficha", (r) => {
       if (r.ok) {
         state.defesoFicha = { ...(state.defesoFicha || {}), ...r.data };
-        if (state.screen === "defeso_ficha") fillDefesoForm(r.data);
+        if (state.screen === "defeso_ficha") {
+          fillDefesoForm(r.data);
+          tarrafaChegou("documentos");
+        }
       } else if (!sessionExpired(r.error)) toast(r.error || "Erro ao abrir ficha.");
     });
     AppEvents.on("defeso_saved", (r) => {
@@ -5538,6 +5695,7 @@
         if (state.screen === "consulta_rgp") {
           renderConsultaRgp();
           refreshConsultaDetalheModalIfOpen();
+          tarrafaChegou("consulta_rgp");
         }
       } else {
         state.consultaRgpLoaded = true; // evita loop de retry
@@ -5775,6 +5933,14 @@
         }
       } else toast(r.error || "Falha na consulta MPA.", 8000);
     });
+    AppEvents.on("consulta_rgp_historico", (r) => {
+      if (!r.ok) { toast(r.error); return; }
+      const item = r.data.registro;
+      const i = state.consultaRgpItens.findIndex((x) => x.id === item.id);
+      if (i >= 0) state.consultaRgpItens[i] = item;
+      toast(r.data.apagadas === 1 ? "Linha apagada do histórico." : "Histórico apagado.");
+      if (state.screen === "consulta_rgp") refreshConsultaDetalheModalIfOpen();
+    });
     AppEvents.on("consulta_rgp_import", (r) => {
       if (r.ok) {
         toast("Importado para REAP/Defeso.");
@@ -5795,6 +5961,14 @@
 
   async function init() {
     window.sinapescToast = toast;
+    window.sinapescCombinaBusca = combinaBusca;
+    window.sinapescPresidente = () => state.bootstrap?.presidente_nome || "";
+    window.sinapescTarrafaAlvoInforme = () => {
+      const a = state.tarrafaAlvo;
+      if (!a || a.modulo !== "informe") return "";
+      state.tarrafaAlvo = null;
+      return a.cpf;
+    };
     window.sinapescCreateModal = createModal;
     window.sinapescConfirm = confirmModal;
     window.sinapescSetPage = setPage;

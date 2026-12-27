@@ -43,11 +43,12 @@ CONSULTA_RGP_HEADER = [
     "criadoEm",
     "timeline",
     "govbrSenha",  # senha Gov.br individual por sócio (coluna T)
+    "dataRgp",  # data do registro no RGP, dd/mm/aaaa (coluna U)
 ]
 
-# Intervalo de dados da aba (A…T) — inclui senha individual
-CONSULTA_RGP_DATA_RANGE = "A2:T"
-CONSULTA_RGP_HEADER_RANGE = "A1:T1"
+# Intervalo de dados da aba (A…U)
+CONSULTA_RGP_DATA_RANGE = "A2:U"
+CONSULTA_RGP_HEADER_RANGE = "A1:U1"
 
 # Estimativa de UX: ~20 min para 500 consultas sequenciais (~2,4 s/CPF).
 # O site MPA pode demorar mais; a UI mostra progresso real.
@@ -270,6 +271,23 @@ def situacao_badge_class(situacao: str) -> str:
     return "rgp-badge-neutro"
 
 
+def normalizar_data_rgp(valor: Any) -> str:
+    """Aceita 14/03/2019, 14032019 ou 2019-03-14 e devolve dd/mm/aaaa. Vazio apaga."""
+    txt = str(valor or "").strip()
+    if not txt:
+        return ""
+    dig = "".join(ch for ch in txt if ch.isdigit())
+    if len(dig) == 8:
+        for formato in (("%Y%m%d",) if txt[:4].isdigit() and "-" in txt else ("%d%m%Y",)):
+            try:
+                d = datetime.strptime(dig, formato)
+            except ValueError:
+                break
+            if 1900 <= d.year and d <= datetime.now():
+                return d.strftime("%d/%m/%Y")
+    raise ValueError("Data do RGP inválida. Use dia/mês/ano, por exemplo 14/03/2019.")
+
+
 @dataclass
 class RegistroConsultaRgp:
     id: str = ""
@@ -292,6 +310,7 @@ class RegistroConsultaRgp:
     criado_em: str = ""
     timeline: str = ""  # linhas "data|ator|evento" separadas por \n
     govbr_senha: str = ""  # senha Gov.br deste sócio (não compartilhada)
+    data_rgp: str = ""  # quando foi registrado no RGP (dd/mm/aaaa)
 
     def to_row(self) -> List[str]:
         return [
@@ -315,6 +334,7 @@ class RegistroConsultaRgp:
             self.criado_em,
             self.timeline,
             self.govbr_senha,
+            self.data_rgp,
         ]
 
     def timeline_items(self) -> List[Dict[str, str]]:
@@ -388,6 +408,7 @@ def row_to_registro(row: Sequence[Any] | None) -> Optional[RegistroConsultaRgp]:
         criado_em=cells[17].strip(),
         timeline=cells[18].strip() if len(cells) > 18 else "",
         govbr_senha=cells[19].strip() if len(cells) > 19 else "",
+        data_rgp=cells[20].strip() if len(cells) > 20 else "",
     )
 
 
@@ -426,6 +447,7 @@ def payload_to_registro(
         govbr_senha=(
             str(payload.get("govbr_senha") if "govbr_senha" in payload else base.govbr_senha or "")
         ).strip(),
+        data_rgp=normalizar_data_rgp(payload["data_rgp"]) if "data_rgp" in payload else base.data_rgp,
     )
     return reg
 

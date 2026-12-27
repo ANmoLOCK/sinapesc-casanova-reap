@@ -6,6 +6,40 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.6] — 2026-12-27 — Tarrafa, termos técnicos e telas mais limpas
+
+**Tag:** [`v2.1.0.6`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.6)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip
+
+**Tarrafa: a ficha única do pescador**
+
+- Módulo novo no alto da tela inicial: digite nome, CPF ou telefone e veja REAP, Consulta RGP, Defeso, Informe Mensal, declarações e documentos em uma tela só
+- Cada cartão abre o módulo já no pescador certo, com «Voltar à ficha»
+- Aba «Imprimir»: ficha do pescador para a presidente assinar, em papel ou PDF. O nome da presidente fica em Configurações e vale em todos os computadores
+
+**Consulta RGP**
+
+- Campo «Data do RGP», que sai na ficha impressa
+- Histórico: dá para excluir uma linha ou limpar tudo. A exclusão fica na Auditoria
+
+**Termos técnicos**
+
+- Botão «?» com cota do Google, custo de cada ação, integrações, o que muda junto e tempos. O admin sempre vê; o operador só com a opção marcada em Usuários
+
+**Telas mais limpas**
+
+- Login só com o nome do sindicato, e-mail em branco e opção de salvar o e-mail no computador
+- Saíram os textos repetidos e técnicos das telas
+- Mensagem longa no WhatsApp abre com o resumo em vez de vazia, e o PDF do pescador ficou leve
+
+**Corrigido**
+
+- Depois de atualizar com um clique, o programa podia falhar ao reabrir
+- «Novo usuário» vinha com o papel admin já escolhido. Agora começa como operador
+- Colunas dos relatórios, ordem da lista e tamanho da letra se perdiam ao fechar o programa
+
+---
+
 ## [v2.1.0.5] — 2026-12-27 — Atualização com um clique
 
 **Tag:** [`v2.1.0.5`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.5)  

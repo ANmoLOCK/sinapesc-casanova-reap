@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -192,6 +193,19 @@ def _abrir_no_navegador(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(alvo)])
 
 
+PREFS_TELA = ("sinapesc_sort", "sinapesc.emitirdec.tamanho", "sinapesc_tarrafa_secoes")
+
+
+def _prefs_validas(raw: Any) -> Dict[str, str]:
+    """Só escolhas de tela conhecidas e curtas (nunca rascunhos com dados de pescador)."""
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(k): str(v) for k, v in raw.items()
+        if (str(k) in PREFS_TELA or re.fullmatch(r"sinapesc_rel_[a-z_]{1,30}", str(k))) and len(str(v)) <= 4000
+    }
+
+
 class SinapescApi:
     """Métodos expostos ao JS via window.pywebview.api."""
 
@@ -201,6 +215,7 @@ class SinapescApi:
         self._queue: List[tuple] = []
         self._lock = threading.Lock()
         self._js_lock = threading.Lock()
+        self._prefs_lock = threading.Lock()
         self._fechando = False
         self._logged_in = False
         self._admin_user = ""
@@ -214,6 +229,7 @@ class SinapescApi:
         self._pode_pedir_exclusao = False
         self._pode_excluir_direto = False
         self._pode_solicitar = False
+        self._pode_termos = False
         self._permissoes: List[str] = []
         self._usuario_id = ""
         self._service: Optional[SheetsService] = None
@@ -255,6 +271,9 @@ class SinapescApi:
                 "pode_pedir_exclusao": bool(self._pode_pedir_exclusao),
                 "pode_excluir_direto": bool(self._pode_excluir_direto),
                 "pode_solicitar": bool(self._pode_solicitar),
+                "pode_termos": bool(self._pode_termos),
+                "prefs_tela": _prefs_validas(cfg.get("prefs_tela")),
+                "presidente_nome": str(cfg.get("presidente_nome") or ""),
                 "permissoes": list(self._permissoes),
                 "papeis": list(usuarios_mod.PAPEIS),
                 "modulos_todos": list(usuarios_mod.MODULOS_TODOS),
@@ -304,6 +323,7 @@ class SinapescApi:
             self._pode_pedir_exclusao = False
             self._pode_excluir_direto = False
             self._pode_solicitar = False
+            self._pode_termos = False
             return
         self._logged_in = True
         self._admin_user = user.email or email.strip()
@@ -319,6 +339,7 @@ class SinapescApi:
         self._pode_pedir_exclusao = user.pode_pedir_exclusao
         self._pode_excluir_direto = user.pode_excluir_direto
         self._pode_solicitar = user.pode_solicitar
+        self._pode_termos = user.tem_permissao(usuarios_mod.PERM_TERMOS)
 
     def _sessao_payload(self) -> Dict[str, Any]:
         return {
@@ -334,6 +355,7 @@ class SinapescApi:
             "pode_pedir_exclusao": bool(self._pode_pedir_exclusao),
             "pode_excluir_direto": bool(self._pode_excluir_direto),
             "pode_solicitar": bool(self._pode_solicitar),
+            "pode_termos": bool(self._pode_termos),
         }
 
     def _revalidar_sessao(self) -> None:
@@ -494,6 +516,7 @@ class SinapescApi:
                 "public_site_url": normalize_public_base(
                     cfg.get("public_site_url") or cfg.get("public_base_url") or ""
                 ),
+                "presidente_nome": str(cfg.get("presidente_nome") or ""),
                 "admin_email": str(cfg.get("admin_email") or ""),
                 # Nunca devolver a senha em claro — UI envia só se for alterar
                 "admin_password": "",
@@ -559,6 +582,8 @@ class SinapescApi:
             base = normalize_public_base(str(payload.get("public_site_url") or ""))
             cfg["public_site_url"] = base
             cfg["public_base_url"] = base
+        if "presidente_nome" in payload:
+            cfg["presidente_nome"] = " ".join(str(payload.get("presidente_nome") or "").split())[:80]
         if "admin_email" in payload:
             cfg["admin_email"] = str(payload.get("admin_email") or "").strip()
         if "admin_password" in payload:
@@ -572,7 +597,7 @@ class SinapescApi:
         self._consulta_rgp_service = None
         self._sync_site_config_js(cfg.get("spreadsheet_id", ""))
         # Sem login (instalação) só vale aqui: um computador novo não muda o dos outros.
-        mudou = {k: cfg.get(k) for k in GERAL_CHAVES if cfg.get(k) != antes[k]}
+        mudou = {k: cfg.get(k) for k in GERAL_CHAVES if (cfg.get(k) or "") != (antes[k] or "")}
         if mudou and self._logged_in:
             falha = self._mudar_config_geral(mudou, f"Alterou para todos: {', '.join(sorted(mudou))}.")
             if falha:
@@ -606,6 +631,193 @@ class SinapescApi:
             return ok(count=n)
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
+
+    # ---- termos técnicos e preferências de tela ----------------------------
+
+    def medidor_cota(self) -> Dict[str, Any]:
+        """Chamadas deste computador ao Google. Só lê o contador, não gasta cota."""
+        from sheets import medidor
+
+        if not self._pode_termos:
+            return err("Sem acesso aos termos técnicos.")
+        return ok(medidor.resumo())
+
+    def salvar_pref_tela(self, chave: str = "", valor: str = "") -> Dict[str, Any]:
+        """Guarda neste computador uma escolha de tela (ordem, colunas, letra)."""
+        novo = _prefs_validas({chave: valor})
+        if not novo:
+            return err("Preferência desconhecida.")
+        with self._prefs_lock:
+            cfg = load_config()
+            atuais = _prefs_validas(cfg.get("prefs_tela"))
+            if any(atuais.get(k) != v for k, v in novo.items()):
+                cfg["prefs_tela"] = {**atuais, **novo}
+                save_config(cfg)
+        return ok()
+
+    # ---- Tarrafa: ficha única do pescador (só leitura) ---------------------
+
+    def _pode_modulo(self, modulo: str) -> bool:
+        return self._papel == usuarios_mod.PAPEL_ADMIN or not self._modulos or modulo in self._modulos
+
+    def _ler_partes(self, leitores: Dict[str, tuple]) -> tuple:
+        """Lê cada módulo que o usuário pode ver. Planilha fora do ar vira aviso, não erro."""
+        out: Dict[str, Any] = {}
+        falhas: List[str] = []
+        for parte, (modulo, rotulo, ler) in leitores.items():
+            if not self._pode_modulo(modulo):
+                continue
+            try:
+                out[parte] = ler()
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso(f"tarrafa {parte}", exc)
+                falhas.append(rotulo)
+        return out, falhas
+
+    def _calendario_tarrafa(self, ano: int) -> List[str]:
+        return self._ensure_service().get_calendario(ano)
+
+    def load_tarrafa(self) -> Dict[str, Any]:
+        """Lista de pescadores de todos os módulos, para a busca."""
+        from controle import tarrafa as tf
+
+        def work():
+            if not self._logged_in:
+                raise SheetsConfigError("Faça login.")
+            ano = datetime.now().year
+            partes, falhas = self._ler_partes({
+                "pessoas": ("reap", "Abrir REAP", lambda: self._ensure_service().get_all_pessoas_com_reap()),
+                "calendario": ("reap", "Abrir REAP", lambda: self._calendario_tarrafa(ano)),
+                "registros": ("consulta_rgp", "Consulta RGP", lambda: self._ensure_consulta_rgp().listar()),
+                "fichas": ("defeso", "Defeso Fácil", lambda: self._ensure_defeso().listar()),
+            })
+            if falhas and not partes:
+                raise ValueError("Não consegui ler as planilhas. Tente de novo em um minuto.")
+            return {
+                "ano": ano,
+                "falhas": sorted(set(falhas)),
+                "itens": tf.montar_indice(
+                    pessoas=partes.get("pessoas"), registros=partes.get("registros"),
+                    fichas=partes.get("fichas"), ano=ano, obrigatorios=partes.get("calendario") or [],
+                ),
+            }
+
+        return self._run_async("tarrafa_lista", work, "Lendo os módulos…")
+
+    def _ficha_tarrafa(self, cpf: str) -> Dict[str, Any]:
+        from controle import tarrafa as tf
+        from controle.cruzamento import chave_cpf
+        from controle.whatsapp import telefone_legivel
+
+        alvo = chave_cpf(cpf)
+        if not alvo:
+            raise ValueError("CPF inválido.")
+        ano = datetime.now().year
+
+        def achar(lista: Any) -> Any:
+            return next((x for x in lista if chave_cpf(x.cpf) == alvo), None)
+
+        partes, falhas = self._ler_partes({
+            "reap": ("reap", "Abrir REAP", lambda: achar(self._ensure_service().get_all_pessoas_com_reap())),
+            "calendario": ("reap", "Abrir REAP", lambda: self._calendario_tarrafa(ano)),
+            "rgp": ("consulta_rgp", "Consulta RGP", lambda: achar(self._ensure_consulta_rgp().listar())),
+            "defeso": ("defeso", "Defeso Fácil", lambda: achar(self._ensure_defeso().listar())),
+            "declaracoes": ("consulta_rgp", "EmitirDec", lambda: tf.ultimas_declaracoes(
+                self._ensure_defeso().auditoria_dec.listar(), alvo)),
+        })
+        pessoa, rgp, defeso = partes.get("reap"), partes.get("rgp"), partes.get("defeso")
+        informe = None
+        if pessoa is not None:
+            extra, f2 = self._ler_partes({
+                "informe": ("informe", "Informe Mensal", lambda: self._ensure_informe().meses_do_socio(pessoa.id, ano)),
+            })
+            falhas += f2
+            meses = extra.get("informe") or {}
+            feitos = [m for m in im.MESES_PESCA if m in meses and meses[m].houve_pesca]
+            if feitos:
+                informe = {
+                    "gerados": len(feitos), "total": len(im.MESES_PESCA), "kg": im.peso_anual(meses),
+                    "meses": feitos, "faltam": [m for m in im.MESES_PESCA if m not in feitos],
+                }
+        fontes = [x for x in (pessoa, rgp, defeso) if x is not None]
+        if not fontes:
+            if falhas:
+                raise ValueError(f"Não consegui ler: {', '.join(sorted(set(falhas)))}. Tente de novo em um minuto.")
+            raise ValueError("Pescador não encontrado nos módulos.")
+
+        def primeiro(*campos: str) -> str:
+            for x in fontes:
+                for c in campos:
+                    v = str(getattr(x, c, "") or "").strip()
+                    if v:
+                        return v
+            return ""
+
+        return {
+            "cpf": alvo,
+            "cpf_formatado": format_cpf(alvo),
+            "nome": display_nome(fontes[0].nome),
+            "telefone": telefone_legivel(primeiro("telefone", "telefone_reap")),
+            "municipio": primeiro("municipio"),
+            "ano": ano,
+            "person_id": getattr(pessoa, "id", ""),
+            "modulos": {m: self._pode_modulo(m) for m in ("reap", "consulta_rgp", "defeso", "informe")},
+            "falhas": sorted(set(falhas)),
+            "reap": tf.situacao_reap(pessoa, ano, partes.get("calendario") or []) if pessoa is not None else None,
+            "rgp": tf.resumo_rgp(rgp) if rgp is not None else None,
+            "defeso": tf.resumo_defeso(defeso) if defeso is not None else None,
+            "informe": informe,
+            "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
+        }
+
+    def load_tarrafa_ficha(self, cpf: str = "") -> Dict[str, Any]:
+        def work():
+            if not self._logged_in:
+                raise SheetsConfigError("Faça login.")
+            return self._ficha_tarrafa(cpf)
+
+        return self._run_async("tarrafa_ficha", work, "Abrindo a ficha…")
+
+    def imprimir_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
+        """Folha do pescador: abre para imprimir ou salva em PDF. Relê os dados na hora."""
+        import base64 as b64
+
+        from controle import tarrafa as tf
+        from controle.logo_leve import logo_png
+
+        data = self._payload_dict(payload)
+        secoes = tf.normalizar_secoes(data.get("secoes"))
+        if not [s for s in secoes if s != "assinatura"]:
+            return err("Marque pelo menos uma parte da ficha.")
+        pdf = str(data.get("formato") or "") == "pdf"
+
+        def work():
+            if not self._logged_in:
+                raise SheetsConfigError("Faça login.")
+            ficha = self._ficha_tarrafa(str(data.get("cpf") or ""))
+            nomes = {"rgp": "Consulta RGP", "reap": "Abrir REAP", "defeso": "Defeso Fácil", "informe": "Informe Mensal"}
+            sem = [nomes[s] for s in secoes if nomes.get(s) in ficha["falhas"]]
+            if sem:
+                # papel assinado não pode dizer «não cadastrado» só porque a planilha não respondeu
+                raise ValueError(f"Não consegui ler: {', '.join(sem)}. Nada foi impresso; tente de novo em um minuto.")
+            logo = logo_png()
+            comum = dict(
+                org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or ""),
+            )
+            if pdf:
+                path = tf.gerar_pdf(
+                    tf.montar_html(ficha, logo_src="logo.png" if logo else "", **comum),
+                    tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "pdf"), logo,
+                )
+                _mostrar_na_pasta(path)
+            else:
+                src = "data:image/png;base64," + b64.b64encode(logo).decode("ascii") if logo else ""
+                path = tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "html")
+                path.write_text(tf.montar_html(ficha, logo_src=src, imprimir=True, **comum), encoding="utf-8")
+                _abrir_no_navegador(path)
+            return {"path": str(path), "pdf": pdf, "nome": ficha["nome"]}
+
+        return self._run_async("tarrafa_impressa", work, "Preparando a ficha…")
 
     # ---- atualização sem trocar o .exe (não dispara o antivírus) -----------
 
@@ -690,7 +902,10 @@ class SinapescApi:
         if not getattr(sys, "frozen", False):
             return err("Só no programa instalado.")
         try:
-            subprocess.Popen([sys.executable], close_fds=True)
+            # Sem isto a cópia nova usaria a pasta temporária desta, que é apagada ao fechar.
+            env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+            env.pop("SINAPESC_APP_ROOT", None)
+            subprocess.Popen([sys.executable], close_fds=True, env=env)
         except Exception as exc:  # noqa: BLE001
             return err(f"Não consegui reabrir o programa: {exc}")
 
@@ -2946,6 +3161,7 @@ class SinapescApi:
                 email=str(local.get("email") or "").strip(),
                 observacao=str(local.get("observacao") or "").strip(),
                 govbr_senha=senha,
+                data_rgp=str(local["data_rgp"]) if "data_rgp" in local else None,
             )
             difs = mudancas_registro(antes, reg) if antes else []
             svc.registrar_auditoria(
@@ -2986,6 +3202,7 @@ class SinapescApi:
                     email=str(local.get("email") or "").strip(),
                     observacao=str(local.get("observacao") or "").strip(),
                     govbr_senha=senha,
+                    data_rgp=str(local["data_rgp"]) if "data_rgp" in local else None,
                 )
             else:
                 # preserva situação/consulta ao editar cadastro
@@ -2995,7 +3212,8 @@ class SinapescApi:
                     local.setdefault("ultima_consulta_em", existing.ultima_consulta_em)
                     local.setdefault("codigo_rgp", existing.codigo_rgp)
                     local.setdefault("categoria", existing.categoria)
-                    local.setdefault("timeline", existing.timeline)
+                    # o histórico vem sempre da planilha: a tela pode estar desatualizada
+                    local["timeline"] = existing.timeline
                     local.setdefault("importado_reap_em", existing.importado_reap_em)
                     local.setdefault("importado_defeso_em", existing.importado_defeso_em)
                     local.setdefault("cadastro_reap_em", existing.cadastro_reap_em)
@@ -3284,6 +3502,33 @@ class SinapescApi:
             work,
             "Salvando correções em lote…",
         )
+
+    def excluir_historico_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
+        """Apaga o histórico de consultas do sócio (todo ou uma linha). Fica na Auditoria."""
+        data = self._payload_dict(payload)
+        rid = str(data.get("id") or "").strip()
+        item = str(data.get("item") or "").strip()
+        if not rid:
+            return err("Registro não informado.")
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+        except SheetsConfigError as exc:
+            return err(str(exc))
+
+        def work():
+            svc = self._ensure_consulta_rgp(require_write=True)
+            reg, apagadas = svc.excluir_historico(rid, item)
+            oque = f"1 linha do histórico: {item.replace('|', ' · ')}" if item else f"o histórico inteiro ({apagadas} linha(s))"
+            svc.registrar_auditoria(
+                "consulta_rgp_historico", f"Apagou {oque} de {reg.nome} ({reg.cpf})",
+                person_id=reg.id, nome=reg.nome,
+            )
+            d = reg.to_dict()
+            if not self._pode_escrever:
+                d["govbr_senha"] = ""
+            return {"registro": d, "apagadas": apagadas}
+
+        return self._run_async("consulta_rgp_historico", work, "Apagando histórico…")
 
     def excluir_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
         """Exclui um ou vários sócios da planilha Consulta RGP."""
@@ -4201,6 +4446,13 @@ class SinapescApi:
         except ValueError as exc:
             return err(str(exc))
         com_texto = wa.link_cabe(link)
+        resumido = False
+        curto = str(data.get("texto_curto") or "").strip()
+        if not com_texto and curto:
+            # mensagem longa não cabe no link: abre com o resumo em vez de vazia
+            alternativa = wa.link_whatsapp(telefone, curto, load_config().get("whatsapp_modo"))
+            if wa.link_cabe(alternativa):
+                link, com_texto, resumido = alternativa, True, True
         if not com_texto:
             link = wa.link_whatsapp(telefone, "", load_config().get("whatsapp_modo"))
         try:
@@ -4240,7 +4492,7 @@ class SinapescApi:
                 _log_erro_silencioso("abrir_whatsapp", exc)
 
         threading.Thread(target=registrar, daemon=True).start()
-        return ok(com_texto=com_texto, telefone=wa.telefone_legivel(telefone), salvou_telefone=salvar)
+        return ok(com_texto=com_texto, resumido=resumido, telefone=wa.telefone_legivel(telefone), salvou_telefone=salvar)
 
     def whatsapp_entrada_defeso(self, payload: Any = None) -> Dict[str, Any]:
         """Mensagem «sua entrada no seguro foi feita» com as datas das parcelas da ficha."""
@@ -4352,12 +4604,11 @@ class SinapescApi:
         nome = format_nome(pessoa.nome if pessoa else "")
         if not feitos:
             return err(f"{nome or 'Este sócio'} ainda não tem mês gerado em {ano}.")
-        texto = ""
+        texto = texto_curto = ""
         if meses:
-            texto = wa.mensagem_informe(
-                nome=nome, ano=ano, meses=meses, contato=self._whatsapp_contato(),
-                detalhado=data.get("detalhado", True) is not False,
-            )
+            comum = dict(nome=nome, ano=ano, meses=meses, contato=self._whatsapp_contato())
+            texto = wa.mensagem_informe(**comum, detalhado=data.get("detalhado", True) is not False)
+            texto_curto = wa.mensagem_informe(**comum, detalhado=False)
         return ok(
             person_id=pid,
             nome=nome,
@@ -4368,6 +4619,7 @@ class SinapescApi:
             meses_feitos=feitos,
             meses=[m["mes"] for m in meses],
             texto=texto,
+            texto_curto=texto_curto,
         )
 
     def pdf_informe_pescador(self, payload: Any = None) -> Dict[str, Any]:

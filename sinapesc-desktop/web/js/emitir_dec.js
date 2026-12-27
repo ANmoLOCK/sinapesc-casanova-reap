@@ -71,7 +71,7 @@
     if (opcoes) onAuditoria = opcoes.onAuditoria || null;
     const backdrop = modal(`
       <div class="modal">
-        <div class="modal-head">EmitirDec</div>
+        <div class="modal-head">EmitirDec ${window.SinapescTermos ? window.SinapescTermos.botao("emitirdec") : ""}</div>
         <div class="modal-body">
           <p class="ed-hint">Escolha a declaração que vai emitir.</p>
           <div class="ed-escolha">

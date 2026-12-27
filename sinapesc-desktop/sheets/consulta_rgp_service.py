@@ -18,6 +18,7 @@ from controle.consulta_rgp import (
     CONSULTA_RGP_TAB,
     RegistroConsultaRgp,
     new_id,
+    normalizar_data_rgp,
     now_stamp,
     payload_to_registro,
     row_to_registro,
@@ -37,6 +38,7 @@ CAMPOS_AUDITADOS = {
     "observacao": "observação",
     "situacao_rgp": "situação RGP",
     "govbr_senha": "senha Gov.br",
+    "data_rgp": "data do RGP",
 }
 
 
@@ -269,7 +271,7 @@ class ConsultaRgpService:
         if row_idx < 0 and existing:
             reg.id = existing.id
             reg.criado_em = existing.criado_em or reg.criado_em
-            reg.timeline = existing.timeline or reg.timeline
+            reg.timeline = existing.timeline  # histórico apagado não volta
             row_idx = self._row_index(reg.id)
 
         if row_idx > 0:
@@ -277,6 +279,31 @@ class ConsultaRgpService:
         else:
             self.client.append_values(f"{CONSULTA_RGP_TAB}!A2", [reg.to_row()])
         return reg
+
+    def excluir_historico(self, registro_id: str, item: str = "") -> tuple[RegistroConsultaRgp, int]:
+        """Apaga o histórico do sócio, ou só a linha ``item`` ("data|ator|evento").
+
+        Não muda situação, última consulta nem os dados do cadastro.
+        """
+        self.ensure()
+        rid = str(registro_id or "").strip()
+        rows = self.client.get_values(f"{CONSULTA_RGP_TAB}!{CONSULTA_RGP_DATA_RANGE}")
+        for i, row in enumerate(rows):
+            reg = row_to_registro(row)
+            if not reg or reg.id != rid:
+                continue
+            linhas = [x.strip() for x in reg.timeline.split("\n") if x.strip()]
+            if item:
+                if item not in linhas:
+                    raise ValueError("Esta linha do histórico já não existe. Atualize a tela.")
+                linhas.remove(item)
+                apagadas = 1
+            else:
+                apagadas, linhas = len(linhas), []
+            reg.timeline = "\n".join(linhas)
+            self.client.update_values(f"{CONSULTA_RGP_TAB}!A{i + 2}", [reg.to_row()])
+            return reg, apagadas
+        raise ValueError("Registro não encontrado na Consulta RGP.")
 
     def prefs_map(self) -> Dict[str, str]:
         """Lê aba Config (chave|valor) da planilha Consulta RGP."""
@@ -328,6 +355,7 @@ class ConsultaRgpService:
         observacao: str = "",
         person_id: str = "",
         govbr_senha: Optional[str] = None,
+        data_rgp: Optional[str] = None,
     ) -> RegistroConsultaRgp:
         """Inclui/atualiza registro na Consulta (módulo independente — dados vindos do usuário)."""
         digits = normalize_cpf(cpf)
@@ -359,6 +387,8 @@ class ConsultaRgpService:
                     else existing.govbr_senha
                 ),
             }
+            if data_rgp is not None:
+                payload["data_rgp"] = data_rgp
             return self.salvar(payload)
 
         return self._incluir(
@@ -373,6 +403,7 @@ class ConsultaRgpService:
                 email=str(email or "").strip(),
                 observacao=str(observacao or "").strip(),
                 govbr_senha=str(govbr_senha or "").strip(),
+                data_rgp=normalizar_data_rgp(data_rgp),
             ),
             "Cadastro criado",
         )

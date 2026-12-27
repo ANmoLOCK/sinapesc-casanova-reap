@@ -38,6 +38,8 @@
     return window.pywebview.api[method](...args);
   }
 
+  const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
+
   function toast(msg, ms) {
     if (typeof window.sinapescToast === "function") window.sinapescToast(msg, ms);
   }
@@ -252,7 +254,7 @@
         ${tabs}
         <div class="im-bar">
           <div class="im-bar-title">
-            <span class="page-title">Informe Mensal</span>
+            <span class="page-title">Informe Mensal</span>${ajuda("informe")}
             <span class="page-meta" id="im-hint"></span>
           </div>
           <div class="im-bar-actions">
@@ -461,14 +463,14 @@
     const m = S.modalPrecos = window.sinapescCreateModal(`
       <div class="modal-head im-head">
         <div>
-          <div class="im-head-nome">Peixes e preços</div>
+          <div class="im-head-nome">Peixes e preços ${ajuda("peixes")}</div>
           <div class="im-head-meta">Vale para <strong>todos</strong> os sócios e em <strong>todos</strong> os computadores</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-close="">✕</button>
       </div>
       <div class="modal-body im-precos-corpo" id="im-precos-painel">
         <p class="im-det-help">${admin
-          ? `<strong>1.</strong> Marque os peixes que entram no REAP (pelo menos ${min}). <strong>2.</strong> Digite o preço e o kg. Só o «de» = valor fixo; «de» e «até» = faixa; em branco = padrão do programa. Use números inteiros. <strong>3.</strong> Clique em <strong>Salvar</strong>.`
+          ? `Marque pelo menos ${min} peixes. Só o «de» = valor fixo; «de» e «até» = faixa; em branco = padrão. Use números inteiros.`
           : "Só o admin altera. Estes são os valores em uso."}</p>
         <div class="im-precos-head"><span>Usar / Peixe</span><span>R$/kg de</span><span>R$/kg até</span><span>Kg de</span><span>Kg até</span><span>Vai valer</span></div>
         <div class="im-precos-lista" id="im-peixes-grid">${linhas}</div>
@@ -1013,7 +1015,7 @@
     el.innerHTML = `
       <div class="im-det-head">
         <div class="im-det-title">Editar ${esc(titulo(m))}/${esc(S.ano)}</div>
-        <div class="im-det-meta">Você decide dias, peixe, kg e preço: o que salvar aqui é o que fica gravado, mesmo fora da tabela. ${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · kg e preço em número inteiro</div>
+        <div class="im-det-meta">${S.meta.dias_min || 16}–${S.meta.dias_max || 21} dias · 4/5/6/8 espécies · kg e preço em número inteiro</div>
       </div>
       <div class="im-edit-top">
         <label class="im-inline">Dias de pesca
@@ -1174,7 +1176,7 @@
     try { r = await pedirTexto(s, [m], true); } catch (e) { toast(String(e)); return; }
     if (!r || r.ok === false) { failed(r, "Não foi possível montar a mensagem."); return; }
     if (r.telefone) {
-      wa().abrir({ telefone: r.telefone, texto: r.texto, person_id: s.id, nome: r.nome, origem: `Informe ${titulo(m)}/${S.ano}` });
+      wa().abrir({ telefone: r.telefone, texto: r.texto, texto_curto: r.texto_curto, person_id: s.id, nome: r.nome, origem: `Informe ${titulo(m)}/${S.ano}` });
       return;
     }
     abrirEnvio(s, [m], r);
@@ -1207,6 +1209,7 @@
       telefone: r.telefone,
       telefone_fonte: r.telefone_fonte,
       texto: r.texto,
+      texto_curto: r.texto_curto,
       origem: `Informe ${S.ano}`,
       extraHtml,
       onEnviado: (res) => { if (res && res.salvou_telefone) load(S.ano); },
@@ -1221,7 +1224,7 @@
           try {
             const r2 = await pedirTexto(s, meses, b.querySelector("#im-wa-det")?.checked !== false);
             if (meu !== seq) return;
-            if (r2 && r2.ok !== false) ctl.setTexto(r2.texto);
+            if (r2 && r2.ok !== false) ctl.setGerado(r2.texto, r2.texto_curto);
             else failed(r2, "Não foi possível montar a mensagem.");
           } catch (e) { toast(String(e)); }
         };
@@ -1345,6 +1348,11 @@
       S.loaded = true;
       if (onScreen() && S.tab === "socios") render();
       if (S.openId) paintSocio();
+      const alvo = window.sinapescTarrafaAlvoInforme ? window.sinapescTarrafaAlvoInforme() : "";
+      if (alvo && onScreen()) {
+        const s = S.socios.find((x) => String(x.cpf_raw || "").padStart(11, "0") === alvo);
+        if (s) openSocio(s.id); else toast("Este pescador ainda não está no REAP.", 5200);
+      }
     });
     window.AppEvents.on("informe_gerado", (r) => {
       const d = r.data || {};

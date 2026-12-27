@@ -41,12 +41,15 @@ PERM_EDITAR = "editar"
 PERM_PEDIR_EXCLUSAO = "pedir_exclusao"
 PERM_EXCLUIR_DIRETO = "excluir_direto"
 PERM_SOLICITAR = "solicitar"
+# Mostra o botão «?» com os termos técnicos. Não dá acesso a nada.
+PERM_TERMOS = "termos"
 PERMISSOES_TODAS = (
     PERM_CADASTRAR,
     PERM_EDITAR,
     PERM_PEDIR_EXCLUSAO,
     PERM_EXCLUIR_DIRETO,
     PERM_SOLICITAR,
+    PERM_TERMOS,
 )
 PERMISSOES_PADRAO = {
     PAPEL_ADMIN: list(PERMISSOES_TODAS),

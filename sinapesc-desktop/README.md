@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.5** — Atualização com um clique: o programa se atualiza sozinho, sem trocar o .exe à mão e sem o antivírus barrar.
+**v2.1.0.6** — Tarrafa (ficha única do pescador), termos técnicos por operador, Data do RGP e telas mais limpas.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.5.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.5/SinapescREAP-Windows-v2.1.0.5.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.6.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -66,7 +66,7 @@ Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.5.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.5/SinapescREAP-Windows-v2.1.0.5.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.6.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip)
 
 ## Estrutura
 

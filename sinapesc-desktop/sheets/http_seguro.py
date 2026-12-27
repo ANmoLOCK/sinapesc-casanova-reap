@@ -11,6 +11,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from sheets import medidor
+
 TIMEOUT_SEGUNDOS = 90
 
 _local = threading.local()
@@ -51,7 +53,12 @@ def instalar() -> None:
         def execute(self, http=None, num_retries=0):  # type: ignore[no-untyped-def]
             if http is None:
                 http = _http_da_thread(self.http)
-            return execute_original(self, http=http, num_retries=num_retries)
+            medidor.registrar(self.method, self.uri)
+            try:
+                return execute_original(self, http=http, num_retries=num_retries)
+            except Exception as exc:
+                medidor.registrar_recusa(exc)
+                raise
 
         def next_chunk(self, http=None, num_retries=0):  # type: ignore[no-untyped-def]
             if http is None:

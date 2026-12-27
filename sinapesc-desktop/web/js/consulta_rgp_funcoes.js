@@ -63,7 +63,7 @@
         <label>Dias sem consulta
           <input type="number" id="rgp-venc-dias" min="1" max="365" value="${esc(dias)}" style="width:90px;margin-left:8px" />
         </label>
-        <p class="page-sub" id="rgp-venc-status">Clique em «Listar» para ver quantos entram.</p>
+        <p class="page-sub" id="rgp-venc-status"></p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -262,6 +262,7 @@
       ["email", "E-mail"],
       ["uf", "UF"],
       ["codigo_rgp", "Código RGP"],
+      ["data_rgp", "Data do RGP"],
       ["atualizado_em", "Atualizado em"],
       ["reap", "No REAP"],
       ["defeso", "Entrada no Defeso"],
@@ -271,7 +272,6 @@
     const backdrop = openModal(`
       <div class="modal-head">${modoExport ? "Exportar Consulta RGP" : "Relatório HTML — Consulta RGP"}</div>
       <div class="modal-body rgp-relatorio-body">
-        <p class="page-sub">Escolha o escopo, filtros e colunas. O contador mostra quantos registros entrarão no arquivo.</p>
 
         <div class="rgp-rel-section">
           <div class="rgp-rel-label">Escopo</div>
@@ -525,7 +525,7 @@
     const backdrop = openModal(`
       <div class="modal-head">Corrigir em lote — Consulta RGP</div>
       <div class="modal-body rgp-edit-lote-body">
-        <p class="page-sub">Edite nome, CPF, número, município, observação e <strong>senha Gov.br de cada sócio</strong>. Gravação em lote (anti-cota). ${esc(origem)}.</p>
+        <p class="page-sub">Edite nome, CPF, número, município, observação e <strong>senha Gov.br de cada sócio</strong>. ${esc(origem)}.</p>
         <div class="rgp-edit-lote-head">
           <span>Nome</span><span>CPF</span><span>Município</span><span>Número</span><span>Observação</span><span>Senha Gov.br</span>
         </div>

@@ -35,6 +35,7 @@ COLUNAS_HTML: List[tuple[str, str]] = [
     ("email", "E-mail"),
     ("uf", "UF"),
     ("codigo_rgp", "Código RGP"),
+    ("data_rgp", "Data do RGP"),
     ("atualizado_em", "Atualizado em"),
     ("reap", "No REAP"),
     ("defeso", "Entrada no Defeso"),
@@ -289,8 +290,8 @@ def _celula(reg: Any, col: str, *, senha_fallback: str = "", cruz: Optional[Dict
         return str(getattr(reg, "email", "") or "") or "—"
     if col == "uf":
         return str(getattr(reg, "uf", "") or "") or "—"
-    if col == "codigo_rgp":
-        return str(getattr(reg, "codigo_rgp", "") or "") or "—"
+    if col in ("codigo_rgp", "data_rgp"):
+        return str(getattr(reg, col, "") or "") or "—"
     return "—"
 
 

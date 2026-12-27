@@ -17,8 +17,8 @@ def test_js_login_unico() -> None:
     assert 'id="go-reap"' in js
     assert "← Módulos" in js
     assert 'afterLogin || "home"' in js
-    assert "Login único ativo" in js
-    assert "Sessão unificada · escolha o módulo" in js
+    assert "Login único ativo" not in js  # texto repetido, tirado da tela inicial
+    assert 'id="go-tarrafa"' in js  # a ficha única abre a tela inicial
     assert 'navigate("login"' in js
     assert "Entrar como administrador" not in js
     assert "Acesso administrativo" not in js
@@ -44,7 +44,7 @@ def test_tk_labels_login_unico() -> None:
 
 def test_version_bump() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.5"' in theme
+    assert 'APP_VERSION = "2.1.0.6"' in theme
 
 
 if __name__ == "__main__":
