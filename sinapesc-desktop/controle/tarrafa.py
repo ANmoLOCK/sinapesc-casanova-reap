@@ -1,4 +1,4 @@
-"""Tarrafa: a ficha única do pescador.
+"""Ficha (no código, «tarrafa»): a ficha única do pescador.
 
 Junta, pelo CPF, o que já está nos outros módulos. Só lê: qualquer alteração é
 feita no módulo de origem, para não existir o mesmo dado em dois lugares.

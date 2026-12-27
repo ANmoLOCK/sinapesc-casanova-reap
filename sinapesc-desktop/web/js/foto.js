@@ -76,7 +76,7 @@
     liga("#ft-outro", () => m.querySelector("#ft-arquivo").click());
     liga("#ft-salvar", () => chamar("foto_salvar", JSON.stringify({ ficha_id: S.id, versao: versao() })));
     liga("#ft-excluir", async () => {
-      if (await window.sinapescConfirm("Excluir a foto?", `A foto de ${d.nome} sai da pasta e da Tarrafa. O documento continua anexado.`)) chamar("foto_excluir", S.id);
+      if (await window.sinapescConfirm("Excluir a foto?", `A foto de ${d.nome} sai da pasta e da Ficha. O documento continua anexado.`)) chamar("foto_excluir", S.id);
     });
     modal.querySelectorAll('[name="ft-fundo"]').forEach((r) => r.addEventListener("change", () => { S.fundo = r.value; pintar(); }));
     modal.querySelectorAll('[name="ft-risco"]').forEach((r) => r.addEventListener("change", () => { S.risco = Boolean(r.value); pintar(); }));
@@ -97,7 +97,7 @@
   };
   window.AppEvents.on("foto_documento", (r) => chegou(r, (d) => { S.doc = d; S.fundo = "branco"; S.risco = false; }));
   window.AppEvents.on("foto_salva", (r) => {
-    if (r.ok) toast(r.data.salva ? "Foto salva. Ela aparece na Tarrafa." : "Foto excluída.");
+    if (r.ok) toast(r.data.salva ? "Foto salva. Ela aparece na Ficha." : "Foto excluída.");
     if (r.ok && r.data.salva && modal && r.data.ficha_id === S.id) { modal._close(true); return; }
     chegou(r, (d) => { S.doc.salva = d.salva; });
   });

@@ -260,7 +260,7 @@ class DefesoService:
         return ficha
 
     def receber_documentos(self, itens: List[Dict]) -> Dict[str, Dict[str, bool]]:
-        """Marca muitos documentos de uma vez (Samburá). Quem não tem ficha ganha uma.
+        """Marca muitos documentos de uma vez (Documentos em Lote). Quem não tem ficha ganha uma.
 
         item: cpf, nome, person_id, telefone, tipos, rg (só entra se a ficha estiver sem).
         Uma leitura e até duas gravações, seja 1 pescador ou 300.
@@ -293,7 +293,7 @@ class DefesoService:
                     novas.append(ficha.to_row())
                 saida[it["cpf"]] = {"nova": not n, "rg": pos_rg}
                 docs = ", ".join(ANEXO_LABELS[t] for t in it["tipos"])
-                self._auditar(ficha, "defeso_anexo", f"Samburá: guardou {docs} de {ficha.nome}"
+                self._auditar(ficha, "defeso_anexo", f"Documentos em Lote: guardou {docs} de {ficha.nome}"
                               + (f"; RG: {ficha.rg}" if pos_rg else "") + ("; criou a ficha" if not n else ""))
             self.client.batch_update_values(mudar)
             if novas:

@@ -1,4 +1,4 @@
-"""Samburá: a pilha de documentos escaneados vira documento guardado na ficha certa.
+"""Documentos em Lote (no código, «sambura»): a pilha de documentos escaneados vira documento guardado na ficha certa.
 
 Lê folha por folha, descobre de quem é pelo CPF e separa em três montes:
 «pronto» (certeza), «conferir» (a pessoa decide) e «novo» (CPF que não está cadastrado).

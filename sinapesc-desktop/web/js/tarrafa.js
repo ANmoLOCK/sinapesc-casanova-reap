@@ -1,4 +1,4 @@
-/* Tarrafa: ficha única do pescador. Só mostra; cada alteração é feita no módulo certo. */
+/* Ficha (no código, «tarrafa»): tudo do pescador em uma tela. Só mostra; cada alteração é feita no módulo certo. */
 (function () {
   "use strict";
   const S = { itens: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
@@ -77,7 +77,7 @@
 
   function telaBusca() {
     window.sinapescSetPage(`
-      <div class="tf-cab"><div><span class="page-title">Tarrafa</span>${ajuda()}<span class="page-meta">Ficha única do pescador</span></div>
+      <div class="tf-cab"><div><span class="page-title">Ficha</span>${ajuda()}<span class="page-meta">Tudo do pescador em uma tela só</span></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-atualizar">↻ Atualizar</button></div>
       <div class="tf-busca"><input type="search" id="tf-q" placeholder="Nome, CPF ou telefone" value="${esc(S.busca)}" />
         <select id="tf-filtro" aria-label="Filtrar">${Object.entries(FILTROS).map(([id, [rot, f]]) => `<option value="${id}" ${id === S.filtro ? "selected" : ""}>${rot}${id && S.carregada ? ` (${S.itens.filter(f).length})` : ""}</option>`).join("")}</select></div>
@@ -285,7 +285,7 @@
   function telaFicha() {
     const f = S.ficha;
     if (!f) {
-      window.sinapescSetPage(`<div class="tf-cab"><span class="page-title">Tarrafa</span><button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
+      window.sinapescSetPage(`<div class="tf-cab"><span class="page-title">Ficha</span><button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
         <div class="empty-msg">${S.erro ? esc(S.erro) : "Abrindo a ficha…"}</div>`);
       document.querySelector("#tf-trocar").addEventListener("click", trocar);
       return;

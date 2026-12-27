@@ -260,7 +260,7 @@
     };
   }
 
-  // ---- Tarrafa: abrir cada módulo já no pescador certo --------------------
+  // ---- Ficha (no código, «tarrafa»): abrir cada módulo já no pescador certo --------------------
 
   function tarrafaRetorno(ficha) {
     state.tarrafaFicha = ficha;
@@ -268,7 +268,7 @@
     if (!ficha) return;
     const el = document.createElement("div");
     el.id = "tf-volta";
-    el.innerHTML = `<span>Aberto pela Tarrafa · <b>${esc(ficha.nome)}</b></span><button type="button">← Voltar à ficha</button>`;
+    el.innerHTML = `<span>Aberto pela Ficha · <b>${esc(ficha.nome)}</b></span><button type="button">← Voltar à ficha</button>`;
     el.querySelector("button").addEventListener("click", async () => {
       if ([...document.querySelectorAll(".modal-backdrop")].some(janelaMexida)
         && !(await confirmModal("Sair sem salvar?", "O que você preencheu nesta janela vai ser perdido."))) return;
@@ -953,7 +953,7 @@
     setPage(`
       <div class="home-cards">
         <div class="home-card home-tarrafa">
-          <div><h3>Tarrafa</h3><p>A ficha única do pescador: REAP, RGP, Defeso e documentos em uma tela só.</p></div>
+          <div><h3>Ficha</h3><p>Tudo do pescador em uma tela só: REAP, RGP, Defeso e documentos.</p></div>
           <form id="go-tarrafa-form"><input type="search" id="go-tarrafa-q" placeholder="Nome, CPF ou telefone" value="${esc(state.homeBusca || "")}" aria-label="Buscar pescador" />
             <button type="submit" class="btn btn-primary" id="go-tarrafa">Abrir ficha</button></form>
         </div>
@@ -970,7 +970,7 @@
           <p>Ficha do seguro-defeso, declaração e documentos.</p>
           <div class="home-card-actions">
             <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
-            ${state.podeEditar ? '<button type="button" class="btn btn-primary" id="go-sambura" title="Guarda uma pilha de documentos escaneados, cada um na ficha certa">Samburá</button>' : ""}
+            ${state.podeEditar ? '<button type="button" class="btn btn-primary" id="go-sambura" title="Guarda uma pilha de documentos escaneados, cada um na ficha certa">Documentos em Lote</button>' : ""}
           </div>
         </div>
         <div class="home-card">

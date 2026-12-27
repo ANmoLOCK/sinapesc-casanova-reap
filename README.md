@@ -24,7 +24,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.8
 
-- **Samburá**: escaneie a pilha de documentos e o programa lê, descobre de quem é cada um e guarda na ficha certa, com nascimento, RG e foto.
+- **Documentos em Lote**: escaneie a pilha de documentos e o programa lê, descobre de quem é cada um e guarda na ficha certa, com nascimento, RG e foto.
 
 ## Novidades da v2.1.0.7
 
@@ -34,7 +34,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.6
 
-- **Tarrafa**, a ficha única do pescador: REAP, RGP, Defeso, Informe e documentos em uma tela só, com uma folha para a presidente assinar.
+- **Ficha**, a ficha única do pescador: REAP, RGP, Defeso, Informe e documentos em uma tela só, com uma folha para a presidente assinar.
 - **Recadastramento**: prazo no aniversário, dias que faltam e lista de quem está pendente. Só o admin desmarca.
 - **Leitura de documentos**: ao anexar a identidade ou a carteira de pesca, o programa lê nome, CPF, RG e nascimento e confere com o cadastro. Tudo no próprio computador.
 - **Foto do pescador**: em um clique, tira a foto da identidade, retira o risco do plástico, corrige luz e cor e põe fundo branco.
@@ -62,10 +62,10 @@ Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORI
 
 | Módulo | Para que serve |
 |--------|----------------|
-| **Tarrafa** | Ficha única do pescador: tudo dele em uma tela, foto, recadastramento e folha para assinar |
+| **Ficha** | Tudo do pescador em uma tela, foto, recadastramento e folha para assinar |
 | **Abrir REAP** | Sócios, meses do REAP, pendências, relatório, backup e pedidos da diretoria |
 | **Informe Mensal** | REAP mês a mês por sócio, com tabela e PDF |
-| **Samburá** | Guarda uma pilha de documentos escaneados, cada um na ficha certa |
+| **Documentos em Lote** | Guarda uma pilha de documentos escaneados, cada um na ficha certa |
 | **Defeso Fácil** | Ficha, declaração, anexos no Google Drive, leitura dos documentos, foto, parcelas e lotes |
 | **Consulta RGP** | Cadastro e situação do RGP no MPA, um por um ou em lote |
 | **EmitirDec** | Declaração de residência e declaração de filiação em PDF |

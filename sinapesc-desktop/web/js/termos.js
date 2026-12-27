@@ -63,13 +63,13 @@
       ["Cadastro automático", "Quem recebe declaração entra na Consulta RGP com nome e CPF, se ainda não estiver lá."],
       ["Fonte e tamanho", "Nome comprido aperta só na largura, para não passar do traço."],
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
-    tarrafa: ["Tarrafa", [
+    tarrafa: ["Ficha", [
       ["Só leitura", "Mostra o que está nos módulos. Só o recadastramento é gravado por ela."],
       ["Ciclo do recadastramento", "Vai de um aniversário ao outro. Feito dentro do ciclo, vale até o próximo aniversário. A contagem começa quando a data de nascimento é informada."],
       ["Ligação pelo CPF", "Junta as planilhas pelo CPF. CPF diferente em um módulo aparece como outra pessoa."],
       ["Planilha sem resposta", "Se uma não responder, a ficha avisa e a impressão é bloqueada, para o papel não sair errado."],
     ], "Recadastramento e nascimento: planilha Defeso, aba <b>Recadastramento</b>. A ficha impressa fica neste computador."],
-    sambura: ["Samburá", [
+    sambura: ["Documentos em Lote", [
       ["De quem é", "Pelo CPF lido na folha. Só é «pronto» se o CPF estiver cadastrado e o nome não desmentir."],
       ["Frente e verso", "Se a pilha alterna sempre folha com CPF e folha sem CPF, junta de duas em duas."],
       ["Leitura", "Neste computador, sem internet. Leva perto de 1 segundo por folha."],
@@ -93,7 +93,7 @@
   };
 
   const CUSTO = [
-    ["Entrar no programa", 10, 2], ["Tarrafa: abrir a busca", 6, 0], ["Tarrafa: abrir uma ficha", 8, 0],
+    ["Entrar no programa", 10, 2], ["Ficha: abrir a busca", 6, 0], ["Ficha: abrir um pescador", 8, 0],
     ["Abrir REAP: carregar lista", 3, 0], ["REAP: marcar 1 mês", 5, 3], ["REAP: marcar um mês em 500 sócios", 4, 6],
     ["REAP: cadastrar 1 sócio", 7, 5], ["Defeso: carregar lista", 3, 0], ["Defeso: salvar ficha", 5, 2],
     ["Consulta RGP: carregar lista", 3, 0], ["Consulta RGP: lote de 500", 3, 4], ["EmitirDec: emitir 1", 5, 5],
@@ -117,7 +117,7 @@
       <div class="tt-nota"><b>A cota é dividida.</b> Computadores com o mesmo arquivo de credenciais somam nos mesmos 60 por minuto. Este contador mostra só este computador.</div>`],
     custo: ["Custo por ação", () => `<p>Chamadas ao Google por ação, medidas com 500 sócios.</p>${tabela(["Ação", "Leituras", "Gravações"], CUSTO, [1, 2])}`],
     integra: ["Integrações", () => `${tabela(["Módulo", "Lê", "Grava"], [
-      ["Tarrafa", "Todas as planilhas", "Defeso: Recadastramento, DefesoAuditoria"],
+      ["Ficha", "Todas as planilhas", "Defeso: Recadastramento, DefesoAuditoria"],
       ["Leitura de documentos", "Arquivo anexado, neste computador", "Defeso (RG, nome), Recadastramento (nascimento), REAP e RGP (nome)"],
       ["Abrir REAP", "REAP: Pessoas, Reap, Auditoria, Config", "REAP: Pessoas, Reap, Auditoria, Config<br>Defeso: ficha e telefone"],
       ["Informe Mensal", "REAP: Pessoas, InformeMensal, InformePeixes, InformePrecos, Config", "REAP: abas do Informe, Config"],

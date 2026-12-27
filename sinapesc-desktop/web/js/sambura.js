@@ -1,4 +1,4 @@
-/* Samburá: escolhe a pilha, mostra o que foi lido, a pessoa confere e guarda. */
+/* Documentos em Lote (no código, «sambura»): escolhe a pilha, mostra o que foi lido, a pessoa confere e guarda. */
 (function () {
   "use strict";
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -92,7 +92,7 @@
     const corpo = S.fase === "vazio" ? vazioHtml()
       : S.fase === "lendo" ? barra("Lendo os documentos…", S.feito, S.total, true)
         : S.fase === "guardando" ? barra("Guardando e tirando as fotos…", S.feito, S.total, false) : revisaoHtml();
-    window.sinapescSetPage(`<div class="tf-cab"><div><span class="page-title">Samburá</span>${window.SinapescTermos ? window.SinapescTermos.botao("sambura") : ""}<span class="page-meta">Guarda a pilha de documentos</span></div>
+    window.sinapescSetPage(`<div class="tf-cab"><div><span class="page-title">Documentos em Lote</span>${window.SinapescTermos ? window.SinapescTermos.botao("sambura") : ""}<span class="page-meta">Cada um na ficha certa</span></div>
       ${S.fase === "revisao" && S.itens.length ? '<button type="button" class="btn btn-ghost btn-sm" id="sb-largar">Largar esta pilha</button>' : ""}</div><div id="sb-corpo">${corpo}</div>`);
     ligar();
   }
@@ -180,13 +180,13 @@
     if (S.fase === "vazio") return; // pilha largada
     if (!r.ok) { toast(r.error, 8000); if (S.fase === "lendo") { S = NOVO(); pintar(); } return; }
     receber(r.data);
-    if (!naTela()) toast("Samburá: a pilha foi lida. Abra para conferir e guardar.", 7000);
+    if (!naTela()) toast("Documentos em Lote: a pilha foi lida. Abra para conferir e guardar.", 7000);
   });
   on("sambura_guardada", (r) => {
     if (!r.ok) { S.fase = "revisao"; toast(r.error, 9000); pintar(); return; }
     S.resumo = r.data.resumo;
     receber(r.data);
-    if (!naTela()) toast("Samburá: documentos guardados.", 6000);
+    if (!naTela()) toast("Documentos em Lote: tudo guardado.", 6000);
     window.scrollTo(0, 0);
   });
   // cadastrou alguém pelo botão daqui: procura os donos de novo
