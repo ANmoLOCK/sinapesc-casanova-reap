@@ -1,8 +1,8 @@
 /* Tarrafa: ficha única do pescador. Só mostra; cada alteração é feita no módulo certo. */
 (function () {
   "use strict";
-  const S = { itens: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false };
-  const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Assinatura da presidente"]];
+  const S = { itens: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
+  const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["recadastramento", "Recadastramento"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Assinatura da presidente"]];
   const MAX = 60;
 
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -20,8 +20,30 @@
       const v = JSON.parse(localStorage.getItem("sinapesc_tarrafa_secoes") || "null");
       if (Array.isArray(v)) return new Set(v);
     } catch (_e) { /* usa o padrão */ }
-    return new Set(["dados", "rgp", "reap", "defeso", "assinatura"]);
+    return new Set(["dados", "rgp", "recadastramento", "reap", "defeso", "assinatura"]);
   }
+
+  /** [classe, texto curto] do recadastramento. */
+  function recadTexto(r) {
+    if (!r) return ["ruim", "sem resposta"];
+    const dias = (n) => (n === 1 ? "1 dia" : `${n} dias`);
+    return {
+      sem_data: ["neutro", "sem data de nascimento"],
+      realizado: ["ok", "realizado"],
+      atrasado: ["ruim", `atrasado há ${dias(r.dias_atraso)}`],
+      pendente: [r.dias <= 30 ? "ruim" : "aviso", r.dias === 0 ? "último dia: hoje" : `faltam ${dias(r.dias)}`],
+    }[r.estado];
+  }
+
+  const FILTROS = {
+    "": ["Todos", () => true],
+    pendentes: ["Recadastramento: falta fazer", (x) => x.recad && (x.recad.estado === "pendente" || x.recad.estado === "atrasado")],
+    mes: ["Recadastramento: vence em 30 dias ou venceu", (x) => x.recad && (x.recad.estado === "atrasado" || (x.recad.estado === "pendente" && x.recad.dias <= 30))],
+    realizado: ["Recadastramento: realizado", (x) => x.recad && x.recad.estado === "realizado"],
+    sem_data: ["Sem data de nascimento", (x) => x.recad && x.recad.estado === "sem_data"],
+    pedidos: ["Pedidos para desmarcar", (x) => x.recad && x.recad.pedido],
+  };
+  const urgencia = (x) => (x.recad.estado === "atrasado" ? -x.recad.dias_atraso - 1 : x.recad.dias ?? 9999);
 
   // ---------------------------------------------------------------- busca
 
@@ -32,15 +54,16 @@
 
   function linhasBusca() {
     const q = S.busca.trim();
-    if (!q) return { html: `<div class="empty-msg">${S.carregada ? `${S.itens.length} pescadores. Digite nome, CPF ou telefone.` : "Carregando…"}</div>` };
-    const achados = S.itens.filter((x) => window.sinapescCombinaBusca(q, x));
+    if (!q && !S.filtro) return { html: `<div class="empty-msg">${S.carregada ? `${S.itens.length} pescadores. Digite nome, CPF ou telefone.` : "Carregando…"}</div>` };
+    const achados = S.itens.filter((x) => FILTROS[S.filtro][1](x) && window.sinapescCombinaBusca(q, x));
+    if (["pendentes", "mes"].includes(S.filtro)) achados.sort((a, b) => urgencia(a) - urgencia(b));
     if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : "Carregando…"}</div>` };
     const linhas = achados.slice(0, MAX).map((x) => `
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
         <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
-        <span class="tf-tags">${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}</span>
+        <span class="tf-tags">${x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}</span>
       </button>`).join("");
-    return { html: `<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
+    return { html: `${S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
   }
 
   function pintarBusca() {
@@ -52,12 +75,16 @@
     window.sinapescSetPage(`
       <div class="tf-cab"><div><span class="page-title">Tarrafa</span>${ajuda()}<span class="page-meta">Ficha única do pescador</span></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-atualizar">↻ Atualizar</button></div>
-      <div class="tf-busca"><input type="search" id="tf-q" placeholder="Nome, CPF ou telefone" value="${esc(S.busca)}" /></div>
+      <div class="tf-busca"><input type="search" id="tf-q" placeholder="Nome, CPF ou telefone" value="${esc(S.busca)}" />
+        <select id="tf-filtro" aria-label="Filtrar">${Object.entries(FILTROS).map(([id, [rot, f]]) => `<option value="${id}" ${id === S.filtro ? "selected" : ""}>${rot}${id && S.carregada ? ` (${S.itens.filter(f).length})` : ""}</option>`).join("")}</select></div>
+      ${window.sinapescIsAdmin() && S.filtro !== "pedidos" && S.itens.some(FILTROS.pedidos[1]) ? `<div class="tf-alerta">${S.itens.filter(FILTROS.pedidos[1]).length} pedido(s) para desmarcar recadastramento. <button type="button" class="tf-link" id="tf-ver-pedidos">Ver pedidos</button></div>` : ""}
       ${S.falhas.length ? `<div class="tf-alerta">Não consegui ler: ${esc(S.falhas.join(", "))}. A busca pode estar incompleta.</div>` : ""}
       <div id="tf-resultado"></div>`);
     pintarBusca();
     const q = document.querySelector("#tf-q");
     q.addEventListener("input", () => { S.busca = q.value; pintarBusca(); });
+    document.querySelector("#tf-filtro").addEventListener("change", (e) => { S.filtro = e.target.value; telaBusca(); });
+    document.querySelector("#tf-ver-pedidos")?.addEventListener("click", () => { S.filtro = "pedidos"; S.busca = ""; telaBusca(); });
     q.addEventListener("keydown", (e) => {
       const unico = document.querySelectorAll("[data-tf-cpf]");
       if (e.key === "Enter" && unico.length) abrirFicha(unico[0].dataset.tfCpf);
@@ -96,12 +123,84 @@
     return `<div class="tf-meses">${todos.map((m) => `<i class="${feitos.includes(m) ? "f" : ""}" title="${esc(m.toUpperCase())}"></i>`).join("")}</div>`;
   }
 
+  function cartaoRecad() {
+    const r = S.ficha.recadastramento;
+    const [cls, txt] = recadTexto(r);
+    const pode = window.sinapescPode || {};
+    const admin = window.sinapescIsAdmin();
+    const dis = S.salvandoRecad ? "disabled" : "";
+    const bt = (acao, rot, c) => `<button type="button" class="btn ${c || "btn-outline-dark"} btn-sm" data-tf-recad="${acao}" ${dis}>${rot}</button>`;
+    let corpo;
+    let botoes = "";
+    if (!r) corpo = "<p>A planilha não respondeu. Tente de novo em um minuto.</p>";
+    else if (r.estado === "sem_data") {
+      corpo = `<p>A contagem começa quando a data de nascimento for informada.</p>`;
+      if (pode.editar) botoes = bt("nascimento", "Informar nascimento", "btn-primary");
+    } else {
+      corpo = kv("Nascimento", r.nascimento) + (r.estado === "realizado"
+        ? kv("Realizado em", r.feito_em) + kv("Próximo ciclo começa após", r.prazo)
+        : r.estado === "atrasado" ? kv("Venceu em", r.venceu) + kv("Próximo prazo", r.prazo) : kv("Prazo (aniversário)", r.prazo));
+      if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
+      if (r.estado !== "realizado") botoes = pode.editar ? bt("marcar", "✓ Marcar realizado", "btn-primary") : "";
+      else if (admin) botoes = bt("desmarcar", r.pedido ? "Aceitar e desmarcar" : "Desmarcar") + (r.pedido ? bt("recusar_pedido", "Recusar") : "");
+      else if (pode.escrever && !r.pedido) botoes = bt("pedir_desmarcar", "Pedir para desmarcar");
+      if (pode.editar) botoes += bt("nascimento", "✎ Nascimento");
+    }
+    return `<div class="tf-card" id="tf-recad"><h3>Recadastramento ${etiqueta(cls, txt)}</h3><div class="tf-corpo">${corpo}</div><div class="tf-acoes">${botoes}</div></div>`;
+  }
+
+  /** Janela pequena com um campo; devolve o texto, ou null se cancelar. */
+  function perguntar(titulo, rotulo, valor, data) {
+    return new Promise((ok) => {
+      const m = window.sinapescCreateModal(`<div class="modal-head">${titulo}</div><div class="modal-body"><label for="tf-campo">${rotulo}</label><input id="tf-campo" value="${esc(valor || "")}" ${data ? 'inputmode="numeric" maxlength="10" placeholder="dia/mês/ano"' : 'maxlength="200"'} /></div>
+        <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-campo-ok">${data ? "Salvar" : "Enviar pedido"}</button></div>`);
+      const campo = m.querySelector("#tf-campo");
+      let resp = null;
+      m._onClose = () => ok(resp);
+      if (data) campo.addEventListener("input", () => {
+        const d = campo.value.replace(/\D/g, "").slice(0, 8);
+        campo.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join("/");
+      });
+      const enviar = () => {
+        const v = campo.value.trim();
+        if (data && !/^\d{2}\/\d{2}\/\d{4}$/.test(v)) { toast("Digite a data completa: dia/mês/ano."); return; }
+        resp = v;
+        m._close(true);
+      };
+      m.querySelector("#tf-campo-ok").addEventListener("click", enviar);
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") enviar(); });
+      campo.focus();
+    });
+  }
+
+  async function recad(acao) {
+    const f = S.ficha;
+    const dados = { acao, cpf: f.cpf, nome: f.nome };
+    if (acao === "nascimento") {
+      dados.nascimento = await perguntar("Data de nascimento", esc(f.nome), f.recadastramento.nascimento, true);
+      if (dados.nascimento === null) return;
+    } else if (acao === "pedir_desmarcar") {
+      dados.motivo = await perguntar("Pedir para desmarcar", "Motivo (o admin vai ver)", "", false);
+      if (dados.motivo === null) return;
+    } else if (acao !== "recusar_pedido") {
+      const marcar = acao === "marcar";
+      if (!(await window.sinapescConfirm(marcar ? "Marcar como realizado?" : "Desmarcar o recadastramento?",
+        marcar ? `Recadastramento de ${f.nome}, feito hoje.\n\nDepois de marcado, só o admin desmarca.` : `${f.nome} volta para «falta fazer». Fica registrado na Auditoria.`))) return;
+    }
+    S.salvandoRecad = true;
+    if (naTela()) telaFicha();
+    let r;
+    try { r = await api("recadastramento_tarrafa", JSON.stringify(dados)); } catch (e) { r = { ok: false, error: String(e) }; }
+    if (r && r.ok === false) { S.salvandoRecad = false; toast(r.error, 6000); if (naTela() && S.ficha) telaFicha(); }
+  }
+
   function painel() {
     const f = S.ficha;
     const pode = window.sinapescPode || {};
     const falhou = (n) => f.falhas.includes(n);
     const { reap, rgp, defeso, informe, declaracoes: d } = f;
     const cards = [
+      cartaoRecad(),
       cartao({
         titulo: "Abrir REAP", modulo: "reap", falhou: falhou("Abrir REAP"),
         tag: reap ? etiqueta(reap.em_dia ? "ok" : "aviso", reap.em_dia ? "em dia" : "pendente") : etiqueta("neutro", "não cadastrado"),
@@ -141,14 +240,22 @@
   }
   const ORDEM = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
+  function recadPapel(r) {
+    if (r?.estado === "realizado") return [["Situação", "REALIZADO"], ["Feito em", r.feito_em]];
+    if (r?.estado === "atrasado") return [["Situação", "FALTA"], ["Prazo vencido em", r.venceu]];
+    if (r?.estado === "pendente") return [["Situação", "FALTA"], ["Prazo (aniversário)", r.prazo]];
+    return [["Situação", "Sem data de nascimento"]];
+  }
+
   function previa(marcadas) {
     const f = S.ficha;
     const tem = (s) => marcadas.has(s);
     const tab = (ls) => `<table>${ls.map((l) => `<tr>${l.map(([a, b]) => `<th>${esc(a)}</th><td>${esc(b || "—")}</td>`).join("")}</tr>`).join("")}</table>`;
     const pres = window.sinapescPresidente ? window.sinapescPresidente() : "";
     return `<h2>FICHA DO PESCADOR</h2>
-      ${tem("dados") ? `<h4>Dados pessoais</h4>${tab([[["Nome", f.nome], ["CPF", f.cpf_formatado]], [["Telefone", f.telefone], ["Município", f.municipio]]])}` : ""}
+      ${tem("dados") ? `<h4>Dados pessoais</h4>${tab([[["Nome", f.nome], ["CPF", f.cpf_formatado]], [["Telefone", f.telefone], ["Município", f.municipio]], ...(f.recadastramento?.nascimento ? [[["Nascimento", f.recadastramento.nascimento]]] : [])])}` : ""}
       ${tem("rgp") ? `<h4>RGP</h4>${f.rgp ? tab([[["Data do RGP", f.rgp.data_rgp], ["Situação", f.rgp.situacao]], [["Número", f.rgp.codigo], ["Última consulta", dataBr(f.rgp.ultima_consulta)]]]) : "<p>Não cadastrado na Consulta RGP.</p>"}` : ""}
+      ${tem("recadastramento") ? `<h4>Recadastramento</h4>${tab([recadPapel(f.recadastramento)])}` : ""}
       ${tem("reap") ? `<h4>REAP ${esc(f.ano)}</h4>${f.reap && f.reap.tem_ano ? `<table><tr>${f.reap.obrigatorios.map((m) => `<th>${esc(m)}</th>`).join("")}</tr><tr>${f.reap.obrigatorios.map((m) => `<td>${f.reap.meses[m] ? "feito" : "falta"}</td>`).join("")}</tr></table>` : "<p>Sem REAP neste ano.</p>"}` : ""}
       ${tem("defeso") ? `<h4>Seguro-defeso</h4>${f.defeso ? tab([[["Lote", f.defeso.lotes.join(", ")], ["Entrada", f.defeso.entrada ? "feita" : "pendente"]], f.defeso.documentos.map((x) => [x.nome, x.ok ? "entregue" : "falta"])]) : "<p>Sem ficha no Defeso Fácil.</p>"}` : ""}
       ${tem("informe") ? `<h4>Informe Mensal ${esc(f.ano)}</h4>${f.informe ? tab([[["Meses gerados", `${f.informe.gerados} de ${f.informe.total}`], ["Peso no ano", `${f.informe.kg} kg`]]]) : "<p>Nenhum mês gerado.</p>"}` : ""}
@@ -194,6 +301,7 @@
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
       window.sinapescTarrafaIr(b.dataset.tfAbrir || b.dataset.tfEditar, f, !!b.dataset.tfEditar);
     }));
+    document.querySelectorAll("[data-tf-recad]").forEach((b) => b.addEventListener("click", () => recad(b.dataset.tfRecad)));
     document.querySelectorAll("[data-tf-sec]").forEach((c) => c.addEventListener("change", () => {
       const m = marcadasNaTela();
       localStorage.setItem("sinapesc_tarrafa_secoes", JSON.stringify(m));
@@ -228,6 +336,7 @@
     S.cpf = "";
     S.ficha = null;
     S.busca = busca || "";
+    S.filtro = "";
     carregar();
   }
 
@@ -246,6 +355,17 @@
       else return; // resposta de outra ficha, já trocada
       if (naTela() && S.cpf) telaFicha();
     });
+    window.AppEvents.on("tarrafa_recad", (r) => {
+      S.salvandoRecad = false;
+      if (r.ok) {
+        const d = r.data;
+        const item = S.itens.find((x) => x.cpf === d.cpf);
+        if (item) item.recad = d.recadastramento;
+        if (S.ficha && S.ficha.cpf === d.cpf) S.ficha.recadastramento = d.recadastramento;
+        toast({ nascimento: "Data de nascimento salva.", marcar: "Recadastramento realizado.", desmarcar: "Recadastramento desmarcado.", pedir_desmarcar: "Pedido enviado ao admin.", recusar_pedido: "Pedido recusado." }[d.acao]);
+      } else toast(r.error, 6000);
+      if (naTela() && S.cpf && S.ficha) telaFicha();
+    });
     window.AppEvents.on("tarrafa_impressa", (r) => {
       liberar();
       if (!r.ok) { toast(r.error, 7000); return; }
@@ -253,5 +373,5 @@
     });
   }
 
-  window.SinapescTarrafa = { render, entrar, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], carregada: false, cpf: "", ficha: null, busca: "" }) };
+  window.SinapescTarrafa = { render, entrar, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
 })();

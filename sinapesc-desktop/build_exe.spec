@@ -56,6 +56,8 @@ hiddenimports = [
     "atualizacao",
     "sheets.medidor",
     "controle.tarrafa",
+    "controle.recadastramento",
+    "sheets.recadastramento_service",
     "controle.logo_leve",
     "webapp.consulta_rgp_ext",
     "pymupdf",

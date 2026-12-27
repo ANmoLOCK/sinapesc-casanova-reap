@@ -15,6 +15,7 @@ Formato: mais recente primeiro.
 
 - Módulo novo no alto da tela inicial: digite nome, CPF ou telefone e veja REAP, Consulta RGP, Defeso, Informe Mensal, declarações e documentos em uma tela só
 - Cada cartão abre o módulo já no pescador certo, com «Voltar à ficha»
+- **Recadastramento**: o prazo é o aniversário. A ficha mostra «realizado» ou quantos dias faltam, e a busca lista os pendentes por urgência. Conta a partir de quando a data de nascimento é informada. Só o admin desmarca; os outros pedem
 - Aba «Imprimir»: ficha do pescador para a presidente assinar, em papel ou PDF. O nome da presidente fica em Configurações e vale em todos os computadores
 
 **Consulta RGP**

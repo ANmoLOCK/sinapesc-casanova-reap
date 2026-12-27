@@ -236,6 +236,7 @@ class SinapescApi:
         self._defeso_service: Optional[DefesoService] = None
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
+        self._recad_service: Any = None
         self._consulta_rgp_lote_cancel = False
 
     def bind_window(self, window: Any) -> None:
@@ -665,7 +666,7 @@ class SinapescApi:
         out: Dict[str, Any] = {}
         falhas: List[str] = []
         for parte, (modulo, rotulo, ler) in leitores.items():
-            if not self._pode_modulo(modulo):
+            if modulo and not self._pode_modulo(modulo):
                 continue
             try:
                 out[parte] = ler()
@@ -690,6 +691,7 @@ class SinapescApi:
                 "calendario": ("reap", "Abrir REAP", lambda: self._calendario_tarrafa(ano)),
                 "registros": ("consulta_rgp", "Consulta RGP", lambda: self._ensure_consulta_rgp().listar()),
                 "fichas": ("defeso", "Defeso Fácil", lambda: self._ensure_defeso().listar()),
+                "recad": ("", "Recadastramento", lambda: self._recadastramento().por_cpf()),
             })
             if falhas and not partes:
                 raise ValueError("Não consegui ler as planilhas. Tente de novo em um minuto.")
@@ -698,7 +700,7 @@ class SinapescApi:
                 "falhas": sorted(set(falhas)),
                 "itens": tf.montar_indice(
                     pessoas=partes.get("pessoas"), registros=partes.get("registros"),
-                    fichas=partes.get("fichas"), ano=ano, obrigatorios=partes.get("calendario") or [],
+                    fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), ano=ano, obrigatorios=partes.get("calendario") or [],
                 ),
             }
 
@@ -707,6 +709,7 @@ class SinapescApi:
     def _ficha_tarrafa(self, cpf: str) -> Dict[str, Any]:
         from controle import tarrafa as tf
         from controle.cruzamento import chave_cpf
+        from controle.recadastramento import situacao as situacao_recad
         from controle.whatsapp import telefone_legivel
 
         alvo = chave_cpf(cpf)
@@ -724,6 +727,7 @@ class SinapescApi:
             "defeso": ("defeso", "Defeso Fácil", lambda: achar(self._ensure_defeso().listar())),
             "declaracoes": ("consulta_rgp", "EmitirDec", lambda: tf.ultimas_declaracoes(
                 self._ensure_defeso().auditoria_dec.listar(), alvo)),
+            "recad": ("", "Recadastramento", lambda: self._recadastramento().por_cpf().get(alvo)),
         })
         pessoa, rgp, defeso = partes.get("reap"), partes.get("rgp"), partes.get("defeso")
         informe = None
@@ -767,6 +771,7 @@ class SinapescApi:
             "rgp": tf.resumo_rgp(rgp) if rgp is not None else None,
             "defeso": tf.resumo_defeso(defeso) if defeso is not None else None,
             "informe": informe,
+            "recadastramento": situacao_recad(partes.get("recad")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
 
@@ -777,6 +782,85 @@ class SinapescApi:
             return self._ficha_tarrafa(cpf)
 
         return self._run_async("tarrafa_ficha", work, "Abrindo a ficha…")
+
+    def _recadastramento(self) -> Any:
+        """Fica na planilha do Defeso: tem data de nascimento, e a do REAP é lida pelo site."""
+        from sheets.recadastramento_service import RecadastramentoService
+
+        client = self._ensure_defeso().client
+        if self._recad_service is None or self._recad_service.client is not client:
+            self._recad_service = RecadastramentoService(client)
+        return self._recad_service
+
+    def recadastramento_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
+        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido.
+
+        Marcar: quem pode editar. Desmarcar: só o admin; os outros pedem.
+        """
+        from controle import recadastramento as rc
+        from controle.cruzamento import chave_cpf
+        from sheets.recadastramento_service import hoje_iso
+
+        data = self._payload_dict(payload)
+        acao = str(data.get("acao") or "")
+        cpf = chave_cpf(data.get("cpf"))
+        nome = display_nome(str(data.get("nome") or ""))
+        if not cpf:
+            return err("CPF inválido.")
+        try:
+            if acao in ("nascimento", "marcar"):
+                self._require_perm(usuarios_mod.PERM_EDITAR)
+            elif acao == "pedir_desmarcar":
+                self._require_escrita()
+            elif acao in ("desmarcar", "recusar_pedido"):
+                self._revalidar_sessao()
+                if self._papel != usuarios_mod.PAPEL_ADMIN:
+                    return err("Só o admin desmarca. Use «Pedir para desmarcar».")
+            else:
+                return err("Ação desconhecida.")
+            nasc = rc.normalizar_nascimento(data.get("nascimento")) if acao == "nascimento" else ""
+        except (SheetsConfigError, ValueError) as exc:
+            return err(str(exc))
+        motivo = " ".join(str(data.get("motivo") or "").split())[:200]
+        detalhe: List[str] = []
+
+        def mudar(r: Any) -> None:
+            estado = rc.situacao(r)["estado"]
+            if acao == "nascimento":
+                detalhe.append(f"data de nascimento: {r.nascimento or '(vazia)'} → {nasc}")
+                r.nascimento = nasc
+                r.conta_desde = r.conta_desde or hoje_iso()
+                return
+            if estado == "sem_data":
+                raise ValueError("Informe a data de nascimento primeiro.")
+            if acao == "marcar":
+                if estado == "realizado":
+                    raise ValueError("O recadastramento deste ciclo já está marcado.")
+                r.feito_em, r.feito_por = hoje_iso(), self._admin_user
+                detalhe.append("marcou o recadastramento como realizado")
+            elif estado != "realizado":
+                raise ValueError("O recadastramento deste ciclo não está marcado.")
+            elif acao == "pedir_desmarcar":
+                if r.pedido_em:
+                    raise ValueError(f"Já existe um pedido de {r.pedido_por}, à espera do admin.")
+                r.pedido_em, r.pedido_por, r.pedido_motivo = hoje_iso(), self._admin_user, motivo
+                detalhe.append(f"pediu para desmarcar o recadastramento{f': {motivo}' if motivo else ''}")
+                return
+            elif acao == "desmarcar":
+                r.feito_em = r.feito_por = ""
+                detalhe.append("desmarcou o recadastramento")
+            else:
+                detalhe.append(f"recusou o pedido de {r.pedido_por} para desmarcar o recadastramento")
+            r.pedido_em = r.pedido_por = r.pedido_motivo = ""
+
+        def work():
+            reg = self._recadastramento().alterar(cpf, nome, mudar)
+            self._auditar_modulo(
+                "defeso", "recadastramento", f"{nome or reg.nome} (CPF {format_cpf(cpf)}): {'; '.join(detalhe)}", nome=nome or reg.nome
+            )
+            return {"cpf": cpf, "acao": acao, "recadastramento": rc.situacao(reg)}
+
+        return self._run_async("tarrafa_recad", work, "Salvando recadastramento…")
 
     def imprimir_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
         """Folha do pescador: abre para imprimir ou salva em PDF. Relê os dados na hora."""
@@ -795,7 +879,8 @@ class SinapescApi:
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
             ficha = self._ficha_tarrafa(str(data.get("cpf") or ""))
-            nomes = {"rgp": "Consulta RGP", "reap": "Abrir REAP", "defeso": "Defeso Fácil", "informe": "Informe Mensal"}
+            nomes = {"rgp": "Consulta RGP", "reap": "Abrir REAP", "defeso": "Defeso Fácil", "informe": "Informe Mensal",
+                     "recadastramento": "Recadastramento"}
             sem = [nomes[s] for s in secoes if nomes.get(s) in ficha["falhas"]]
             if sem:
                 # papel assinado não pode dizer «não cadastrado» só porque a planilha não respondeu

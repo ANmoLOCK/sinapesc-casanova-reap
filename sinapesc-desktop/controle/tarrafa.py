@@ -16,6 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from controle.cruzamento import chave_cpf
 from controle.defeso import entrada_confirmada_flag
 from controle.lotes import lotes_efetivos
+from controle.recadastramento import situacao as situacao_recad
 from controle.whatsapp import telefone_legivel
 from sheets.models import MESES
 from ui.formatters import display_nome, format_cpf
@@ -25,8 +26,8 @@ DOCUMENTOS = (
     ("tem_carteira_pesca", "Carteira de pesca"),
     ("tem_caf", "CAF"),
 )
-SECOES = ("dados", "rgp", "reap", "defeso", "informe", "assinatura")
-SECOES_PADRAO = ("dados", "rgp", "reap", "defeso", "assinatura")
+SECOES = ("dados", "rgp", "recadastramento", "reap", "defeso", "informe", "assinatura")
+SECOES_PADRAO = ("dados", "rgp", "recadastramento", "reap", "defeso", "assinatura")
 MESES_PT = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
@@ -65,6 +66,7 @@ def montar_indice(
     fichas: Optional[Iterable[Any]],
     ano: int,
     obrigatorios: Sequence[str],
+    recadastramentos: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Uma linha por CPF com o que cada módulo sabe. ``None`` = módulo não lido."""
     por: Dict[str, Dict[str, Any]] = {}
@@ -101,6 +103,8 @@ def montar_indice(
             continue
         completar(x, f.telefone_reap or f.telefone, f.municipio)
         x["defeso"] = {"entrada": entrada_confirmada_flag(f)}
+    for k, x in por.items():
+        x["recad"] = situacao_recad(recadastramentos.get(k)) if recadastramentos is not None else None
     return sorted(por.values(), key=lambda x: x["nome"].casefold())
 
 
@@ -195,12 +199,26 @@ def montar_html(
         blocos.append("<h2>Dados pessoais</h2>" + tabela([
             (("Nome", ficha["nome"]), ("CPF", ficha["cpf_formatado"])),
             (("Telefone", ficha.get("telefone")), ("Município", ficha.get("municipio"))),
+            *([(("Nascimento", (ficha.get("recadastramento") or {}).get("nascimento")),)]
+              if (ficha.get("recadastramento") or {}).get("nascimento") else []),
         ]))
     if "rgp" in secoes:
         blocos.append("<h2>Registro Geral da Atividade Pesqueira (RGP)</h2>" + (tabela([
             (("Data do RGP", rgp.get("data_rgp")), ("Situação", rgp.get("situacao"))),
             (("Número", rgp.get("codigo")), ("Última consulta", data_br(rgp.get("ultima_consulta")))),
         ]) if rgp else "<p>Não cadastrado na Consulta RGP.</p>"))
+    if "recadastramento" in secoes:
+        rec = ficha.get("recadastramento") or {}
+        estado = rec.get("estado")
+        if estado == "realizado":
+            linha = [("Situação", "REALIZADO"), ("Feito em", rec["feito_em"])]
+        elif estado == "atrasado":
+            linha = [("Situação", "FALTA"), ("Prazo vencido em", rec["venceu"])]
+        elif estado == "pendente":
+            linha = [("Situação", "FALTA"), ("Prazo (aniversário)", rec["prazo"])]
+        else:
+            linha = [("Situação", "Sem data de nascimento")]
+        blocos.append("<h2>Recadastramento</h2>" + tabela([linha]))
     if "reap" in secoes:
         titulo = f"<h2>REAP {esc(ficha['ano'])}</h2>"
         if reap and reap.get("tem_ano"):

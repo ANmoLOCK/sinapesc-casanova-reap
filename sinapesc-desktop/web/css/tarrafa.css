@@ -12,7 +12,11 @@
 .tf-quem { flex: 1 1 260px; min-width: 0; }
 .tf-quem b { font-size: 18px; font-family: var(--font-display); }
 .tf-quem small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-.tf-busca input { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid var(--border); border-radius: 5px; margin-bottom: 10px; }
+.tf-busca { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.tf-busca select { flex: 0 1 300px; padding: 9px; border: 1px solid var(--border); border-radius: 5px; background: #fff; font: inherit; }
+.tf-link { font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.tf-card p.tf-pedido { background: #FFF9EC; color: #6B4800; border-radius: 4px; padding: 6px 8px; }
+.tf-busca input { flex: 1 1 260px; min-width: 0; padding: 10px 12px; font-size: 15px; border: 1px solid var(--border); border-radius: 5px; }
 .tf-lista { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #fff; }
 .tf-res { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; width: 100%; text-align: left; font: inherit; color: var(--primary); background: #fff; border: 0; border-bottom: 1px solid #E3EDF4; padding: 9px 13px; cursor: pointer; }
 .tf-res:last-child { border-bottom: 0; }

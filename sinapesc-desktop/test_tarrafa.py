@@ -6,12 +6,13 @@ import json
 import tempfile
 import time
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import config as cfgmod
 import ui  # noqa: F401  (evita import circular)
 import webapp.api as api_mod
+from controle import recadastramento as rc
 from controle import tarrafa as tf
 from controle import usuarios as um
 from controle.consulta_rgp import normalizar_data_rgp
@@ -189,7 +190,7 @@ class Ficha(Base):
         self.assertFalse(self.api.imprimir_tarrafa(json.dumps({"cpf": CPF, "secoes": ["assinatura"]}))["ok"])
         # planilha fora do ar: a ficha abre com aviso, mas o papel não sai errado
         G.fora_do_ar.add("RGP")
-        self.assertEqual(self.ficha()["falhas"], ["Consulta RGP"])
+        self.assertEqual(self.ficha()["falhas"], ["Consulta RGP"])  # só ela
         n = len(abertos)
         self.api.imprimir_tarrafa(json.dumps(pedido))
         self.assertIn("Consulta RGP", self.eventos[-1][1]["error"])
@@ -199,6 +200,94 @@ class Ficha(Base):
         f = self.ficha()
         f["nome"] = "<script>x</script>"
         self.assertNotIn("<script>x", tf.montar_html(f, org_full="S", secoes=["dados"]))
+
+
+class RegraDoAniversario(unittest.TestCase):
+    def sit(self, hoje: date, **kw) -> dict:
+        return rc.situacao(rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2026-12-27", **kw), hoje)
+
+    def test_conta_ate_o_aniversario(self) -> None:
+        s = self.sit(date(2026, 12, 27))
+        self.assertEqual((s["estado"], s["prazo"], s["dias"]), ("pendente", "06/04/2027", 100))
+        self.assertEqual(self.sit(date(2027, 4, 6))["dias"], 0)
+
+    def test_sem_data_nao_conta(self) -> None:
+        self.assertEqual(rc.situacao(None)["estado"], "sem_data")
+        self.assertEqual(rc.situacao(rc.Recadastramento(CPF))["estado"], "sem_data")
+
+    def test_feito_vale_ate_o_aniversario_e_depois_recomeca(self) -> None:
+        self.assertEqual(self.sit(date(2027, 4, 6), feito_em="2026-12-28")["estado"], "realizado")
+        s = self.sit(date(2027, 4, 7), feito_em="2026-12-28")
+        self.assertEqual((s["estado"], s["prazo"]), ("pendente", "06/04/2028"))
+
+    def test_quem_nao_fez_fica_atrasado_e_se_acerta_depois(self) -> None:
+        s = self.sit(date(2027, 4, 16))
+        self.assertEqual((s["estado"], s["venceu"], s["dias_atraso"]), ("atrasado", "06/04/2027", 10))
+        self.assertEqual(self.sit(date(2027, 4, 16), feito_em="2027-04-16")["estado"], "realizado")
+        # data informada depois do aniversário: não nasce atrasado
+        novo = rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2027-04-10")
+        self.assertEqual(rc.situacao(novo, date(2027, 4, 16))["estado"], "pendente")
+
+    def test_datas_dificeis(self) -> None:
+        bissexto = rc.Recadastramento(CPF, nascimento="29/02/1980", conta_desde="2026-12-27")
+        self.assertEqual(rc.situacao(bissexto, date(2027, 1, 1))["prazo"], "28/02/2027")
+        self.assertEqual(rc.situacao(bissexto, date(2028, 1, 1))["prazo"], "29/02/2028")
+        for ruim in ("31/02/1980", "06/04", "06/04/2025", "", "06/04/1800"):
+            with self.assertRaises(ValueError):
+                rc.normalizar_nascimento(ruim, date(2026, 12, 27))
+
+
+class RecadastramentoNaFicha(Base):
+    def acao(self, acao: str, **kw) -> dict:
+        return self.api.recadastramento_tarrafa(json.dumps({"acao": acao, "cpf": CPF, "nome": "José", **kw}))
+
+    def estado(self) -> dict:
+        self.api.load_tarrafa_ficha(CPF)
+        return self.ok()["recadastramento"]
+
+    def test_so_marca_e_o_admin_desmarca(self) -> None:
+        self.assertEqual(self.estado()["estado"], "sem_data")
+        self.acao("marcar")
+        self.assertIn("nascimento primeiro", self.eventos[-1][1]["error"])
+        self.entrar_como()
+        self.ok(self.acao("nascimento", nascimento="06041980"))
+        self.assertEqual((self.estado()["estado"], self.estado()["nascimento"]), ("pendente", "06/04/1980"))
+        self.ok(self.acao("marcar"))
+        self.assertEqual((self.estado()["estado"], self.estado()["feito_por"]), ("realizado", "maria@x.org"))
+        self.assertFalse(self.acao("desmarcar")["ok"])
+        self.assertEqual(self.estado()["estado"], "realizado")
+        self.ok(self.acao("pedir_desmarcar", motivo="marquei errado"))
+        self.acao("pedir_desmarcar")
+        self.assertIn("Já existe um pedido", self.eventos[-1][1]["error"])
+        self.api.logout()
+        self.api.login("adm@x.org", "segredo12")
+        self.assertEqual(self.estado()["pedido"]["motivo"], "marquei errado")
+        self.ok(self.acao("recusar_pedido"))
+        self.assertEqual((self.estado()["estado"], self.estado()["pedido"]), ("realizado", None))
+        self.ok(self.acao("desmarcar"))
+        self.assertEqual(self.estado()["estado"], "pendente")
+        self.assertEqual(len(G.aba("DEFESO", "Recadastramento")), 2)  # cabeçalho e uma linha
+        self.assertNotIn("Recadastramento", G.db["REAP"])  # nascimento não vai para a planilha do site
+        texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
+        for trecho in ("marcou o recadastramento", "marquei errado", "recusou o pedido", "desmarcou"):
+            self.assertIn(trecho, texto)
+
+    def test_leitura_nao_mexe(self) -> None:
+        self.ok(self.acao("nascimento", nascimento="06/04/1980"))
+        self.entrar_como(papel="leitura")
+        for a in ("marcar", "pedir_desmarcar", "desmarcar", "nascimento"):
+            self.assertFalse(self.acao(a, nascimento="01/01/1980")["ok"], a)
+
+    def test_lista_e_papel(self) -> None:
+        self.ok(self.acao("nascimento", nascimento="06/04/1980"))
+        item = self.ok(self.api.load_tarrafa())["itens"][0]
+        self.assertEqual(item["recad"]["estado"], "pendente")
+        self.api.load_tarrafa_ficha(CPF)
+        html = tf.montar_html(self.ok(), org_full="S", secoes=["dados", "recadastramento"])
+        self.assertTrue("FALTA" in html and "06/04/1980" in html)
+        self.ok(self.acao("marcar"))
+        self.api.load_tarrafa_ficha(CPF)
+        self.assertIn("REALIZADO", tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"]))
 
 
 class TermosEPrefs(Base):

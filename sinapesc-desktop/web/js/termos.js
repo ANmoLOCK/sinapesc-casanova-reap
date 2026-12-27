@@ -64,10 +64,11 @@
       ["Fonte e tamanho", "Nome comprido aperta só na largura, para não passar do traço."],
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
     tarrafa: ["Tarrafa", [
-      ["Só leitura", "Mostra o que está nos módulos. Para mudar algo, ela abre o módulo certo."],
+      ["Só leitura", "Mostra o que está nos módulos. Só o recadastramento é gravado por ela."],
+      ["Ciclo do recadastramento", "Vai de um aniversário ao outro. Feito dentro do ciclo, vale até o próximo aniversário. A contagem começa quando a data de nascimento é informada."],
       ["Ligação pelo CPF", "Junta as planilhas pelo CPF. CPF diferente em um módulo aparece como outra pessoa."],
       ["Planilha sem resposta", "Se uma não responder, a ficha avisa e a impressão é bloqueada, para o papel não sair errado."],
-    ], "Não grava em planilha. A ficha impressa fica neste computador."],
+    ], "Recadastramento e nascimento: planilha Defeso, aba <b>Recadastramento</b>. A ficha impressa fica neste computador."],
     config: ["Configurações", [
       ["ID da planilha", "Código no endereço da planilha. Deve ser igual em todos os computadores."],
       ["Conta de serviço", "Usuário-robô do Google que o programa usa. O arquivo JSON é a chave dele."],
@@ -85,7 +86,7 @@
   };
 
   const CUSTO = [
-    ["Entrar no programa", 10, 2], ["Tarrafa: abrir a busca", 5, 0], ["Tarrafa: abrir uma ficha", 7, 0],
+    ["Entrar no programa", 10, 2], ["Tarrafa: abrir a busca", 6, 0], ["Tarrafa: abrir uma ficha", 8, 0],
     ["Abrir REAP: carregar lista", 3, 0], ["REAP: marcar 1 mês", 5, 3], ["REAP: marcar um mês em 500 sócios", 4, 6],
     ["REAP: cadastrar 1 sócio", 7, 5], ["Defeso: carregar lista", 3, 0], ["Defeso: salvar ficha", 5, 2],
     ["Consulta RGP: carregar lista", 3, 0], ["Consulta RGP: lote de 500", 3, 4], ["EmitirDec: emitir 1", 5, 5],
@@ -109,7 +110,7 @@
       <div class="tt-nota"><b>A cota é dividida.</b> Computadores com o mesmo arquivo de credenciais somam nos mesmos 60 por minuto. Este contador mostra só este computador.</div>`],
     custo: ["Custo por ação", () => `<p>Chamadas ao Google por ação, medidas com 500 sócios.</p>${tabela(["Ação", "Leituras", "Gravações"], CUSTO, [1, 2])}`],
     integra: ["Integrações", () => `${tabela(["Módulo", "Lê", "Grava"], [
-      ["Tarrafa", "Todas as planilhas", "Nada"],
+      ["Tarrafa", "Todas as planilhas", "Defeso: Recadastramento, DefesoAuditoria"],
       ["Abrir REAP", "REAP: Pessoas, Reap, Auditoria, Config", "REAP: Pessoas, Reap, Auditoria, Config<br>Defeso: ficha e telefone"],
       ["Informe Mensal", "REAP: Pessoas, InformeMensal, InformePeixes, InformePrecos, Config", "REAP: abas do Informe, Config"],
       ["Defeso Fácil", "REAP: Pessoas, Config<br>Defeso: Defeso", "Defeso: Defeso, DefesoAuditoria<br>Drive: anexos"],

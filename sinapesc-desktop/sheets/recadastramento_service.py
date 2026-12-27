@@ -1,0 +1,56 @@
+"""Aba Recadastramento, na planilha do Defeso (uma linha por CPF)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Tuple
+
+from controle.recadastramento import (
+    RECADASTRAMENTO_HEADER,
+    RECADASTRAMENTO_TAB,
+    Recadastramento,
+    row_to_recadastramento,
+)
+
+
+class RecadastramentoService:
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self._pronta = False
+
+    def _ensure(self) -> None:
+        if self._pronta:
+            return
+        if RECADASTRAMENTO_TAB not in self.client.get_sheet_ids_by_title():
+            try:
+                self.client.batch_update([{"addSheet": {"properties": {"title": RECADASTRAMENTO_TAB}}}])
+            except Exception:
+                # outro computador pode ter criado a aba neste instante
+                if RECADASTRAMENTO_TAB not in self.client.get_sheet_ids_by_title():
+                    raise
+            self.client.update_values(f"{RECADASTRAMENTO_TAB}!A1", [RECADASTRAMENTO_HEADER])
+        self._pronta = True
+
+    def _linhas(self) -> List[Tuple[int, Recadastramento]]:
+        self._ensure()
+        rows = self.client.get_values(f"{RECADASTRAMENTO_TAB}!A2:I") or []
+        return [(i + 2, r) for i, r in enumerate(map(row_to_recadastramento, rows)) if r]
+
+    def por_cpf(self) -> Dict[str, Recadastramento]:
+        return {r.cpf: r for _, r in self._linhas()}
+
+    def alterar(self, cpf: str, nome: str, mudar: Callable[[Recadastramento], None]) -> Recadastramento:
+        """Relê a linha na hora e grava só ela. ``mudar`` pode recusar com ``ValueError``."""
+        achado = next(((i, r) for i, r in self._linhas() if r.cpf == cpf), None)
+        linha, reg = achado or (0, Recadastramento(cpf))
+        reg.nome = nome or reg.nome
+        mudar(reg)
+        if linha:
+            self.client.update_values(f"{RECADASTRAMENTO_TAB}!A{linha}", [reg.to_row()])
+        else:
+            self.client.append_values(f"{RECADASTRAMENTO_TAB}!A2", [reg.to_row()])
+        return reg
+
+
+def hoje_iso() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
