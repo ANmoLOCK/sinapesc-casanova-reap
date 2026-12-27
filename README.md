@@ -8,9 +8,11 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ### [⬇ Baixar Sinapesc REAP v2.1.0.6 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip)
 
-**Já usa o programa?** Feche-o, extraia o ZIP e troque só o `SinapescREAP.exe` da sua pasta pelo novo. As configurações continuam.
+**Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
-**A partir da v2.1.0.5, só precisa fazer isso uma vez.** Depois, quando sair versão nova, o próprio programa avisa ao abrir e se atualiza com um clique, sem baixar nada à mão e sem o antivírus barrar.
+**Já está na v2.1.0.5?** O programa oferece a atualização com um clique e traz todas as novidades. Baixe o ZIP uma vez só para ele também **abrir mais rápido**: o clique atualiza as telas e as regras, mas não troca o `.exe`.
+
+> O programa é a **pasta inteira**. O `SinapescREAP.exe` só abre com a pasta `_internal` ao lado. Para ter o ícone na Área de Trabalho: botão direito no `SinapescREAP.exe` → **Enviar para** → **Área de trabalho (criar atalho)**.
 
 **Primeira vez neste computador?**
 
@@ -22,10 +24,14 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.6
 
-- **Tarrafa**: a ficha única do pescador, com REAP, RGP, Defeso, Informe e documentos em uma tela só, e uma folha para a presidente assinar.
+- **Tarrafa**, a ficha única do pescador: REAP, RGP, Defeso, Informe e documentos em uma tela só, com uma folha para a presidente assinar.
+- **Recadastramento**: prazo no aniversário, dias que faltam e lista de quem está pendente. Só o admin desmarca.
+- **Leitura de documentos**: ao anexar a identidade ou a carteira de pesca, o programa lê nome, CPF, RG e nascimento e confere com o cadastro. Tudo no próprio computador.
+- **Foto do pescador**: em um clique, tira a foto da identidade, retira o risco do plástico, corrige luz e cor e põe fundo branco.
 - **Consulta RGP**: campo Data do RGP e exclusão do histórico.
 - **Termos técnicos**: botão «?» para o admin e para os operadores que ele escolher.
 - **Telas mais limpas**: login simples e menos textos repetidos.
+- **Abre bem mais rápido**: o programa agora vem em pasta e não precisa se desempacotar a cada abertura.
 
 ## Novidades da v2.1.0.5
 
@@ -46,9 +52,10 @@ Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORI
 
 | Módulo | Para que serve |
 |--------|----------------|
+| **Tarrafa** | Ficha única do pescador: tudo dele em uma tela, foto, recadastramento e folha para assinar |
 | **Abrir REAP** | Sócios, meses do REAP, pendências, relatório, backup e pedidos da diretoria |
 | **Informe Mensal** | REAP mês a mês por sócio, com tabela e PDF |
-| **Defeso Fácil** | Ficha, declaração, anexos no Google Drive, parcelas e lotes |
+| **Defeso Fácil** | Ficha, declaração, anexos no Google Drive, leitura dos documentos, foto, parcelas e lotes |
 | **Consulta RGP** | Cadastro e situação do RGP no MPA, um por um ou em lote |
 | **EmitirDec** | Declaração de residência e declaração de filiação em PDF |
 | **Administração** | Usuários, permissões e aprovação de exclusões |
@@ -83,7 +90,8 @@ https://anmolock.github.io/sinapesc-casanova-reap
 
 ## Segurança
 
-- Não compartilhe `google-credentials.json` nem senhas.
+- Não compartilhe `google-credentials.json` nem senhas. Quem copiar a pasta com esse arquivo dentro leva o acesso às planilhas.
+- A pasta de anexos guarda documentos e fotos dos pescadores: compartilhe só com quem trabalha no sindicato.
 - Cada pessoa deve entrar com o próprio login. É isso que faz a auditoria mostrar quem fez.
 
 ## Direitos autorais

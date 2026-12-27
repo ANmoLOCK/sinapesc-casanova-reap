@@ -6,7 +6,7 @@ Formato: mais recente primeiro.
 
 ---
 
-## [v2.1.0.6] — 2026-12-27 — Tarrafa, termos técnicos e telas mais limpas
+## [v2.1.0.6] — 2026-12-27 — Tarrafa, recadastramento, leitura de documentos e foto do pescador
 
 **Tag:** [`v2.1.0.6`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.6)  
 **Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip
@@ -49,11 +49,12 @@ Formato: mais recente primeiro.
 
 **Abre mais rápido**
 
-- O .exe ficou com metade do tamanho (de 130 para cerca de 65 MB) e abre em cerca de metade do tempo. **Vale para quem baixar o .exe novo**: a atualização de um clique traz as novidades, mas não troca o .exe
+- O programa agora vem em pasta (`SinapescREAP.exe` e `_internal`) e não se desempacota mais a cada abertura: no teste, de 5 a 7 segundos para cerca de 1,3
+- **Vale para quem baixar o ZIP novo**: feche o programa e extraia na mesma pasta dele. A atualização de um clique traz as novidades, mas não troca o .exe
+- O ZIP não substitui mais o `config.json` do computador
 
 **Corrigido**
 
-- Operador conseguia desmarcar o recadastramento trocando a data de nascimento
 - Pacote PDF do Defeso usava o documento antigo em PDF quando o novo era foto
 - Depois de atualizar com um clique, o programa podia falhar ao reabrir
 - «Novo usuário» vinha com o papel admin já escolhido. Agora começa como operador

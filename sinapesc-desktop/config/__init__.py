@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 APP_NAME = "SinapescREAP"
 CREDENTIALS_FILENAME = "google-credentials.json"
 CONFIG_FILENAME = "config.json"
+CONFIG_MODELO = "config.example.json"  # vem no ZIP; nunca substitui o config.json do computador
 
 
 def app_data_dir() -> Path:
@@ -99,7 +100,7 @@ def _apply_credentials_file(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def load_config() -> Dict[str, Any]:
-    """Carrega config: defaults → config ao lado do EXE → AppData (UI ganha)."""
+    """Carrega config: defaults → modelo do pacote → config ao lado do EXE → AppData (UI ganha)."""
     merged = dict(DEFAULT_CONFIG)
 
     def _read(path: Path) -> None:
@@ -112,7 +113,9 @@ def load_config() -> Dict[str, Any]:
         except (json.JSONDecodeError, OSError):
             pass
 
-    # 1) config.json distribuído / editado ao lado do .exe
+    # 0) valores do sindicato que vêm no pacote, para quem está instalando agora
+    _read(exe_dir() / CONFIG_MODELO)
+    # 1) config.json editado ao lado do .exe
     _read(exe_dir() / CONFIG_FILENAME)
     # 2) prefs salvas pela UI (fonte da declaração, pasta anexos, etc.)
     #    Sem isso, save_config em AppData nunca era lido quando existia config ao lado do EXE.

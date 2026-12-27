@@ -111,7 +111,7 @@ jobs:
       - name: Autoteste do EXE
         shell: pwsh
         run: |
-          $p = Start-Process dist\SinapescREAP.exe -ArgumentList "--autoteste","$pwd\autoteste.json" -PassThru
+          $p = Start-Process dist\SinapescREAP\SinapescREAP.exe -ArgumentList "--autoteste","$pwd\autoteste.json" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "autoteste travou"; exit 1 }
           Get-Content autoteste.json -Encoding utf8
           if (Select-String -Path autoteste.json -Pattern '"ok": false' -Quiet) { exit 1 }
@@ -121,8 +121,8 @@ jobs:
         run: |
           $ver = $env:VER
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item dist\SinapescREAP.exe release\
-          Copy-Item config.example.json release\config.json
+          Copy-Item dist\SinapescREAP\* release\ -Recurse
+          Copy-Item config.example.json release\
           Copy-Item COMO_INTEGRAR_API.md release\
           Copy-Item README.md release\
           if (Test-Path ..\LICENSE) { Copy-Item ..\LICENSE release\ }
@@ -138,11 +138,19 @@ jobs:
           Software de Gabriel; Sindicato licenciado por prazo indeterminado;
           codigo-fonte permanece do autor. Ver LICENSE e DIREITOS-AUTORAIS.md
 
+          JA USA O PROGRAMA? Feche-o e extraia tudo NA MESMA PASTA dele,
+          aceitando substituir. Suas configuracoes nao sao trocadas.
+
+          O PROGRAMA E A PASTA INTEIRA: SinapescREAP.exe so abre com a pasta
+          _internal ao lado. Para ter o icone na Area de Trabalho, clique com o
+          botao direito no SinapescREAP.exe -> Enviar para -> Area de trabalho
+          (criar atalho). Nao arraste o .exe para fora da pasta.
+
           1. Leia TUTORIAL_IMPLEMENTACAO.md ou COMO_INTEGRAR_API.md
           2. Renomeie o JSON do Google Cloud para google-credentials.json
              e coloque na mesma pasta deste exe.
-          3. Edite config.json: ID da planilha + public_site_url
-             https://anmolock.github.io/sinapesc-casanova-reap
+          3. Os dados do sindicato ja vem prontos. Para mudar a planilha ou o
+             site, use a tela Configuracoes do programa.
           4. Compartilhe a planilha com o client_email (Editor)
              e como "qualquer pessoa com o link" (Leitor) para o site.
           5. Execute SinapescREAP.exe -> Configuracoes -> Testar conexao

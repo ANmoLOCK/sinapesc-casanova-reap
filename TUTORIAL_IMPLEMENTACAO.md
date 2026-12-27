@@ -60,7 +60,7 @@ Na primeira conexão o EXE cria as abas `Pessoas`, `Reap`, `Auditoria` e `Config
 google-credentials.json
 ```
 
-4. Edite `config.json` (já vem no ZIP):
+4. Os dados do sindicato já vêm prontos em `config.example.json`. Só para usar **outra** planilha, crie um `config.json` na mesma pasta:
 
 ```json
 {
@@ -76,12 +76,14 @@ google-credentials.json
 ```text
 C:\Sinapesc\
   SinapescREAP.exe
+  _internal\                (não apague nem separe do .exe)
   google-credentials.json
-  config.json
+  config.example.json
 ```
 
 6. Abra o `.exe` → **Configurações** → **Testar conexão**  
-7. Login admin (e-mail/senha do `config.json`) → cadastre sócios e marque REAPs
+7. Para o ícone na Área de Trabalho: botão direito no `SinapescREAP.exe` → **Enviar para** → **Área de trabalho (criar atalho)**  
+8. Login admin → cadastre sócios e marque REAPs
 
 Troque a senha padrão em Configurações.
 

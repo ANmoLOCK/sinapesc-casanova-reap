@@ -15,7 +15,7 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.6** — Tarrafa (ficha única do pescador), termos técnicos por operador, Data do RGP e telas mais limpas.
+**v2.1.0.6** — Tarrafa (ficha única do pescador), recadastramento, leitura de documentos, foto do pescador, termos técnicos e abertura mais rápida (programa em pasta).
 
 **Download:** [SinapescREAP-Windows-v2.1.0.6.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.6/SinapescREAP-Windows-v2.1.0.6.zip)
 
@@ -62,7 +62,9 @@ python main.py --tk     # Tkinter legado
 build_exe.bat
 ```
 
-Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
+Gera `dist\SinapescREAP\` (o `.exe` e a pasta `_internal`, que andam juntos) e a pasta `release\` pronta para zipar. Para um arquivo só, que demora mais a abrir: `set SINAPESC_UM_ARQUIVO=1`.
+
+Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --autoteste resultado.json`. A publicação para se alguma falhar.
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
@@ -78,5 +80,8 @@ Gera `dist\SinapescREAP.exe` e pasta `release\` pronta para zipar.
 | `controle/` | Regras: calendário, pendências, relatório, backup, auditoria, Consulta RGP |
 | `controle/consulta_rgp_funcoes/` | Fila, alertas, export, vencidos, import, editar lote, excluir |
 | `web/js/masks.js` | Máscaras CPF/nome compartilhadas (REAP / Defeso / RGP) |
+| `controle/tarrafa.py`, `recadastramento.py` | Ficha única do pescador |
+| `controle/leitor_documento.py`, `dados_documento.py` | Lê PDF e foto de documento (leitor do Windows) |
+| `controle/foto_*.py` | Foto do pescador: achar, tirar risco, luz, cor e fundo branco |
 | `sheets/` | Cliente e serviço Google Sheets |
 | `build_exe.spec` | PyInstaller (empacota `web/` + `assets/`) |

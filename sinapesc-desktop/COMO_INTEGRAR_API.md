@@ -63,6 +63,7 @@ Pasta final:
 ```text
 C:\Sinapesc\
   SinapescREAP.exe
+  _internal\                (não apague nem separe do .exe)
   google-credentials.json
   config.json
 ```

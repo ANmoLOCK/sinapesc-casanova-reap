@@ -15,17 +15,17 @@ if errorlevel 1 goto :error
 
 echo [3/3] Montando pasta release...
 if not exist release mkdir release
-copy /Y dist\SinapescREAP.exe release\
-copy /Y config.example.json release\config.json
+xcopy /E /I /Y dist\SinapescREAP release
+copy /Y config.example.json release\
 copy /Y COMO_INTEGRAR_API.md release\
 copy /Y README.md release\
 echo Pronto!
 echo.
 echo Arquivo gerado:
-echo   dist\SinapescREAP.exe
+echo   dist\SinapescREAP\
 echo   release\  (pasta pronta para zipar e distribuir)
 echo.
-echo Copie a pasta release ou o .exe para o notebook. Na primeira vez,
+echo Copie a pasta release INTEIRA para o notebook. Na primeira vez,
 echo abra Configuracoes e importe o JSON da Conta de Servico Google.
 echo.
 pause

@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec — gera SinapescREAP.exe (Windows)."""
+"""PyInstaller spec — gera dist/SinapescREAP/ com o .exe e a pasta _internal (Windows)."""
 
 import os
 
@@ -113,8 +113,7 @@ a = Analysis(
 def _peso_morto(destino):
     """Arquivos que vêm de carona nas bibliotecas e o programa nunca usa.
 
-    O .exe é desempacotado a cada abertura e o antivírus olha arquivo por arquivo:
-    isto era mais da metade da espera. O --autoteste confere se nada fez falta.
+    O antivírus olha arquivo por arquivo, e isto era mais da metade do pacote. O --autoteste confere se nada fez falta.
     """
     d = destino.replace("\\", "/")
     if "/discovery_cache/documents/" in d:  # manuais de ~600 serviços do Google
@@ -131,7 +130,9 @@ a.binaries = [x for x in a.binaries if not _peso_morto(x[0])]
 
 pyz = PYZ(a.pure)
 
-em_pasta = os.environ.get("SINAPESC_EM_PASTA") == "1"  # pasta: não desempacota ao abrir
+# Em pasta (SinapescREAP.exe + _internal): abre sem desempacotar nada. Um arquivo só
+# é mais fácil de copiar, mas espera a cada abertura: SINAPESC_UM_ARQUIVO=1.
+em_pasta = os.environ.get("SINAPESC_UM_ARQUIVO") != "1"
 opcoes = dict(
     name="SinapescREAP",
     debug=False,
