@@ -28,8 +28,9 @@
         <p class="page-sub">${esc(d.nome)} · ${d.cpf_ok ? "CPF confere" : d.cpf_lido ? "CPF diferente" : "CPF não lido"}</p>
         <table class="lt-tabela"><thead><tr><th></th><th></th><th>No cadastro</th><th>No documento</th></tr></thead><tbody>${linhas}</tbody></table>
       </div>
-      <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">${pode ? "Não mudar nada" : "Fechar"}</button>
+      <div class="modal-foot">${pode && !d.outra_pessoa ? '<button type="button" class="btn btn-ghost" id="lt-foto">Foto do pescador</button>' : ""}<button type="button" class="btn btn-outline-dark" data-modal-close="">${pode ? "Não mudar nada" : "Fechar"}</button>
         ${pode && novos.length ? '<button type="button" class="btn btn-primary" id="lt-usar">Salvar marcados</button>' : ""}</div>`, "lt-modal");
+    m.querySelector("#lt-foto")?.addEventListener("click", () => { m._close(false); window.SinapescFoto.abrir(d.ficha_id); });
     const bt = m.querySelector("#lt-usar");
     if (!bt) return;
     const marcados = () => [...m.querySelectorAll("[data-lt]:checked")].map((c) => c.dataset.lt);

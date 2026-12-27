@@ -288,7 +288,7 @@
     }
     const iniciais = f.nome.split(" ").filter(Boolean);
     window.sinapescSetPage(`
-      <div class="tf-topo"><div class="tf-av">${esc(((iniciais[0] || "?")[0] + (iniciais.length > 1 ? iniciais[iniciais.length - 1][0] : "")).toUpperCase())}</div>
+      <div class="tf-topo">${f.foto ? `<button type="button" class="tf-foto" id="tf-foto" title="Ver a foto"><img src="${esc(f.foto)}" alt="Foto de ${esc(f.nome)}" /></button>` : `<div class="tf-av">${esc(((iniciais[0] || "?")[0] + (iniciais.length > 1 ? iniciais[iniciais.length - 1][0] : "")).toUpperCase())}</div>`}
         <div class="tf-quem"><b>${esc(f.nome)}</b>${ajuda()}<small>${esc(["CPF " + f.cpf_formatado, f.telefone, f.municipio].filter(Boolean).join(" · "))}</small></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-recarregar">↻ Atualizar</button>
         <button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
@@ -297,6 +297,7 @@
       <div id="tf-conteudo">${S.aba === "imprimir" ? imprimirHtml() : painel()}</div>`);
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
     document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true));
+    document.querySelector("#tf-foto")?.addEventListener("click", () => window.SinapescFoto.ver(f.nome, f.foto));
     document.querySelectorAll("[data-tf-aba]").forEach((b) => b.addEventListener("click", () => { S.aba = b.dataset.tfAba; telaFicha(); }));
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
       window.sinapescTarrafaIr(b.dataset.tfAbrir || b.dataset.tfEditar, f, !!b.dataset.tfEditar);

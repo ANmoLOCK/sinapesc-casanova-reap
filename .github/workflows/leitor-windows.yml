@@ -6,6 +6,10 @@ on:
     paths:
       - "sinapesc-desktop/controle/leitor_documento.py"
       - "sinapesc-desktop/controle/dados_documento.py"
+      - "sinapesc-desktop/controle/winrt.py"
+      - "sinapesc-desktop/controle/foto_*.py"
+      - "sinapesc-desktop/pessoa_ficticia.py"
+      - "sinapesc-desktop/test_foto_documento.py"
       - "sinapesc-desktop/test_leitor_documento.py"
       - ".github/workflows/leitor-windows.yml"
 
@@ -26,3 +30,4 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q -r requirements.txt
       - run: python -X utf8 test_leitor_documento.py -v
+      - run: python -X utf8 test_foto_documento.py -v

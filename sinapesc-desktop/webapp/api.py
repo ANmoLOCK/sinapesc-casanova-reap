@@ -206,6 +206,12 @@ def _prefs_validas(raw: Any) -> Dict[str, str]:
     }
 
 
+def _data_url(jpeg: bytes) -> str:
+    import base64
+
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+
+
 class SinapescApi:
     """Métodos expostos ao JS via window.pywebview.api."""
 
@@ -237,6 +243,7 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._recad_service: Any = None
+        self._foto: Dict[str, Any] = {}  # foto aberta na janela, ainda não salva
         self._consulta_rgp_lote_cancel = False
 
     def bind_window(self, window: Any) -> None:
@@ -492,6 +499,7 @@ class SinapescApi:
             except Exception:
                 pass
         self._set_sessao(None)
+        self._foto = {}
         self._service = None
         self._defeso_service = None
         self._consulta_rgp_service = None
@@ -771,6 +779,7 @@ class SinapescApi:
             "rgp": tf.resumo_rgp(rgp) if rgp is not None else None,
             "defeso": tf.resumo_defeso(defeso) if defeso is not None else None,
             "informe": informe,
+            "foto": self._foto_salva(alvo) if self._pode_modulo("defeso") else "",
             "recadastramento": situacao_recad(partes.get("recad")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
@@ -3128,6 +3137,126 @@ class SinapescApi:
             **saida, "cpf_lido": format_cpf(saida["cpf_lido"]) if saida["cpf_lido"] else "",
             "cpf": cpf, "nome": display_nome(ficha.nome), "ficha_id": ficha.id,
         }
+
+    @staticmethod
+    def _foto_salva(cpf: str) -> str:
+        """Foto já guardada neste computador (ou na pasta do Drive), pronta para a tela."""
+        from controle.foto_documento import caminho
+
+        try:
+            arq = caminho(cpf, load_config())
+            return _data_url(arq.read_bytes()) if arq.is_file() else ""
+        except (OSError, ValueError):
+            return ""
+
+    def foto_documento(self, payload: Any = None) -> Dict[str, Any]:
+        """Tira a foto 3x4 da identidade ou da carteira de pesca, ou de outro arquivo escolhido."""
+        from drive.client import ANEXO_NOMES
+
+        data = self._payload_dict(payload)
+        ficha_id = str(data.get("ficha_id") or "")
+        arquivo_b64 = str(data.get("arquivo") or "")
+
+        def work():
+            from controle import foto_documento as fd
+            from controle.defeso_anexos import _decode_b64
+            from controle.winrt import WindowsSemRecurso
+
+            ficha = self._ensure_defeso().por_id(ficha_id)
+            if not ficha:
+                raise ValueError("Salve a ficha primeiro.")
+            if arquivo_b64:
+                fontes = [("arquivo escolhido", str(data.get("nome") or "foto.jpg"), lambda: _decode_b64(arquivo_b64))]
+            else:
+                nomes = {ANEXO_NOMES["identidade"]: "identidade", ANEXO_NOMES["pesca"]: "carteira de pesca"}
+                fontes = [
+                    (nomes[a["name"].rsplit(".", 1)[0]], a["name"], Path(a["path"]).read_bytes)
+                    for a in listar_anexos_local(ficha.cpf, load_config()) if a["name"].rsplit(".", 1)[0] in nomes
+                ]
+                fontes.sort(key=lambda f: f[0] != "identidade")
+            saida: Dict[str, Any] = {
+                "ficha_id": ficha.id, "nome": display_nome(ficha.nome), "salva": self._foto_salva(ficha.cpf),
+                "documento": "", "origem": "", "aviso": "" if fontes else "Anexe a identidade ou escolha um arquivo.",
+            }
+            self._foto = {}
+            for origem, nome, abrir in fontes:
+                try:
+                    rec = fd.extrair(abrir(), nome)
+                except WindowsSemRecurso:
+                    saida["aviso"] = "Este Windows não tem o detector de fotos."
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    saida["aviso"] = f"Não consegui abrir o arquivo: {str(exc)[:120]}"
+                    continue
+                if rec:
+                    self._foto = {"ficha_id": ficha.id, "cpf": only_digits(ficha.cpf), "nome": ficha.nome, "recorte": rec}
+                    saida.update(documento=_data_url(fd.em_jpeg(rec.imagem, 90)), origem=origem, aviso="",
+                                 tamanho=f"{rec.imagem.width} x {rec.imagem.height}")
+                    break
+                saida["aviso"] = "Não achei a foto da pessoa. Escaneie de novo, colorido e em 200 dpi ou mais, ou escolha outro arquivo."
+            return saida
+
+        return self._run_async("foto_documento", work, "Procurando a foto no documento…")
+
+    def foto_melhorar(self, ficha_id: str = "") -> Dict[str, Any]:
+        def work():
+            from controle import foto_edicao as fe
+            from controle.foto_documento import em_jpeg
+
+            foto = self._foto
+            if not foto or foto["ficha_id"] != ficha_id:
+                raise ValueError("Abra a foto de novo.")
+            prontas = {k: em_jpeg(v) for k, v in fe.melhorar(*foto["recorte"]).items() if v is not None}
+            foto["prontas"] = prontas
+            return {
+                "ficha_id": ficha_id, "normal": _data_url(prontas["normal"]),
+                "branco": _data_url(prontas["branco"]) if "branco" in prontas else "",
+                "tamanho": f"{fe.LARGURA} x {fe.ALTURA}",
+            }
+
+        return self._run_async("foto_melhorada", work, "Melhorando a foto…")
+
+    def foto_salvar(self, payload: Any = None) -> Dict[str, Any]:
+        data = self._payload_dict(payload)
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        foto = self._foto
+        versao = str(data.get("versao") or "")
+        if not foto or foto["ficha_id"] != str(data.get("ficha_id") or "") or versao not in foto.get("prontas", {}):
+            return err("Melhore a foto antes de salvar.")
+
+        def work():
+            from controle.foto_documento import caminho
+
+            arq = caminho(foto["cpf"], load_config())
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            tmp = arq.with_suffix(".tmp")
+            tmp.write_bytes(foto["prontas"][versao])
+            tmp.replace(arq)  # nunca deixa meia foto no lugar da antiga
+            self._auditar_modulo("defeso", "defeso_anexo", f"Salvou a foto de {foto['nome']}", nome=foto["nome"])
+            return {"ficha_id": foto["ficha_id"], "salva": self._foto_salva(foto["cpf"])}
+
+        return self._run_async("foto_salva", work, "Salvando a foto…")
+
+    def foto_excluir(self, ficha_id: str = "") -> Dict[str, Any]:
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+        except SheetsConfigError as exc:
+            return err(str(exc))
+
+        def work():
+            from controle.foto_documento import caminho
+
+            ficha = self._ensure_defeso().por_id(ficha_id)
+            if not ficha:
+                raise ValueError("Ficha não encontrada.")
+            caminho(ficha.cpf, load_config()).unlink(missing_ok=True)
+            self._auditar_modulo("defeso", "defeso_anexo", f"Excluiu a foto de {ficha.nome}", nome=ficha.nome)
+            return {"ficha_id": ficha_id, "salva": ""}
+
+        return self._run_async("foto_salva", work, "Excluindo a foto…")
 
     def ler_documentos_defeso(self, ficha_id: str = "") -> Dict[str, Any]:
         """Lê a identidade e a carteira de pesca que já estão na pasta deste computador."""

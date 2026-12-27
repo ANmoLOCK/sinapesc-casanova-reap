@@ -25,6 +25,12 @@ Formato: mais recente primeiro.
 - Avisa quando o documento parece ser de outra pessoa
 - Botão «Ler documentos» para os que já estavam anexados
 
+**Foto do pescador**
+
+- Botão «Foto do pescador» na ficha do Defeso: tira a foto 3x4 do documento, aumenta, melhora a luz e a nitidez e põe fundo branco
+- A foto aparece na Tarrafa no lugar das iniciais. Fica na pasta de anexos do pescador, junto dos documentos
+- Se o fundo não puder ser separado com segurança, a foto fica com o fundo original
+
 **Consulta RGP**
 
 - Campo «Data do RGP», que sai na ficha impressa

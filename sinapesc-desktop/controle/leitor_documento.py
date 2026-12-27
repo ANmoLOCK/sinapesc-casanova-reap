@@ -8,7 +8,6 @@ carrega. Nada é instalado, nenhum outro programa é aberto e nada vai para a in
 from __future__ import annotations
 
 import io
-import sys
 from dataclasses import dataclass
 from typing import Any, List, Tuple
 
@@ -76,14 +75,19 @@ def _pontos(linhas: List[List[Palavra]]) -> int:
     return sum(m in texto for m in _MARCAS)
 
 
-def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
+def abrir_foto(conteudo: bytes) -> Any:
+    """Imagem em pé, do jeito que o celular marcou."""
     from PIL import Image
 
     img = Image.open(io.BytesIO(conteudo))
-    giro = {3: 180, 6: 270, 8: 90}.get(img.getexif().get(274), 0)  # celular deitado
-    img = img.convert("L")
-    if giro:
-        img = img.rotate(giro, expand=True)
+    giro = {3: 180, 6: 270, 8: 90}.get(img.getexif().get(274), 0)
+    return img.rotate(giro, expand=True) if giro else img
+
+
+def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
+    from PIL import Image
+
+    img = abrir_foto(conteudo).convert("L")
     maior = max(img.size)
     alvo = 2600 if maior > 2600 else 1800 if maior < 1200 else maior
     if alvo != maior:
@@ -122,62 +126,25 @@ def _clarear(img: Any) -> Any:
 
 
 def _ocr_windows(png: bytes) -> List[Palavra]:
-    if sys.platform != "win32":
-        raise LeitorIndisponivel("A leitura de fotos só funciona no Windows 10 ou 11.")
+    from controle import winrt
+
     try:
-        import clr
-
-        clr.AddReference("System.Runtime.WindowsRuntime")
-        from System import Activator, Array, Byte, Object, Type
-        from System.IO import MemoryStream
-
-        def tipo(nome: str, modulo: str) -> Any:
-            t = Type.GetType(f"{nome}, {modulo}, ContentType=WindowsRuntime")
-            if t is None:
-                raise LeitorIndisponivel("Este Windows não tem o leitor de documentos.")
-            return t
-
-        ext = "System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
-        t_motor = tipo("Windows.Media.Ocr.OcrEngine", "Windows.Foundation")
-        t_result = tipo("Windows.Media.Ocr.OcrResult", "Windows.Foundation")
-        t_decod = tipo("Windows.Graphics.Imaging.BitmapDecoder", "Windows.Graphics")
-        t_bitmap = tipo("Windows.Graphics.Imaging.SoftwareBitmap", "Windows.Graphics")
-        t_tarefa = Type.GetType(f"System.WindowsRuntimeSystemExtensions, {ext}")
-        t_stream = Type.GetType(f"System.IO.WindowsRuntimeStreamExtensions, {ext}")
-        as_task = next(
-            m for m in t_tarefa.GetMethods()
-            if m.Name == "AsTask" and m.GetParameters().Length == 1
-            and m.GetParameters()[0].ParameterType.Name == "IAsyncOperation`1"
-        )
-
-        def args(*itens: Any) -> Any:
-            return Array[Object](list(itens))
-
-        def metodo(t: Any, nome: str, n: int) -> Any:
-            return next(m for m in t.GetMethods() if m.Name == nome and m.GetParameters().Length == n)
-
-        def esperar(op: Any, t_res: Any) -> Any:
-            tarefa = as_task.MakeGenericMethod(Array[Type]([t_res])).Invoke(None, args(op))
-            if not tarefa.Wait(30000):
-                raise LeitorIndisponivel("O leitor do Windows demorou demais.")
-            return tarefa.GetType().GetProperty("Result").GetValue(tarefa, None)
-
-        motor = metodo(t_motor, "TryCreateFromUserProfileLanguages", 0).Invoke(None, None)
+        winrt.preparar()
+        t_motor = winrt.tipo("Windows.Media.Ocr.OcrEngine", "Windows.Foundation")
+        t_result = winrt.tipo("Windows.Media.Ocr.OcrResult", "Windows.Foundation")
+        motor = winrt.metodo(t_motor, "TryCreateFromUserProfileLanguages", 0).Invoke(None, None)
         if motor is None:
             raise LeitorIndisponivel("O Windows está sem idioma com leitura de texto. Instale «Português (Brasil)» em Idioma.")
-        mem = MemoryStream(Array[Byte](png))
-        fluxo = metodo(t_stream, "AsRandomAccessStream", 1).Invoke(None, args(mem))
-        dec = esperar(metodo(t_decod, "CreateAsync", 1).Invoke(None, args(fluxo)), t_decod)
-        bmp = esperar(metodo(t_decod, "GetSoftwareBitmapAsync", 0).Invoke(dec, None), t_bitmap)
-        res = esperar(metodo(t_motor, "RecognizeAsync", 1).Invoke(motor, args(bmp)), t_result)
+        res = winrt.esperar(winrt.metodo(t_motor, "RecognizeAsync", 1).Invoke(motor, winrt.args(winrt.imagem(png))), t_result)
         saida: List[Palavra] = []
         for linha in res.Lines:
             for w in linha.Words:
                 r = w.BoundingRect
                 saida.append(Palavra(str(w.Text), r.X, r.Y, r.X + r.Width, r.Y + r.Height))
-        mem.Dispose()
         return saida
     except LeitorIndisponivel:
         raise
+    except winrt.WindowsSemRecurso as exc:
+        raise LeitorIndisponivel(str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise LeitorIndisponivel(f"O leitor do Windows falhou: {str(exc)[:160]}") from exc

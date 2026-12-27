@@ -353,6 +353,61 @@ class DocumentoNaFicha(Base):
         self.assertIsNone(self.anexar(kind="caf")["leitura"])  # CAF traz a família toda
 
 
+class FotoDoPescador(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        import test_foto_documento as tfd
+        from controle import foto_documento as fd
+
+        original = fd.achar_rostos
+        fd.achar_rostos = tfd.achar_falso
+        self.addCleanup(setattr, fd, "achar_rostos", original)
+        self.ok(self.api.save_settings({"defeso_anexos_dir": tempfile.mkdtemp()}))
+        self.dados = tfd.jpeg(tfd.folha(tfd.pf.desenhar()[0]))
+        self.fid = self.api._ensure_defeso().por_cpf(CPF).id
+
+    def test_do_anexo_ate_a_tarrafa(self) -> None:
+        import base64
+
+        self.api.foto_documento(json.dumps({"ficha_id": self.fid}))
+        self.assertIn("Anexe a identidade", self.ok()["aviso"])
+        self.api.upload_defeso_anexo(self.fid, "identidade", "rg.jpg", base64.b64encode(self.dados).decode())
+        self.ok()
+        self.api.foto_documento(json.dumps({"ficha_id": self.fid}))
+        d = self.ok()
+        self.assertEqual((d["origem"], d["salva"]), ("identidade", ""))
+        self.assertTrue(d["documento"].startswith("data:image/jpeg;base64,"))
+        salvar = json.dumps({"ficha_id": self.fid, "versao": "branco"})
+        self.assertFalse(self.api.foto_salvar(salvar)["ok"])  # ainda não melhorou
+        self.api.foto_melhorar(self.fid)
+        self.assertTrue(self.ok()["branco"])
+        self.api.foto_salvar(salvar)
+        salva = self.ok()["salva"]
+        self.api.load_tarrafa_ficha(CPF)
+        self.assertEqual(self.ok()["foto"], salva)
+        pasta = {a["name"] for a in __import__("controle.defeso_anexos", fromlist=["x"]).listar_anexos_local(CPF)}
+        self.assertEqual(pasta, {"identidade.jpg", "foto-pescador.jpg"})
+        self.api.foto_excluir(self.fid)
+        self.ok()
+        self.api.load_tarrafa_ficha(CPF)
+        self.assertEqual(self.ok()["foto"], "")
+        texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
+        self.assertTrue("Salvou a foto" in texto and "Excluiu a foto" in texto)
+        self.assertNotIn("base64", json.dumps(G.db))  # a foto nunca vai para a planilha
+
+    def test_leitura_nao_salva_e_sair_esquece(self) -> None:
+        import base64
+
+        self.api.foto_documento(json.dumps({"ficha_id": self.fid, "nome": "a.jpg", "arquivo": base64.b64encode(self.dados).decode()}))
+        self.assertEqual(self.ok()["origem"], "arquivo escolhido")
+        self.api.foto_melhorar(self.fid)
+        self.ok()
+        self.entrar_como(papel="leitura")
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco"}))["ok"])
+        self.assertFalse(self.api.foto_excluir(self.fid)["ok"])
+        self.assertEqual(self.api._foto, {})
+
+
 class TermosEPrefs(Base):
     def test_opcao_por_operador(self) -> None:
         self.assertTrue(self.api._sessao_payload()["pode_termos"])  # admin sempre
