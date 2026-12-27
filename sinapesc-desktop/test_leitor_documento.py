@@ -1,0 +1,140 @@
+"""Leitura de documentos. Tudo inventado: nenhum documento real entra aqui.
+
+No Linux testa PDF digital e as regras; no Windows, também o leitor de fotos.
+"""
+
+from __future__ import annotations
+
+import io
+import sys
+import time
+import unittest
+from datetime import date
+
+import pymupdf
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from controle import dados_documento as dd
+from controle import leitor_documento as ld
+
+HOJE = date(2026, 12, 27)
+CPF = "11144477735"
+# (x, y, tamanho, texto) numa folha de 1000 x 640
+RG_ANTIGO = [
+    (300, 20, 24, "REPÚBLICA FEDERATIVA DO BRASIL"), (330, 55, 20, "ESTADO DA BAHIA"),
+    (40, 110, 18, "REGISTRO GERAL"), (250, 105, 28, "09.876.543-21"), (600, 110, 18, "DATA DE EXPEDIÇÃO"), (820, 105, 26, "12/03/2004"),
+    (40, 165, 18, "NOME"), (40, 190, 30, "JOSÉ ARAÚJO DA SILVA"),
+    (40, 250, 18, "FILIAÇÃO"), (40, 275, 26, "ANTÔNIO PEREIRA DA SILVA"), (40, 310, 26, "MARIA ARAÚJO DA SILVA"),
+    (40, 365, 18, "NATURALIDADE"), (40, 390, 26, "CASA NOVA - BA"), (600, 365, 18, "DATA DE NASCIMENTO"), (600, 390, 28, "06/04/1980"),
+    (40, 450, 18, "CPF"), (120, 445, 28, "111.444.777-35"), (300, 580, 18, "LEI Nº 7.116 DE 29/08/1983"),
+]
+CNH = [
+    (200, 20, 24, "CARTEIRA NACIONAL DE HABILITAÇÃO"),
+    (40, 80, 16, "2 e 1 NOME E SOBRENOME"), (40, 105, 28, "JOSÉ ARAÚJO DA SILVA"), (700, 80, 16, "1ª HABILITAÇÃO"), (700, 105, 26, "15/07/2001"),
+    (40, 160, 16, "3 DATA, LOCAL E UF DE NASCIMENTO"), (40, 185, 28, "06/04/1980, CASA NOVA, BA"),
+    (40, 240, 16, "4a DATA EMISSÃO"), (40, 265, 26, "10/02/2023"), (400, 240, 16, "4b VALIDADE"), (400, 265, 26, "09/02/2033"),
+    (40, 320, 16, "4c DOC IDENTIDADE / ÓRG EMISSOR / UF"), (40, 345, 28, "0987654321 SSP BA"),
+    (40, 400, 16, "4d CPF"), (40, 425, 28, "111.444.777-35"), (400, 400, 16, "5 Nº REGISTRO"), (400, 425, 28, "01234567890"),
+    (40, 480, 16, "FILIAÇÃO"), (40, 505, 24, "ANTÔNIO PEREIRA DA SILVA"), (40, 540, 24, "MARIA ARAÚJO DA SILVA"),
+]
+
+
+def pdf(itens) -> bytes:
+    d = pymupdf.open()
+    p = d.new_page(width=1000, height=640)
+    for x, y, t, txt in itens:
+        p.insert_text((x, y + t), txt, fontsize=t * 0.8)
+    return d.tobytes()
+
+
+def foto(itens, giro=0, escuro=False, torto=0) -> bytes:
+    fonte = "C:/Windows/Fonts/arial.ttf" if sys.platform == "win32" else "DejaVuSans.ttf"
+    img = Image.new("RGB", (2000, 1280), (222, 232, 220))
+    dr = ImageDraw.Draw(img)
+    for x, y, t, txt in itens:
+        dr.text((x * 2, y * 2), txt, fill=(35, 35, 45), font=ImageFont.truetype(fonte, int(t * 1.7)))
+    if escuro:
+        img = img.point(lambda v: int(v * 0.55 + 20)).filter(ImageFilter.GaussianBlur(1.2))
+    if giro or torto:
+        img = img.rotate(giro + torto, expand=True, fillcolor=(120, 100, 80))
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=70)
+    return b.getvalue()
+
+
+def ler(conteudo: bytes, nome: str, cadastro: str = "José Araújo da Silva") -> dict:
+    linhas, origem = ld.ler(conteudo, nome)
+    return {**dd.extrair(linhas, nome=cadastro, hoje=HOJE), "origem": origem}
+
+
+class PdfDigital(unittest.TestCase):
+    def confere(self, r: dict, rg: str) -> None:
+        self.assertEqual(r["cpfs"], [CPF])
+        self.assertEqual(dd.sem_acento(r["nome"]), "JOSE ARAUJO DA SILVA")
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", True))
+        self.assertEqual(dd._digitos(r["rg"]), rg)
+
+    def test_identidade_e_cnh(self) -> None:
+        for itens, rg in ((RG_ANTIGO, "0987654321"), (CNH, "0987654321")):
+            r = ler(pdf(itens), "x.pdf")
+            self.assertEqual(r["origem"], "pdf")
+            self.confere(r, rg)
+
+    def test_nao_pega_nome_da_mae_nem_outra_data(self) -> None:
+        sem_nome = [i for i in RG_ANTIGO if "JOSÉ" not in i[3] and i[3] != "NOME"]
+        self.assertEqual(ler(pdf(sem_nome), "x.pdf")["nome"], "")
+        sem_nasc = [i for i in RG_ANTIGO if i[3] != "06/04/1980"]
+        self.assertFalse(ler(pdf(sem_nasc), "x.pdf")["nascimento_certo"])
+
+    def test_pdf_ruim(self) -> None:
+        with self.assertRaises(Exception):
+            ld.ler(b"isto nao e pdf", "x.pdf")
+
+
+class Conferencia(unittest.TestCase):
+    def lido(self, **kw) -> dict:
+        return {"cpfs": [CPF], "nome": "JOSÉ ARAÚJO DA SILVA", "nascimento": "06/04/1980", "nascimento_certo": True, "rg": "09.876.543-21", **kw}
+
+    def conf(self, lido: dict, **kw) -> dict:
+        r = dd.conferir(lido, **{"cpf": CPF, "nome": "José Araújo da Silva", "rg": "", "nascimento": "", **kw})
+        r["m"] = {c["campo"]: (c["estado"], c["marcar"]) for c in r["campos"]}
+        return r
+
+    def test_preenche_so_o_que_falta(self) -> None:
+        r = self.conf(self.lido(), nome="José Araujo da Silv")
+        self.assertEqual(r["m"], {"nome": ("diferente", False), "nascimento": ("falta", True), "rg": ("falta", True)})
+        self.assertTrue(r["cpf_ok"])
+        self.assertEqual(self.conf(self.lido(), nome="JOSE ARAUJO DA SILVA")["m"]["nome"][0], "igual")
+
+    def test_documento_de_outra_pessoa(self) -> None:
+        r = self.conf(self.lido(cpfs=["52998224725"]))
+        self.assertTrue(r["outra_pessoa"])
+        self.assertFalse(any(c["marcar"] for c in r["campos"]))
+        self.assertTrue(self.conf(self.lido(cpfs=[], nome="RAIMUNDA NONATA COSTA"))["outra_pessoa"])
+
+    def test_data_duvidosa_nao_vem_marcada(self) -> None:
+        self.assertEqual(self.conf(self.lido(nascimento_certo=False))["m"]["nascimento"], ("falta", False))
+
+
+@unittest.skipUnless(sys.platform == "win32", "o leitor de fotos é o do Windows")
+class LeitorDoWindows(unittest.TestCase):
+    def test_fotos(self) -> None:
+        casos = {
+            "rg reto": foto(RG_ANTIGO), "cnh reta": foto(CNH), "rg escuro": foto(RG_ANTIGO, escuro=True),
+            "cnh deitada": foto(CNH, giro=90), "rg ao contrário": foto(RG_ANTIGO, giro=180), "cnh torta": foto(CNH, torto=4),
+        }
+        d = pymupdf.open()
+        d.new_page(width=600, height=400).insert_image(pymupdf.Rect(0, 0, 600, 384), stream=foto(RG_ANTIGO))
+        casos["pdf escaneado"] = d.tobytes()
+        falhas = []
+        for nome, conteudo in casos.items():
+            t = time.time()
+            r = ler(conteudo, "x.pdf" if "pdf" in nome else "x.jpg")
+            print(f"{nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
+            if r["cpfs"] != [CPF] or r["nascimento"] != "06/04/1980" or dd.semelhanca(dd._nome_chave(r["nome"]), "JOSE ARAUJO DA SILVA") < 0.9:
+                falhas.append(nome)
+        self.assertEqual(falhas, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

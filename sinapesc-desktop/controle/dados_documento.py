@@ -1,0 +1,219 @@
+"""Do texto lido no documento, tira nome, CPF, RG e nascimento.
+
+Regra de ouro: na dúvida, não sugere. O que sai daqui é só sugestão, e quem confirma é
+a pessoa na tela.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+_ROTULOS = {
+    "NOME", "SOBRENOME", "SOCIAL", "CPF", "RG", "RGP", "DATA", "NASCIMENTO", "NASC", "FILIACAO", "NATURALIDADE", "REGISTRO",
+    "GERAL", "VALIDADE", "VALIDITY", "NAME", "BIRTH", "DOC", "IDENTIDADE", "ORG", "EMISSOR", "UF", "ASSINATURA", "EXPEDICAO",
+    "NACIONALIDADE", "CATEGORIA", "SEXO", "SEX", "LOCAL", "EMISSAO", "SURNAME", "CIVIL", "PESSOA", "BRASIL", "REPUBLICA",
+    "FEDERATIVA", "CARTEIRA", "NACIONAL", "HABILITACAO", "MINISTERIO", "ESTADO", "SECRETARIA", "PESCADOR", "PROFISSIONAL", "HAB",
+}
+_DATA = re.compile(r"(?<!\d)(\d{2})\s?[/.\-]\s?(\d{2}|[A-Z]{3})\s?[/.\-]\s?(\d{4})(?!\d)")
+_MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
+_CPF = re.compile(r"(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s/]{0,2}\d{2}(?!\d)")
+_RG = re.compile(r"(?<![\d/])\d[\d.\-]{4,13}[\dX](?![\d/])")
+_ORGAO = re.compile(r"\b(SSP|SESP|SDS|SEJUSP|DETRAN|PC|IFP|SJS|PMBA)\b")
+
+
+def sem_acento(txt: Any) -> str:
+    base = unicodedata.normalize("NFD", str(txt or ""))
+    return "".join(c for c in base if not unicodedata.combining(c)).upper()
+
+
+def _nome_chave(txt: Any) -> str:
+    return " ".join(re.sub(r"[^A-Z ]", " ", sem_acento(txt)).split())
+
+
+def _digitos(txt: Any) -> str:
+    return "".join(c for c in str(txt or "") if c.isdigit())
+
+
+def cpf_valido(cpf: str) -> bool:
+    if len(cpf) != 11 or len(set(cpf)) == 1:
+        return False
+    for n in (9, 10):
+        soma = sum(int(cpf[i]) * (n + 1 - i) for i in range(n))
+        if int(cpf[n]) != (soma * 10 % 11) % 10:
+            return False
+    return True
+
+
+def semelhanca(a: str, b: str) -> float:
+    """1.0 = iguais (distância de edição)."""
+    if not a or not b:
+        return 0.0
+    ant = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        atual = [i]
+        for j, cb in enumerate(b, 1):
+            atual.append(min(ant[j] + 1, atual[-1] + 1, ant[j - 1] + (ca != cb)))
+        ant = atual
+    return 1 - ant[-1] / max(len(a), len(b))
+
+
+def _trechos(linhas: Sequence[Sequence[Any]]) -> List[Dict[str, Any]]:
+    """Quebra cada linha onde há um vão grande: colunas diferentes viram trechos diferentes."""
+    saida = []
+    for li in linhas:
+        atual: List[Any] = []
+        for p in li:
+            if atual and p.x0 - atual[-1].x1 > 1.6 * max(p.y1 - p.y0, 1):
+                saida.append(atual)
+                atual = []
+            atual.append(p)
+        if atual:
+            saida.append(atual)
+    return [{
+        "txt": " ".join(p.texto for p in t), "x0": t[0].x0, "x1": t[-1].x1,
+        "y0": min(p.y0 for p in t), "y1": max(p.y1 for p in t),
+    } for t in saida]
+
+
+def _vizinhos(trechos: List[Dict[str, Any]], r: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """O que está ao lado direito do rótulo, ou logo abaixo dele, do mais perto ao mais longe."""
+    alt = max(r["y1"] - r["y0"], 1)
+    perto = []
+    for t in trechos:
+        if t is r:
+            continue
+        mesma = abs((t["y0"] + t["y1"]) / 2 - (r["y0"] + r["y1"]) / 2) < 0.7 * alt
+        if mesma and t["x0"] >= r["x1"]:
+            perto.append((t["x0"] - r["x1"], t))
+        elif 0 < (t["y0"] + t["y1"]) / 2 - r["y1"] < 4 * alt and t["x0"] < r["x1"] + 2 * alt and t["x1"] > r["x0"] - 2 * alt:
+            perto.append((t["y0"] - r["y1"] + abs(t["x0"] - r["x0"]) * 0.3, t))
+    return [t for _, t in sorted(perto, key=lambda x: x[0])]
+
+
+def _datas(txt: str) -> List[date]:
+    achadas = []
+    for d, m, a in _DATA.findall(sem_acento(txt)):
+        try:
+            achadas.append(date(int(a), _MESES.get(m) or int(m), int(d)))
+        except ValueError:
+            continue
+    return achadas
+
+
+def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[date], bool]:
+    """(data, certeza). Certeza = está junto do rótulo e é a mais antiga do documento."""
+    def plausivel(d: date) -> bool:
+        return 14 <= hoje.year - d.year <= 115
+
+    todas = [d for t in trechos if not re.search(r"\bLEI\b", sem_acento(t["txt"])) for d in _datas(t["txt"])]
+    antiga = min(todas, default=None)
+    for r in trechos:
+        chave = sem_acento(r["txt"])
+        if "NASC" not in chave or "CERT" in chave:
+            continue
+        for t in [{"txt": chave[chave.index("NASC"):]}] + _vizinhos(trechos, r):
+            ds = [d for d in _datas(t["txt"]) if plausivel(d)]
+            if ds:
+                return ds[0], ds[0] == antiga
+    return None, False
+
+
+def _parece_nome(txt: str) -> bool:
+    chave = _nome_chave(txt)
+    partes = chave.split()
+    return (
+        2 <= len(partes) <= 10 and len(chave) >= 8 and not re.search(r"\d", txt)
+        and not any(p in _ROTULOS for p in partes)
+    )
+
+
+def _nome(trechos: List[Dict[str, Any]], cadastrado: str) -> str:
+    chave = _nome_chave(cadastrado)
+    cands: List[str] = []
+    for r in trechos:
+        rot = sem_acento(r["txt"])
+        if not re.search(r"\bNOME\b", rot) or re.search(r"\bNOME (SOCIAL|D[AO] (MAE|PAI))\b", rot):
+            continue
+        resto = re.split(r"\bNOME\b(?:\s*(?:E|/)\s*SOBRENOME)?(?:\s*/\s*NAME)?\s*[:\-]?", r["txt"], maxsplit=1, flags=re.I)[-1]
+        if _parece_nome(resto):
+            cands.append(resto)
+        cands += [t["txt"] for t in _vizinhos(trechos, r)[:3] if _parece_nome(t["txt"])][:1]
+    if cands:
+        return max(cands, key=lambda c: semelhanca(_nome_chave(c), chave))
+    # sem rótulo legível: só aceita um texto muito parecido e com o mesmo primeiro nome
+    pri = chave.split()[0] if chave else ""
+    soltos = [
+        t["txt"] for t in trechos
+        if _parece_nome(t["txt"]) and semelhanca(_nome_chave(t["txt"]).split()[0], pri) >= 0.6
+        and semelhanca(_nome_chave(t["txt"]), chave) >= 0.8
+    ]
+    return max(soltos, key=lambda c: semelhanca(_nome_chave(c), chave), default="")
+
+
+def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
+    def achar(txt: str) -> str:
+        limpo = _DATA.sub(" ", sem_acento(txt))
+        for m in _RG.findall(re.sub(r"(?<=\d)[ ](?=\d)", "", limpo)):
+            if 5 <= len(_digitos(m)) <= 11 and _digitos(m) != cpf and not cpf_valido(_digitos(m)):
+                return m.strip(".-")
+        return ""
+
+    for t in trechos:
+        chave = sem_acento(t["txt"])
+        orgao = _ORGAO.search(chave)
+        if orgao and achar(chave[:orgao.start()]):
+            return achar(chave[:orgao.start()])
+    for r in trechos:
+        chave = sem_acento(r["txt"])
+        m = re.search(r"REGISTRO GERAL|\bRG\b|DOC\.? ?(DE )?IDENTIDADE", chave)
+        if not m:
+            continue
+        for txt in [chave[m.end():]] + [t["txt"] for t in _vizinhos(trechos, r)[:5]]:
+            if achar(txt):
+                return achar(txt)
+    return ""
+
+
+def extrair(linhas: Sequence[Sequence[Any]], *, nome: str, hoje: Optional[date] = None) -> Dict[str, Any]:
+    trechos = _trechos(linhas)
+    tudo = " \n ".join(t["txt"] for t in trechos)
+    cpfs = [c for c in dict.fromkeys(_digitos(m) for m in _CPF.findall(tudo)) if cpf_valido(c)]
+    nasc, certo = _nascimento(trechos, hoje or date.today())
+    return {
+        "cpfs": cpfs,
+        "nome": " ".join(_nome(trechos, nome).split()),
+        "nascimento": nasc.strftime("%d/%m/%Y") if nasc else "",
+        "nascimento_certo": certo,
+        "rg": _rg(trechos, cpfs[0] if cpfs else ""),
+    }
+
+
+def conferir(lido: Dict[str, Any], *, cpf: str, nome: str, rg: str, nascimento: str) -> Dict[str, Any]:
+    """Compara com o cadastro. Só vem marcado o que está vazio e foi lido com certeza."""
+    outra = bool(lido["cpfs"]) and cpf not in lido["cpfs"]
+    parecido = semelhanca(_nome_chave(lido["nome"]), _nome_chave(nome)) if lido["nome"] else None
+    if not lido["cpfs"] and parecido is not None and parecido < 0.5:
+        outra = True
+    campos: List[Dict[str, Any]] = []
+
+    def por(campo: str, rotulo: str, atual: str, novo: str, igual: bool, certo: bool = True) -> None:
+        if not novo:
+            return
+        estado = "igual" if igual else "falta" if not atual else "diferente"
+        campos.append({
+            "campo": campo, "rotulo": rotulo, "atual": atual, "lido": novo, "estado": estado,
+            "marcar": estado == "falta" and certo and not outra, "certo": certo,
+        })
+
+    por("nome", "Nome", nome, lido["nome"], parecido == 1.0)
+    por("nascimento", "Data de nascimento", nascimento, lido["nascimento"], nascimento == lido["nascimento"], lido["nascimento_certo"])
+    por("rg", "RG", rg, lido["rg"], bool(rg) and _digitos(rg) == _digitos(lido["rg"]))
+    return {
+        "campos": campos,
+        "cpf_ok": cpf in lido["cpfs"],
+        "cpf_lido": "" if cpf in lido["cpfs"] or not lido["cpfs"] else lido["cpfs"][0],
+        "outra_pessoa": outra,
+    }
