@@ -107,6 +107,15 @@ jobs:
       - name: Build EXE
         run: python -m PyInstaller --noconfirm build_exe.spec
 
+      # abre o .exe pronto e confere as peças de dentro dele: faltou uma, não publica
+      - name: Autoteste do EXE
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\SinapescREAP.exe -ArgumentList "--autoteste","$pwd\autoteste.json" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "autoteste travou"; exit 1 }
+          Get-Content autoteste.json -Encoding utf8
+          if (Select-String -Path autoteste.json -Pattern '"ok": false' -Quiet) { exit 1 }
+
       - name: Prepare release folder
         shell: pwsh
         run: |
