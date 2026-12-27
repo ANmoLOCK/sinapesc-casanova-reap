@@ -6,6 +6,22 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.8] — 2026-12-27 — Samburá: a pilha de documentos
+
+**Tag:** [`v2.1.0.8`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.8)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.8/SinapescREAP-Windows-v2.1.0.8.zip
+
+**Samburá**
+
+- Botão novo no Defeso Fácil: escolha os documentos escaneados, ou uma pasta, e o programa lê folha por folha e descobre de quem é cada um pelo CPF
+- Aceita um PDF só com a pilha inteira, fotos soltas e frente e verso
+- Separa em «Prontos», «Conferir» e «Não cadastrados». Só o que é certo vem marcado, e nada é guardado sem você confirmar
+- Ao guardar: põe o documento na pasta do pescador, marca como entregue, cria a ficha do Defeso de quem não tem, preenche a data de nascimento e o RG que faltam e tira a foto
+- Documento trocado não some: o antigo vai para a pasta «anteriores»
+- Lê em segundo plano: dá para usar o resto do programa enquanto isso
+
+---
+
 ## [v2.1.0.7] — 2026-12-27 — Mais rápido e sem perder o que foi preenchido
 
 **Tag:** [`v2.1.0.7`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.7)  

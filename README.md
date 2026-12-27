@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.7 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.7/SinapescREAP-Windows-v2.1.0.7.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.8 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.8/SinapescREAP-Windows-v2.1.0.8.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,10 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.8
+
+- **Samburá**: escaneie a pilha de documentos e o programa lê, descobre de quem é cada um e guarda na ficha certa, com nascimento, RG e foto.
 
 ## Novidades da v2.1.0.7
 
@@ -61,6 +65,7 @@ Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORI
 | **Tarrafa** | Ficha única do pescador: tudo dele em uma tela, foto, recadastramento e folha para assinar |
 | **Abrir REAP** | Sócios, meses do REAP, pendências, relatório, backup e pedidos da diretoria |
 | **Informe Mensal** | REAP mês a mês por sócio, com tabela e PDF |
+| **Samburá** | Guarda uma pilha de documentos escaneados, cada um na ficha certa |
 | **Defeso Fácil** | Ficha, declaração, anexos no Google Drive, leitura dos documentos, foto, parcelas e lotes |
 | **Consulta RGP** | Cadastro e situação do RGP no MPA, um por um ou em lote |
 | **EmitirDec** | Declaração de residência e declaração de filiação em PDF |
