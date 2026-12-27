@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parent
 
 def test_js_login_unico() -> None:
     js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert "Acesso unificado" in js
-    assert "Login único no início" in js
+    assert "Acesso unificado" not in js  # a tela mostra só o nome do sindicato
+    assert 'id="login-email"' in js and 'id="login-lembrar"' in js
     assert "requireLogin" in js
     assert "isPublicScreen" in js
     assert "goReap" in js

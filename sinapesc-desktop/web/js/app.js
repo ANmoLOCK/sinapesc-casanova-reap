@@ -899,9 +899,7 @@
     const email = state.bootstrap?.login_email_salvo || "";
     setPage(`
       <div class="form-panel" style="max-width:400px;margin:28px auto">
-        <h2 style="margin:0 0 2px;font-size:16px">Acesso unificado</h2>
-        <p class="page-sub">Login único no início, validado online na planilha (aba Usuarios). Depois escolha o módulo sem digitar a senha de novo.</p>
-        <p class="page-sub" style="margin-top:6px">${esc(state.bootstrap?.org_full || "")}</p>
+        <h2 style="margin:0 0 14px;font-size:17px;line-height:1.35;text-align:center;text-wrap:balance">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</h2>
         <label>E-mail</label>
         <input type="email" id="login-email" value="${esc(email)}" autocomplete="off" placeholder="Digite seu e-mail" />
         <label>Senha</label>
@@ -909,10 +907,7 @@
         <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer">
           <input type="checkbox" id="login-lembrar" style="width:auto;margin:0" ${email ? "checked" : ""} /> Salvar e-mail neste computador
         </label>
-        <div class="form-actions" style="justify-content:flex-end">
-          <button type="button" class="btn btn-outline-dark" id="login-settings">Configurações</button>
-          <button type="button" class="btn btn-primary" id="login-btn">Entrar</button>
-        </div>
+        <button type="button" class="btn btn-primary" id="login-btn" style="width:100%;margin-top:14px">Entrar</button>
       </div>
     `);
     const tryLogin = async () => {
@@ -956,9 +951,6 @@
       }
     };
     $("#login-btn").addEventListener("click", tryLogin);
-    $("#login-settings")?.addEventListener("click", () => {
-      navigate("settings", { push: false });
-    });
     $("#login-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") tryLogin(); });
     $("#login-email").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#login-pass").focus(); });
     $(email ? "#login-pass" : "#login-email").focus();
