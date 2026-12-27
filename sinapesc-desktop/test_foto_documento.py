@@ -160,7 +160,7 @@ class DetectorDoWindows(unittest.TestCase):
             t = time.time()
             r = fd.extrair(dados, "a.pdf" if "pdf" in nome else "a.jpg")
             print("FOTO", nome, r and (r.imagem.size, [round(v) for v in r.rosto], [round(v) for v in r.papel]), round(time.time() - t, 1), "s")
-            if not r or not 0.35 < r.rosto[2] / r.imagem.width < 0.95:
+            if not r or not 0.35 < r.rosto[2] / r.imagem.width < 0.66 or r.rosto[1] < 0.3 * r.rosto[3]:
                 falhas.append(nome)
         self.assertEqual(falhas, [])
         self.assertIsNone(fd.extrair(jpeg(folha(Image.new("RGB", (60, 80), (214, 228, 214)))), "a.jpg"))

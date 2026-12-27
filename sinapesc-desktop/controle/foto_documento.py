@@ -49,6 +49,9 @@ def achar_rostos(img: Image.Image) -> List[Tuple[int, int, int, int]]:
 
 def _procurar(paginas: List[Image.Image], achar: Callable[..., Any]) -> Optional[Tuple[int, int, Tuple[float, ...]]]:
     """(página, giro, rosto) do maior rosto, em fração da página já girada."""
+    from controle.leitor_documento import _clarear
+
+    paginas = [_clarear(p.convert("L")) for p in paginas]  # foto escura: o detector não acha
     for giro in (0, 90, 270, 180):
         achados = []
         for n, pag in enumerate(paginas):
@@ -113,10 +116,10 @@ def _aparar(img: Image.Image, rosto: Tuple[float, ...]) -> Tuple[int, int, int, 
     acima = ys[1:] <= y + 0.9 * h  # do ombro para baixo a roupa encosta na borda
     alto = np.append(ys[:-1][acima], ys[1:][acima][-1:])
     todos = np.ones(max(len(alto) - 1, 0), bool)
-    esq = corte(deitada, x - 0.08 * w, alto, todos)
-    dir_ = larg - corte(deitada[::-1], larg - (x + w) - 0.08 * w, alto, todos)
+    esq = corte(deitada, x - 0.22 * w, alto, todos)
+    dir_ = larg - corte(deitada[::-1], larg - (x + w) - 0.22 * w, alto, todos)
     fora = ((meio_x < x - 0.12 * w) | (meio_x > x + 1.12 * w)) & (meio_x > esq) & (meio_x < dir_)
-    cima = corte(cor, y - 0.15 * h, xs, fora)
+    cima = corte(cor, y - 0.22 * h, xs, fora)
     baixo = alt - corte(cor[::-1], alt - (y + h) - 0.05 * h, xs, fora)
     # volta a 3x4 dentro do que sobrou, com o rosto no meio e sem cortar o alto da cabeça
     nl = min(dir_ - esq, (baixo - cima) * 3 / 4)
