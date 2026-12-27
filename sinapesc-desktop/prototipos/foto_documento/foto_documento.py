@@ -22,7 +22,7 @@ def achar_rostos(img: Image.Image) -> List[Caixa]:
     import clr
 
     clr.AddReference("System.Runtime.WindowsRuntime")
-    from System import Array, Byte, Enum, Object, Type
+    from System import Array, Byte, Enum, Int32, Object, Type
     from System.IO import MemoryStream
 
     ext = "System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
@@ -70,7 +70,7 @@ def achar_rostos(img: Image.Image) -> List[Caixa]:
     t_conta = next(i for i in t_lista.GetInterfaces() if i.Name == "ICollection`1")
     caixas = []
     for i in range(int(t_conta.GetProperty("Count").GetValue(rostos, None))):
-        rosto = t_lista.GetProperty("Item").GetValue(rostos, args(i))
+        rosto = t_lista.GetProperty("Item").GetValue(rostos, args(Int32(i)))
         c = t_lista.GetGenericArguments()[0].GetProperty("FaceBox").GetValue(rosto, None)
         caixas.append((int(c.X), int(c.Y), int(c.Width), int(c.Height)))
     mem.Dispose()
