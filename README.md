@@ -32,29 +32,11 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 - **Listas em páginas** e busca sem travar, mesmo com muitos pescadores.
 - **Marcar mês na hora**, com bem menos uso da planilha.
 
-## Novidades da v2.1.0.6
+## O que já veio antes
 
-- **Ficha**, a ficha única do pescador: REAP, RGP, Defeso, Informe e documentos em uma tela só, com uma folha para a presidente assinar.
-- **Recadastramento**: prazo no aniversário, dias que faltam e lista de quem está pendente. Só o admin desmarca.
-- **Leitura de documentos**: ao anexar a identidade ou a carteira de pesca, o programa lê nome, CPF, RG e nascimento e confere com o cadastro. Tudo no próprio computador.
-- **Foto do pescador**: em um clique, tira a foto da identidade, retira o risco do plástico, corrige luz e cor e põe fundo branco.
-- **Consulta RGP**: campo Data do RGP e exclusão do histórico.
-- **Termos técnicos**: botão «?» para o admin e para os operadores que ele escolher.
-- **Telas mais limpas**: login simples e menos textos repetidos.
-- **Abre bem mais rápido**: o programa agora vem em pasta e não precisa se desempacotar a cada abertura.
-
-## Novidades da v2.1.0.5
-
-- **Atualização com um clique:** ao abrir, o programa avisa quando há versão nova e se atualiza sozinho, sem trocar arquivos à mão. Não baixa nenhum programa novo (só as telas e as regras), então o antivírus não barra, e não pede senha de administrador.
-
-## Novidades da v2.1.0.4
-
-- **Peixes e preços** (Informe Mensal) agora é uma tela só, com um único Salvar: marcar o peixe, preço e kg, com valor fixo ou faixa. O programa confere na planilha se o valor novo ficou gravado e avisa se não ficou.
-- **Salvar e atualizar REAPs já gerados**: leva a tabela aos meses que já existem. Meses editados à mão não mudam.
-- **Configurações para todos**: o que um computador muda (peixes, fonte da declaração, contatos do Defeso, site) aparece nos outros ao entrar.
-- **Editar mês**: o preço e o kg digitados valem, mesmo fora da tabela.
-
-Da v2.1.0.3: relatórios em HTML sob medida e senha Gov.br no cadastro em lote. Da v2.1.0.2: botão **Sincronizar planilhas**, lotes de não cadastrados no Abrir REAP, etiquetas REAP/Defeso na Consulta RGP e cadastro pelo EmitirDec. Da v2.1.0.1: auditoria nos três módulos.
+- **v2.1.0.6**: Ficha do pescador (chamava-se Tarrafa), recadastramento, leitura de documentos, foto do pescador, termos técnicos e abertura mais rápida.
+- **v2.1.0.5**: atualização com um clique.
+- **v2.1.0.4**: peixes e preços em uma tela só, valendo em todos os computadores.
 
 Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORICO-VERSOES`](./docs/HISTORICO-VERSOES.md)
 
@@ -88,6 +70,7 @@ https://anmolock.github.io/sinapesc-casanova-reap
 | Instalação passo a passo | [`TUTORIAL_IMPLEMENTACAO`](./TUTORIAL_IMPLEMENTACAO.md) |
 | Ligar com o Google | [`COMO_INTEGRAR_API`](./sinapesc-desktop/COMO_INTEGRAR_API.md) |
 | Defeso Fácil | [`DEFESO-FACIL`](./docs/DEFESO-FACIL.md) |
+| Documentos em Lote | [`DOCUMENTOS-EM-LOTE`](./docs/DOCUMENTOS-EM-LOTE.md) |
 | Informe Mensal | [`INFORME-MENSAL`](./docs/INFORME-MENSAL.md) |
 | Publicar o site | [`COMO_PUBLICAR_SITE`](./COMO_PUBLICAR_SITE.md) |
 
