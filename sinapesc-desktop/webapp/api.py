@@ -264,6 +264,7 @@ class SinapescApi:
                 "defeso_spreadsheet_id": str(cfg.get("defeso_spreadsheet_id") or ""),
                 "defeso_anexos_dir": str(cfg.get("defeso_anexos_dir") or ""),
                 "defeso_drive_folder_id": str(cfg.get("defeso_drive_folder_id") or ""),
+                "login_email_salvo": str(cfg.get("login_email_salvo") or ""),
                 "defeso_declaracao_fonte": normalize_fonte(
                     str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)
                 ),
@@ -382,7 +383,19 @@ class SinapescApi:
         if not self._pode_admin_usuarios:
             raise SheetsConfigError("Só o papel admin gerencia usuários.")
 
-    def login(self, email: str, password: str) -> Dict[str, Any]:
+    @staticmethod
+    def _lembrar_email_login(email: str, lembrar: Any) -> None:
+        """Guarda (ou esquece) o e-mail só neste computador. A senha nunca é guardada."""
+        novo = str(email or "").strip() if lembrar else ""
+        try:
+            cfg = load_config()
+            if str(cfg.get("login_email_salvo") or "") != novo:
+                cfg["login_email_salvo"] = novo
+                save_config(cfg)
+        except OSError as exc:
+            _log_erro_silencioso("salvar e-mail do login", exc)
+
+    def login(self, email: str, password: str, lembrar: Any = None) -> Dict[str, Any]:
         cfg = load_config()
         if not is_sheets_configured(cfg):
             return err("Configure primeiro o Google Sheets.", redirect="settings")
@@ -433,6 +446,8 @@ class SinapescApi:
         self._consulta_rgp_service = None
         self._informe_service = None
         self._set_sessao(user)
+        if lembrar is not None:
+            self._lembrar_email_login(user.email, lembrar)
         try:
             svc2 = self._ensure_service(require_login=False)
             svc2.actor = self._admin_user

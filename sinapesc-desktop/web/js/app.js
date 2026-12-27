@@ -895,16 +895,20 @@
       navigate("home", { push: false });
       return;
     }
-    const email = state.bootstrap?.admin_email || "";
+    // vazio, a não ser que alguém tenha pedido para salvar o e-mail neste computador
+    const email = state.bootstrap?.login_email_salvo || "";
     setPage(`
       <div class="form-panel" style="max-width:400px;margin:28px auto">
         <h2 style="margin:0 0 2px;font-size:16px">Acesso unificado</h2>
         <p class="page-sub">Login único no início, validado online na planilha (aba Usuarios). Depois escolha o módulo sem digitar a senha de novo.</p>
         <p class="page-sub" style="margin-top:6px">${esc(state.bootstrap?.org_full || "")}</p>
         <label>E-mail</label>
-        <input type="email" id="login-email" value="${esc(email)}" />
+        <input type="email" id="login-email" value="${esc(email)}" autocomplete="off" placeholder="Digite seu e-mail" />
         <label>Senha</label>
-        <input type="password" id="login-pass" autofocus />
+        <input type="password" id="login-pass" />
+        <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer">
+          <input type="checkbox" id="login-lembrar" style="width:auto;margin:0" ${email ? "checked" : ""} /> Salvar e-mail neste computador
+        </label>
         <div class="form-actions" style="justify-content:flex-end">
           <button type="button" class="btn btn-outline-dark" id="login-settings">Configurações</button>
           <button type="button" class="btn btn-primary" id="login-btn">Entrar</button>
@@ -912,7 +916,7 @@
       </div>
     `);
     const tryLogin = async () => {
-      const res = await api("login", $("#login-email").value, $("#login-pass").value);
+      const res = await api("login", $("#login-email").value, $("#login-pass").value, $("#login-lembrar").checked);
       if (!res.ok) {
         toast(res.error || "Erro no login");
         if (res.redirect === "settings") navigate("settings");
@@ -921,6 +925,9 @@
       state.loggedIn = true;
       applySessao(res);
       state.adminUser = res.admin_user || $("#login-email").value;
+      if (state.bootstrap) {
+        state.bootstrap.login_email_salvo = $("#login-lembrar").checked ? state.adminUser : "";
+      }
       state.connLabel = "Conectado";
       setFooter();
       state.navHistory = [];
@@ -953,6 +960,8 @@
       navigate("settings", { push: false });
     });
     $("#login-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") tryLogin(); });
+    $("#login-email").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#login-pass").focus(); });
+    $(email ? "#login-pass" : "#login-email").focus();
   }
 
   async function maybeBackupReminder() {
