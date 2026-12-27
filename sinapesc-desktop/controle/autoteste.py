@@ -111,12 +111,16 @@ def _planilhas() -> str:
 
 
 def _telas() -> str:
-    import tkinter  # noqa: F401
+    import tkinter
 
     import webview  # noqa: F401
     from webapp.api import SinapescApi
     from webapp.paths import web_index_url
 
+    if sys.platform == "win32":  # as janelas de escolher arquivo e pasta dependem dele
+        raiz = tkinter.Tk()
+        raiz.withdraw()
+        raiz.destroy()
     SinapescApi()
     return str(web_index_url())[-20:]
 

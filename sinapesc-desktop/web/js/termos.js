@@ -69,6 +69,13 @@
       ["Ligação pelo CPF", "Junta as planilhas pelo CPF. CPF diferente em um módulo aparece como outra pessoa."],
       ["Planilha sem resposta", "Se uma não responder, a ficha avisa e a impressão é bloqueada, para o papel não sair errado."],
     ], "Recadastramento e nascimento: planilha Defeso, aba <b>Recadastramento</b>. A ficha impressa fica neste computador."],
+    sambura: ["Samburá", [
+      ["De quem é", "Pelo CPF lido na folha. Só é «pronto» se o CPF estiver cadastrado e o nome não desmentir."],
+      ["Frente e verso", "Se a pilha alterna sempre folha com CPF e folha sem CPF, junta de duas em duas."],
+      ["Leitura", "Neste computador, sem internet. Leva perto de 1 segundo por folha."],
+      ["Cota", "A pilha inteira gasta cerca de 10 chamadas, seja de 1 ou de 300 pescadores."],
+      ["Documento trocado", "O antigo não é apagado: vai para a pasta «anteriores», dentro da pasta do pescador."],
+    ], "Arquivos: pasta de anexos do pescador. Planilha Defeso: abas <b>Defeso</b>, <b>Recadastramento</b> e <b>DefesoAuditoria</b>."],
     config: ["Configurações", [
       ["ID da planilha", "Código no endereço da planilha. Deve ser igual em todos os computadores."],
       ["Conta de serviço", "Usuário-robô do Google que o programa usa. O arquivo JSON é a chave dele."],

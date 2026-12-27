@@ -259,6 +259,47 @@ class DefesoService:
         self._auditar(ficha, "defeso_editar", f"Corrigiu pelo documento a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
 
+    def receber_documentos(self, itens: List[Dict]) -> Dict[str, Dict[str, bool]]:
+        """Marca muitos documentos de uma vez (Samburá). Quem não tem ficha ganha uma.
+
+        item: cpf, nome, person_id, telefone, tipos, rg (só entra se a ficha estiver sem).
+        Uma leitura e até duas gravações, seja 1 pescador ou 300.
+        """
+        self.ensure()
+        campo = {"identidade": "tem_identidade", "pesca": "tem_carteira_pesca", "caf": "tem_caf"}
+        linhas: Dict[str, tuple] = {}
+        for i, r in enumerate(self.client.get_values(f"{DEFESO_TAB}!A2:Z")):
+            f = row_to_ficha(r)
+            if f:
+                linhas.setdefault(only_digits(f.cpf), (i + 2, f))
+        mudar, novas, saida = [], [], {}
+        with self.auditoria.agrupar():
+            for it in itens:
+                n, ficha = linhas.get(it["cpf"], (0, None))
+                if ficha is None:
+                    ficha = payload_to_ficha({
+                        "nome": it["nome"], "cpf": it["cpf"], "person_id": it.get("person_id") or "",
+                        "telefone_reap": it.get("telefone") or "",
+                    })
+                for t in it["tipos"]:
+                    setattr(ficha, campo[t], "sim")
+                pos_rg = bool(it.get("rg")) and not str(ficha.rg or "").strip()
+                if pos_rg:
+                    ficha.rg = it["rg"]
+                ficha.atualizado_em = now_stamp()
+                if n:
+                    mudar.append({"range": f"{DEFESO_TAB}!A{n}", "values": [ficha.to_row()]})
+                else:
+                    novas.append(ficha.to_row())
+                saida[it["cpf"]] = {"nova": not n, "rg": pos_rg}
+                docs = ", ".join(ANEXO_LABELS[t] for t in it["tipos"])
+                self._auditar(ficha, "defeso_anexo", f"Samburá: guardou {docs} de {ficha.nome}"
+                              + (f"; RG: {ficha.rg}" if pos_rg else "") + ("; criou a ficha" if not n else ""))
+            self.client.batch_update_values(mudar)
+            if novas:
+                self.client.append_values(f"{DEFESO_TAB}!A2", novas)
+        return saida
+
     def marcar_anexo(self, ficha_id: str, kind: str, presente: bool = True) -> FichaDefeso:
         ficha = self.por_id(ficha_id)
         if not ficha:

@@ -254,6 +254,7 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._recad_service: Any = None
+        self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
         self._meses_lock = threading.Lock()
         self._meses_gravacao = threading.Lock()
@@ -519,6 +520,7 @@ class SinapescApi:
                 pass
         self._set_sessao(None)
         self._foto = {}
+        self._sambura = {}  # a leitura em andamento percebe que a pilha mudou e para
         self._service = None
         self._defeso_service = None
         self._consulta_rgp_service = None
@@ -3209,6 +3211,263 @@ class SinapescApi:
             return _data_url(arq.read_bytes()) if arq.is_file() else ""
         except (OSError, ValueError):
             return ""
+
+    # ---- Samburá: pilha de documentos ---------------------------------------
+
+    def sambura_escolher(self, pasta: bool = False) -> Dict[str, Any]:
+        """Abre a janela do Windows para escolher os arquivos, ou uma pasta inteira."""
+        try:
+            self._exigir_sambura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+
+            root = tk.Tk()
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não consegui abrir a escolha de arquivos: {exc}")
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+            if pasta:
+                dir_ = filedialog.askdirectory(parent=root, title="Pasta com os documentos escaneados", mustexist=True)
+                caminhos = [str(p) for p in Path(dir_).iterdir() if p.is_file()] if dir_ else []
+            else:
+                caminhos = list(filedialog.askopenfilenames(
+                    parent=root, title="Documentos escaneados",
+                    filetypes=[("Documentos", "*.pdf *.jpg *.jpeg *.png *.webp"), ("Todos", "*.*")],
+                ))
+        finally:
+            root.destroy()
+        return self.sambura_ler(caminhos) if caminhos else ok(cancelado=True)
+
+    def _exigir_sambura(self) -> None:
+        if not self._logged_in:
+            raise SheetsConfigError("Faça login.")
+        if not self._pode_modulo("defeso") or not (self._papel == usuarios_mod.PAPEL_ADMIN or self._pode_editar):
+            raise SheetsConfigError("Seu usuário não pode guardar documentos do Defeso.")
+
+    def _indice_sambura(self) -> Dict[str, Any]:
+        """Todos os pescadores dos módulos, pelo CPF, com o que já têm."""
+        from controle import sambura as sb
+        from controle.cruzamento import chave_cpf
+
+        ind: Dict[str, Any] = {}
+
+        def por(cpf: Any, nome: str) -> Any:
+            k = chave_cpf(cpf)
+            return ind.setdefault(k, sb.Pescador(k, display_nome(nome))) if k else None
+
+        for p in self._ensure_service().get_all_pessoas():
+            x = por(p.cpf, p.nome)
+            if x:
+                x.person_id, x.telefone = p.id, str(p.telefone or "")
+        for f in self._ensure_defeso().listar():
+            x = por(f.cpf, f.nome)
+            if x:
+                x.rg = str(f.rg or "").strip()
+                x.tem = tuple(t for t, v in (("identidade", f.tem_identidade), ("pesca", f.tem_carteira_pesca), ("caf", f.tem_caf)) if str(v or "").strip())
+        try:
+            for r in self._ensure_consulta_rgp().listar():
+                por(r.cpf, r.nome)
+        except Exception as exc:  # noqa: BLE001 — sem o RGP, quem só está lá aparece como «não cadastrado»
+            _log_erro_silencioso("sambura rgp", exc)
+        for cpf, r in self._recadastramento().por_cpf().items():
+            if cpf in ind:
+                ind[cpf].nascimento = r.nascimento
+        return ind
+
+    def _sambura_itens(self, pilha: Dict[str, Any]) -> Dict[str, Any]:
+        from controle import sambura as sb
+
+        itens = [i for i in sb.montar(pilha["folhas"], pilha["indice"]) if i["id"] not in pilha["guardados"]]
+        for i in itens:
+            i["mini"] = _data_url(pilha["folhas"][i["folhas"][0]].mini) if pilha["folhas"][i["folhas"][0]].mini else ""
+            i["lido"]["nome"] = display_nome(i["lido"]["nome"])
+            i["lido"]["cpf"] = format_cpf(i["lido"]["cpf"]) if i["lido"]["cpf"] else ""
+        return {
+            "itens": itens, "avisos": pilha["avisos"], "vazias": sum(f.vazia for f in pilha["folhas"]),
+            "pescadores": sorted(([p.cpf, p.nome] for p in pilha["indice"].values()), key=lambda x: x[1].casefold()),
+        }
+
+    def sambura_ler(self, caminhos: Any = None) -> Dict[str, Any]:
+        """Lê a pilha em segundo plano: dá para usar o resto do programa enquanto isso."""
+        from controle import sambura as sb
+
+        try:
+            self._exigir_sambura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        if self._sambura.get("ocupada"):
+            return err("Já há uma pilha em andamento.")
+        pilha: Dict[str, Any] = {"ocupada": True, "parar": False, "folhas": [], "avisos": [], "guardados": set(), "indice": {}}
+        self._sambura = pilha
+
+        def viva() -> bool:
+            return self._sambura is pilha and not self._fechando_agora()
+
+        def ler() -> None:
+            try:
+                pilha["indice"] = self._indice_sambura()
+                folhas, avisos = sb.separar_folhas(list(caminhos or []))
+                pilha["avisos"] = avisos
+                if not folhas:
+                    raise ValueError(avisos[0] if avisos else "Não achei PDF nem foto nessa escolha.")
+                for i, f in enumerate(folhas):
+                    if not viva():
+                        return
+                    if pilha["parar"]:
+                        avisos.append(f"Você parou na folha {i} de {len(folhas)}. O resto não foi lido.")
+                        break
+                    sb.ler_folha(f)
+                    pilha["folhas"].append(f)
+                    self._dispatch("sambura_lendo", ok({"feito": i + 1, "total": len(folhas)}))
+                if viva():
+                    self._dispatch("sambura_lida", ok(self._sambura_itens(pilha)))
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("sambura", exc)
+                if viva():
+                    self._dispatch("sambura_lida", err(str(exc)))
+            finally:
+                pilha["ocupada"] = False
+
+        threading.Thread(target=ler, daemon=True).start()
+        return ok(pending=True, op="sambura_lida")
+
+    def _fechando_agora(self) -> bool:
+        return bool(getattr(self, "_fechando", False))
+
+    def sambura_parar(self) -> Dict[str, Any]:
+        self._sambura["parar"] = True
+        return ok()
+
+    def sambura_ver(self, folha: int = 0) -> Dict[str, Any]:
+        from controle import sambura as sb
+
+        folhas = self._sambura.get("folhas") or []
+        if not 0 <= int(folha) < len(folhas):
+            return err("Folha não encontrada.")
+        try:
+            return ok({"imagem": _data_url(sb.imagem(folhas[int(folha)], 1100))})
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não consegui abrir a folha: {str(exc)[:100]}")
+
+    def sambura_reconferir(self) -> Dict[str, Any]:
+        """Depois de cadastrar alguém: procura os donos de novo, sem ler as folhas outra vez."""
+        pilha = self._sambura
+        if not pilha.get("folhas") or pilha.get("ocupada"):
+            return err("Nenhuma pilha para conferir.")
+
+        def work():
+            pilha["indice"] = self._indice_sambura()
+            return self._sambura_itens(pilha)
+
+        return self._run_async("sambura_lida", work, "Conferindo de novo…")
+
+    def sambura_guardar(self, payload: Any = None) -> Dict[str, Any]:
+        """itens: [{id, cpf, tipo}] que a pessoa deixou marcados."""
+        from controle import sambura as sb
+        from controle.foto_documento import NOME_ARQUIVO
+        from drive.client import ANEXO_NOMES
+
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+            self._exigir_sambura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        pilha = self._sambura
+        if not pilha.get("folhas") or pilha.get("ocupada"):
+            return err("Espere a leitura terminar.")
+        ind = pilha["indice"]
+        conhecidos = {i["id"]: i for i in sb.montar(pilha["folhas"], ind)}
+        grupos: Dict[tuple, List[Dict[str, Any]]] = {}
+        for x in self._payload_dict(payload).get("itens") or []:
+            item, cpf, tipo = conhecidos.get(str(x.get("id"))), only_digits(str(x.get("cpf") or "")), str(x.get("tipo") or "")
+            if item is None or item["id"] in pilha["guardados"]:
+                continue
+            if cpf not in ind or tipo not in sb.TIPOS:
+                return err(f"{item['arquivo']}: escolha o pescador e o tipo de documento.")
+            grupos.setdefault((cpf, tipo), []).append(item)
+        if not grupos:
+            return err("Marque pelo menos um documento.")
+        pilha["ocupada"] = True
+
+        def guardar() -> None:
+            falhas: List[str] = []
+            por_cpf: Dict[str, Dict[str, Any]] = {}
+            fotos = 0
+            try:
+                raiz = pasta_anexos_root(load_config())
+                for i, ((cpf, tipo), itens) in enumerate(grupos.items()):
+                    p = ind[cpf]
+                    try:
+                        folhas = [pilha["folhas"][n] for it in itens for n in it["folhas"]]
+                        conteudo, ext = sb.juntar(folhas)
+                        sb.guardar_arquivo(raiz / cpf, ANEXO_NOMES[tipo], conteudo, ext)
+                    except Exception as exc:  # noqa: BLE001
+                        falhas.append(f"{p.nome}: {str(exc)[:100]}")
+                        continue
+                    if tipo == "identidade":
+                        try:
+                            fotos += sb.tirar_foto(conteudo, ext, raiz / cpf / NOME_ARQUIVO)
+                        except Exception as exc:  # noqa: BLE001 — a foto é um extra
+                            _log_erro_silencioso("sambura foto", exc)
+                    x = por_cpf.setdefault(cpf, {"cpf": cpf, "nome": p.nome, "person_id": p.person_id, "telefone": p.telefone,
+                                                 "tipos": [], "rg": "", "nascimento": "", "ids": [], "nome_documento": ""})
+                    x["tipos"].append(tipo)
+                    for it in itens:
+                        x["ids"].append(it["id"])
+                        if it["cpf"] == cpf:  # dado do documento só vale se foi ele que disse de quem é
+                            x["rg"] = x["rg"] or it["preenche"].get("rg", "")
+                            x["nascimento"] = x["nascimento"] or it["preenche"].get("nascimento", "")
+                            if it["nome_diferente"]:
+                                x["nome_documento"] = display_nome(it["lido"]["nome"])
+                    self._dispatch("sambura_guardando", ok({"feito": i + 1, "total": len(grupos)}))
+            except Exception as exc:  # noqa: BLE001
+                falhas.append(str(exc)[:160])
+
+            def work():
+                try:
+                    return self._sambura_planilha(pilha, list(por_cpf.values()), falhas, fotos)
+                finally:
+                    pilha["ocupada"] = False
+
+            self._run_async("sambura_guardada", work, "Marcando os documentos na planilha…")
+
+        threading.Thread(target=guardar, daemon=True).start()
+        return ok(pending=True, op="sambura_guardada")
+
+    def _sambura_planilha(self, pilha: Dict[str, Any], pessoas: List[Dict[str, Any]], falhas: List[str], fotos: int) -> Dict[str, Any]:
+        from sheets.recadastramento_service import hoje_iso
+
+        if not pessoas:
+            raise ValueError("Nada foi guardado. " + "; ".join(falhas[:3]))
+        try:
+            feito = self._ensure_defeso(require_write=True).receber_documentos(pessoas)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"Os arquivos já estão nas pastas, mas a planilha não respondeu. Clique em Guardar de novo. ({str(exc)[:120]})") from exc
+        for x in pessoas:
+            pilha["guardados"].update(x["ids"])
+        nasc: List[str] = []
+        try:
+            nasc = self._recadastramento().informar_nascimentos(
+                {x["cpf"]: (x["nome"], x["nascimento"]) for x in pessoas if x["nascimento"]}, hoje_iso())
+        except Exception as exc:  # noqa: BLE001
+            falhas.append(f"Datas de nascimento não foram salvas: {str(exc)[:100]}")
+        for x in pessoas:  # a pilha continua aberta: o que acabou de entrar já conta como «já tem»
+            p = pilha["indice"][x["cpf"]]
+            p.tem = tuple({*p.tem, *x["tipos"]})
+            p.rg, p.nascimento = p.rg or x["rg"], p.nascimento or x["nascimento"]
+        return {
+            **self._sambura_itens(pilha),
+            "resumo": {
+                "documentos": sum(len(x["tipos"]) for x in pessoas), "pescadores": len(pessoas),
+                "fichas_novas": sum(v["nova"] for v in feito.values()), "rgs": sum(v["rg"] for v in feito.values()),
+                "nascimentos": len(nasc), "fotos": fotos, "falhas": falhas,
+                "nomes": [{"cpf": x["cpf"], "nome": x["nome"], "documento": x["nome_documento"]} for x in pessoas if x["nome_documento"]],
+            },
+        }
 
     def foto_documento(self, payload: Any = None) -> Dict[str, Any]:
         """Um clique só: acha a foto no documento (ou no arquivo escolhido), recorta, tira o risco,

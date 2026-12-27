@@ -646,7 +646,7 @@
 
   function isSecretariaScreen(screen) {
     return ![
-      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa",
+      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura",
     ].includes(screen || "");
   }
 
@@ -801,7 +801,7 @@
       return;
     }
 
-    if (["consulta_rgp", "informe_mensal", "tarrafa"].includes(state.screen)) {
+    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura"].includes(state.screen)) {
       headerActions.appendChild(mkBtn("← Módulos", "btn-outline", () => navigate("home", { push: false })));
       if (state.loggedIn) {
         headerActions.appendChild(mkBtn("Sair", "btn-outline", doLogout));
@@ -848,6 +848,7 @@
     state.podeSolicitar = false;
     window.SinapescTermos?.permitir(false);
     window.SinapescTarrafa?.esquecer();
+    window.SinapescSambura?.esquecer();
     tarrafaRetorno(null);
     state.homeBusca = "";
     state.pedidos = [];
@@ -891,6 +892,7 @@
       consulta_rgp: renderConsultaRgp,
       informe_mensal: renderInformeMensal,
       tarrafa: () => window.SinapescTarrafa.render(),
+      sambura: () => window.SinapescSambura.render(),
     };
     (fns[state.screen] || renderHome)();
   }
@@ -966,7 +968,10 @@
         <div class="home-card">
           <h3>Defeso Fácil</h3>
           <p>Ficha do seguro-defeso, declaração e documentos.</p>
-          <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
+          <div class="home-card-actions">
+            <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
+            ${state.podeEditar ? '<button type="button" class="btn btn-primary" id="go-sambura" title="Guarda uma pilha de documentos escaneados, cada um na ficha certa">Samburá</button>' : ""}
+          </div>
         </div>
         <div class="home-card">
           <h3>Módulo Consulta</h3>
@@ -999,6 +1004,11 @@
     }
     if (window.SinapescAtualizacao) window.SinapescAtualizacao.aoAbrirHome();
     $("#go-tarrafa-q").addEventListener("input", (e) => { state.homeBusca = e.target.value; });
+    $("#go-sambura")?.addEventListener("click", () => {
+      if (!requireLogin("home")) return;
+      if (!podeModulo("defeso")) { toast("Seu usuário não tem acesso a este módulo."); return; }
+      navigate("sambura");
+    });
     $("#go-tarrafa-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const q = state.homeBusca || "";
@@ -6103,6 +6113,11 @@
     // estes campos já foram para a planilha por outro caminho: não contam como «não salvo»
     window.sinapescFichaGravada = (campos) => Object.entries(campos).forEach(([k, v]) => { if (v && state.defesoBase) state.defesoBase[k] = v; });
     window.sinapescConfirm = confirmModal;
+    window.sinapescAbrirTarrafa = goTarrafa;
+    window.sinapescNovoSocio = (dados) => {
+      if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
+      openPessoaModal(null, dados);
+    };
     window.sinapescApi = api;
     // nome corrigido pelo documento: as listas dos outros módulos são lidas de novo
     window.sinapescRecarregarListas = (nome) => {

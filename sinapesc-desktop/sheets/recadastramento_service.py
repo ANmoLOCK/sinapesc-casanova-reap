@@ -55,6 +55,27 @@ class RecadastramentoService:
             self.client.append_values(f"{RECADASTRAMENTO_TAB}!A2", [reg.to_row()])
         return reg
 
+    def informar_nascimentos(self, dados: Dict[str, Tuple[str, str]], hoje: str) -> List[str]:
+        """{cpf: (nome, nascimento)}: põe só em quem está sem. Devolve os CPFs preenchidos."""
+        linhas: Dict[str, Tuple[int, Recadastramento]] = {}
+        for n, r in self._linhas():
+            linhas.setdefault(r.cpf, (n, r))
+        mudar, novas, feitos = [], [], []
+        for cpf, (nome, nasc) in dados.items():
+            n, r = linhas.get(cpf, (0, Recadastramento(cpf)))
+            if r.nascimento:
+                continue
+            r.nome, r.nascimento, r.conta_desde = nome or r.nome, nasc, r.conta_desde or hoje
+            feitos.append(cpf)
+            if n:
+                mudar.append({"range": f"{RECADASTRAMENTO_TAB}!A{n}", "values": [r.to_row()]})
+            else:
+                novas.append(r.to_row())
+        self.client.batch_update_values(mudar)
+        if novas:
+            self.client.append_values(f"{RECADASTRAMENTO_TAB}!A2", novas)
+        return feitos
+
 
 def hoje_iso() -> str:
     return datetime.now().strftime("%Y-%m-%d")

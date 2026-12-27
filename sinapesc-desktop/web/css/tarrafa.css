@@ -121,3 +121,30 @@
 .ft-modal .page-sub { margin-bottom: 8px; }
 .ft-ver { text-align: center; }
 .ft-ver img { max-height: 62vh; max-width: 100%; border: 1px solid #C9D6DE; border-radius: 6px; }
+
+/* Samburá */
+.sb-vazio { background: #fff; border: 1px dashed #9DB4C4; border-radius: 8px; padding: 38px 20px; text-align: center; }
+.sb-vazio b { font-size: 16px; }
+.sb-vazio p { max-width: 520px; margin: 8px auto 14px; color: #4A6275; }
+.sb-vazio .btn-row { justify-content: center; }
+.sb-barra { height: 10px; max-width: 460px; margin: 16px auto 8px; background: #E1EAF0; border-radius: 5px; overflow: hidden; }
+.sb-barra i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+.sb-montes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; position: sticky; top: 0; z-index: 5; }
+.sb-monte { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: #fff; color: #33485A; cursor: pointer; }
+.sb-monte b { font-size: 16px; margin-right: 3px; }
+.sb-monte.on { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.sb-monte.ok b { color: #1F7A4A; } .sb-monte.aviso b { color: #7A5200; } .sb-monte.ruim b { color: #A52A2A; }
+.sb-acoes { margin-left: auto; }
+.sb-item { display: grid; grid-template-columns: 20px 84px minmax(180px, 1fr) minmax(220px, 1fr); gap: 14px; align-items: center; background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; margin-bottom: 8px; }
+.sb-item > input { width: 18px; height: 18px; margin: 0; }
+.sb-mini { width: 84px; height: 84px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: #EEF3F6; cursor: zoom-in; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; color: #5B6B7C; }
+.sb-mini img { max-width: 100%; max-height: 100%; }
+.sb-lido small, .sb-dono small { display: block; color: #5B6B7C; font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.sb-lido .sb-motivo { color: #7A5200; font-weight: 600; }
+.sb-dono input, .sb-dono select { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid var(--border); border-radius: 5px; font: inherit; background: #fff; margin-bottom: 5px; }
+.sb-resumo { background: #F3FAF6; border: 1px solid #9FD3B4; border-radius: 6px; padding: 12px 16px; margin-bottom: 10px; }
+.sb-resumo ul { margin: 6px 0; padding-left: 20px; }
+.modal.sb-modal { width: min(860px, 94vw); max-width: none; }
+.sb-ver { text-align: center; max-height: 74vh; overflow: auto; }
+.sb-ver img { max-width: 100%; border: 1px solid #C9D6DE; margin-bottom: 8px; }
+@media (max-width: 900px) { .sb-item { grid-template-columns: 20px 84px 1fr; } .sb-dono { grid-column: 3; } }

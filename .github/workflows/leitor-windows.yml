@@ -7,6 +7,8 @@ on:
       - "sinapesc-desktop/controle/leitor_documento.py"
       - "sinapesc-desktop/controle/dados_documento.py"
       - "sinapesc-desktop/controle/winrt.py"
+      - "sinapesc-desktop/controle/sambura.py"
+      - "sinapesc-desktop/test_sambura.py"
       - "sinapesc-desktop/controle/foto_*.py"
       - "sinapesc-desktop/pessoa_ficticia.py"
       - "sinapesc-desktop/test_foto_documento.py"
@@ -30,6 +32,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q -r requirements.txt
       - run: python -X utf8 test_leitor_documento.py -v
+      - run: python -X utf8 test_sambura.py -v
       - run: |
           python -m pip install -q --no-deps scikit-image
           $env:FOTO_ROSTO_REAL = python -c "import site,glob;print([p for s in site.getsitepackages() for p in glob.glob(s+'/skimage/data/astronaut.png')][0])"
