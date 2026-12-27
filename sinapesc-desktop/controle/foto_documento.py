@@ -92,32 +92,37 @@ def _aparar(img: Image.Image, rosto: Tuple[float, ...]) -> Tuple[int, int, int, 
     alt, larg = cor.shape[:2]
     x, y, w, h = rosto
     passo = max(3, alt // 70)
-    lim = {"cima": y + 0.02 * h, "esq": x - 0.02 * w, "dir": larg - (x + w) - 0.02 * w, "baixo": alt - (y + h) - 0.05 * h}
+    ys, xs = np.linspace(0, alt, 33).astype(int), np.linspace(0, larg, 25).astype(int)
 
-    def corte(a: "np.ndarray", limite: float) -> int:
-        """Quantas linhas tirar do começo de ``a``."""
+    def corte(a: "np.ndarray", limite: float, marcas: "np.ndarray", vale: "np.ndarray") -> int:
+        """Quantas linhas tirar do começo de ``a``. ``vale``: pedaços fora da cabeça.
+
+        A linha do cabelo também é forte e quase reta, mas não passa dos lados da cabeça.
+        """
         n = int(min(limite, len(a) - passo - 1))
-        if n < 1:
+        if n < 1 or not vale.any():
             return 0
-        # média em 16 pedaços da linha: apaga o ruído e deixa ver borda de claro com claro
-        cortes = np.linspace(0, a.shape[1], 17).astype(int)[:-1]
-        tam = np.diff(np.append(cortes, a.shape[1]))[None, :, None]
-        b = np.add.reduceat(a[: n + passo], cortes, axis=1) / tam
-        difer = np.abs(b[passo:passo + n] - b[:n]).max(-1) > 6
-        fortes = np.nonzero(difer.mean(1) > 0.72)[0]
-        return int(fortes.max()) + passo if len(fortes) else 0
+        # média por pedaço da linha: apaga o ruído e deixa ver borda de claro com claro
+        b = np.add.reduceat(a[: n + passo], marcas[:-1], axis=1) / np.diff(marcas)[None, :, None]
+        forte = np.abs(b[passo:passo + n] - b[:n]).max(-1) > 6
+        linhas = np.nonzero((forte.mean(1) > 0.68) & (forte[:, vale].mean(1) > 0.74))[0]
+        return int(linhas.max()) + passo if len(linhas) else 0
 
-    miolo_x = slice(int(max(0, x - 0.1 * w)), int(min(larg, x + 1.1 * w)))
-    miolo_y = slice(int(max(0, y - 0.1 * h)), int(min(alt, y + h)))
-    cima = corte(cor[:, miolo_x], lim["cima"])
-    esq = corte(cor[miolo_y].transpose(1, 0, 2), lim["esq"])
-    dir_ = larg - corte(cor[miolo_y].transpose(1, 0, 2)[::-1], lim["dir"])
-    baixo = alt - corte(cor[::-1][:, miolo_x], lim["baixo"])
+    meio_x = (xs[:-1] + xs[1:]) / 2
+    deitada = cor.transpose(1, 0, 2)
+    acima = ys[1:] <= y + 0.9 * h  # do ombro para baixo a roupa encosta na borda
+    alto = np.append(ys[:-1][acima], ys[1:][acima][-1:])
+    todos = np.ones(max(len(alto) - 1, 0), bool)
+    esq = corte(deitada, x - 0.08 * w, alto, todos)
+    dir_ = larg - corte(deitada[::-1], larg - (x + w) - 0.08 * w, alto, todos)
+    fora = ((meio_x < x - 0.12 * w) | (meio_x > x + 1.12 * w)) & (meio_x > esq) & (meio_x < dir_)
+    cima = corte(cor, y - 0.15 * h, xs, fora)
+    baixo = alt - corte(cor[::-1], alt - (y + h) - 0.05 * h, xs, fora)
     # volta a 3x4 dentro do que sobrou, com o rosto no meio e sem cortar o alto da cabeça
     nl = min(dir_ - esq, (baixo - cima) * 3 / 4)
     na = nl * 4 / 3
     e = max(esq, min(x + w / 2 - nl / 2, dir_ - nl))
-    c = max(cima, min(y - 0.3 * h, baixo - na))
+    c = max(cima, min(y - 0.45 * h, baixo - na))
     return int(round(e)), int(round(c)), int(round(e + nl)), int(round(c + na))
 
 
