@@ -472,7 +472,7 @@
       </div>
       <div class="modal-body im-precos-corpo" id="im-precos-painel">
         <p class="im-det-help">${admin
-          ? `Marque pelo menos ${min} peixes. Só o «de» = valor fixo; «de» e «até» = faixa; em branco = padrão. Use números inteiros.`
+          ? `Marque pelo menos ${min} peixes. Só o «de» = valor fixo; «de» e «até» = faixa; em branco = padrão. Use números inteiros. Vale para os REAPs gerados daqui em diante; os já feitos não mudam.`
           : "Só o admin altera. Estes são os valores em uso."}</p>
         <div class="im-precos-head"><span>Usar / Peixe</span><span>R$/kg de</span><span>R$/kg até</span><span>Kg de</span><span>Kg até</span><span>Vai valer</span></div>
         <div class="im-precos-lista" id="im-peixes-grid">${linhas}</div>
@@ -487,7 +487,6 @@
         <div class="im-precos-acoes">
           <button type="button" class="btn btn-outline-dark btn-sm" data-modal-close="">Fechar</button>
           ${admin ? `<button type="button" class="btn btn-outline-dark btn-sm" id="im-peixes-todos">Marcar todos</button>
-          <button type="button" class="btn btn-outline-dark btn-sm" id="im-precos-reaplicar" title="Salva e leva a tabela aos meses que já foram gerados em ${esc(S.ano)}">Salvar e atualizar REAPs já gerados</button>
           <button type="button" class="btn btn-primary btn-sm" id="im-precos-salvar">Salvar</button>` : ""}
         </div>
       </div>`, "modal-wide im-modal im-precos-modal");
@@ -574,9 +573,9 @@
       if (await confirmar("Sair sem salvar?", "Há preço, kg ou peixe alterado que ainda não foi salvo.")) m._close(false);
     }, true);
     const travar = (on) => {
-      m.querySelectorAll("#im-precos-salvar, #im-precos-reaplicar").forEach((b) => { b.disabled = on; });
+      m.querySelectorAll("#im-precos-salvar").forEach((b) => { b.disabled = on; });
     };
-    const salvar = async (aplicar) => {
+    const salvar = () => {
       const lidas = todasLinhas.map(pintar);
       const ruim = lidas.find((l) => l.erro);
       if (ruim) {
@@ -592,20 +591,12 @@
         status(`Marque pelo menos ${min} peixes. Nada foi salvo.`, true);
         return;
       }
-      if (!precos.length && !selecaoMudou() && !soAqui && !aplicar) {
+      if (!precos.length && !selecaoMudou() && !soAqui) {
         status("Nenhum valor foi alterado.");
         return;
       }
-      if (aplicar) {
-        const sim = await confirmar(
-          `Atualizar os REAPs já gerados de ${S.ano}?`,
-          `Os meses já gerados de TODOS os sócios em ${S.ano} passam a seguir esta tabela de preço e kg. Os valores atuais são substituídos e não dá para desfazer.\n\nMeses editados à mão não mudam. Se um mês já foi enviado ao governo, o programa vai ficar diferente do que foi declarado.`
-        );
-        if (!sim) return;
-      }
       const dados = { precos };
       if (selecaoMudou() || soAqui) dados.especies = especies;
-      if (aplicar) dados.aplicar_ano = S.ano;
       status("Salvando na planilha…");
       travar(true);
       const foi = enviar("salvar_informe_precos", dados, "", (msg) => {
@@ -618,8 +609,7 @@
       }
     };
     m._falhou = (msg) => { travar(false); status(`Não salvou: ${msg}`, true); };
-    m.querySelector("#im-precos-salvar")?.addEventListener("click", () => salvar(false));
-    m.querySelector("#im-precos-reaplicar")?.addEventListener("click", () => salvar(true));
+    m.querySelector("#im-precos-salvar")?.addEventListener("click", salvar);
     m.querySelector("#im-peixes-todos")?.addEventListener("click", () => {
       caixas.forEach((c) => { c.checked = true; });
       contar();
@@ -642,13 +632,6 @@
   }
 
   /** Mensagem do que aconteceu com os REAPs que já existiam. */
-  function textoAplicado(a) {
-    const manuais = a.manuais ? ` ${a.manuais} mês(es) editado(s) à mão foram mantidos.` : "";
-    if (a.sem_faixa) return "Nenhum peixe tem preço ou kg definido; os REAPs não mudaram.";
-    if (!a.atualizados) return `Os REAPs já gerados já seguiam a tabela.${manuais}`;
-    return `${a.atualizados} mês(es) de ${a.socios} sócio(s) atualizados em ${a.ano}.${manuais}`;
-  }
-
   /** Opções da tabela HTML: quem entra, meses, partes, colunas e apresentação. */
   function openTabelaOpcoes() {
     const R = window.sinapescRelatorio;
@@ -882,7 +865,7 @@
         sem repetir os meses já salvos nem o padrão de outros sócios. Valor = preço varejo.</p>
         <div class="im-det-actions">
           <label class="im-inline">Município
-            <select id="im-mun">${municipiosOpts(s.municipio_reap)}</select>
+            ${municipioCampo("im-mun", s.municipio_reap)}
           </label>
           <button type="button" class="btn btn-primary" id="im-gerar" ${dis}>${S.busy ? "Gerando…" : `Gerar REAP de ${esc(titulo(m))}`}</button>
         </div>`;
@@ -945,7 +928,7 @@
     el.querySelector("#im-regerar")?.addEventListener("click", async () => {
       const okConf = await confirmar(
         `Regerar ${titulo(m)}/${S.ano}?`,
-        `O REAP atual de ${titulo(m)} de ${s.nome} será substituído por um novo (sem repetir os outros meses). Fica registrado na auditoria.`
+        `O REAP atual de ${titulo(m)} de ${s.nome} será substituído por um novo, com os preços de hoje (sem repetir os outros meses). Fica registrado na auditoria.`
       );
       if (okConf) gerar(m, r.municipio);
     });
@@ -963,9 +946,10 @@
     });
   }
 
-  function municipiosOpts(atual) {
-    const lista = S.meta.municipios || ["Casa Nova", "Remanso"];
-    return lista.map((mu) => `<option ${mu === atual ? "selected" : ""}>${esc(mu)}</option>`).join("");
+  /** Aceita qualquer nome; a lista só sugere os que já estão no cadastro. */
+  function municipioCampo(id, atual) {
+    const lista = [...new Set([...(S.meta.municipios || []), ...S.socios.map((x) => x.municipio_reap)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    return `<input type="text" id="${id}" list="${id}-lista" maxlength="60" value="${esc(atual || "")}" /><datalist id="${id}-lista">${lista.map((mu) => `<option value="${esc(mu)}"></option>`).join("")}</datalist>`;
   }
 
   function especiesAtivasNomes() {
@@ -1024,7 +1008,7 @@
           <input type="number" id="im-ed-dias" min="${S.meta.dias_min || 16}" max="${S.meta.dias_max || 21}" value="${esc(ed.dias)}" />
         </label>
         <label class="im-inline">Município
-          <select id="im-ed-mun">${municipiosOpts(ed.municipio)}</select>
+          ${municipioCampo("im-ed-mun", ed.municipio)}
         </label>
       </div>
       <table class="im-esp-table">
@@ -1453,15 +1437,11 @@
         partes.push(`Preços salvos e conferidos na planilha: ${lista}${n > 3 ? ` e mais ${n - 3}` : ""}.`);
       }
       if (d.selecao_salva) partes.push(`${(d.especies_ativas || []).length} peixes marcados salvos para todos os computadores.`);
-      partes.push(d.aplicado ? textoAplicado(d.aplicado) : "Vale para os próximos REAPs; os já gerados não mudam.");
+      partes.push("Vale para os REAPs gerados daqui em diante; os já feitos não mudam.");
       const msg = partes.join(" ");
       // com a tela aberta o recado sai no rodapé dela; o aviso flutuante cobriria o Salvar
       if (S.modalPrecos) openPeixes(msg);
       else toast(msg, 6000);
-      if (d.aplicado && d.aplicado.atualizados) {
-        load(S.ano);
-        return;
-      }
       if (onScreen() && S.tab === "socios") paintTable();
       if (S.openId && !S.edit) paintDetalhe();
     });

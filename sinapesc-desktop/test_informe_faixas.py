@@ -129,70 +129,12 @@ def test_preco_antigo_continua_com_piso() -> None:
         im.definir_peixes_extras([])
 
 
-def test_reajustar_mes_encaixa_kg_e_preco() -> None:
-    try:
-        im.aplicar_faixas([
-            {"nome": "Piranha", "kg_min": "12", "kg_max": "16", "preco_min": "10", "preco_max": "13"},
-            {"nome": "Tilápia", "kg_min": "", "kg_max": "", "preco_min": "14", "preco_max": "14"},
-        ])
-        reg = im.InformeMes(
-            id="x", person_id="p1", cpf="1", nome="Ana", telefone="", ano=2026, mes="jun",
-            houve_pesca=True, dias=18,
-            especies=[
-                im.Especie("Piranha", 8, 20.0),   # kg abaixo, preço acima
-                im.Especie("Tilápia", 25, 9.0),    # só preço tem faixa (fixa em 14)
-                im.Especie("Pacu", 30, 50.0),      # sem faixa: não mexe
-                im.Especie("Piau", 7, 14.0),
-            ],
-        )
-        sig0 = reg.assinatura
-        mudou = im.reajustar_mes_para_faixas(reg, "admin")
-        assert mudou
-        by = {e.nome: e for e in reg.especies}
-        assert by["Piranha"].kg == 12 and by["Piranha"].valor == 13.0
-        assert by["Tilápia"].kg == 25 and by["Tilápia"].valor == 14.0  # sem faixa de kg, mantém
-        assert by["Pacu"].kg == 30 and by["Pacu"].valor == 50.0  # sem faixa, intacto
-        assert reg.assinatura != sig0  # kg mudou => assinatura nova
-        # rodar de novo não muda mais nada
-        assert im.reajustar_mes_para_faixas(reg, "admin") is False
-    finally:
-        im.definir_peixes_extras([])
-
-
-def test_reaplicar_faixas_atualiza_meses_salvos() -> None:
-    import json
-    api, _cli, eventos = _api()
-    try:
-        # cria um mês já salvo com valores fora da faixa futura
-        salvos = {}
-        r = im.gerar_mes(
-            person_id="p1", cpf="11144477735", nome="Ana", telefone="",
-            ano=2026, mes="jun", salvos=salvos, seed=3,
-        )
-        # grava direto no serviço
-        inf = api._ensure_informe(require_write=True)
-        inf.salvar(r.informe)
-        # agora o admin fixa Piranha e Tilápia e manda aplicar
-        api.salvar_informe_precos(json.dumps({"precos": [
-            {"nome": "Piranha", "kg_min": 12, "kg_max": 16, "preco_min": 10, "preco_max": 13},
-            {"nome": "Tilápia", "kg_min": 8, "kg_max": 8, "preco_min": 14, "preco_max": 14},
-        ]}))
-        assert eventos[-1][1]["ok"]
-        api.reaplicar_informe_faixas(json.dumps({"ano": 2026}))
-        ev, res = eventos[-1]
-        assert ev == "informe_faixas_reaplicadas" and res["ok"], res
-        # relê o mês e confere que peixes com faixa ficaram dentro
-        meses = inf.meses_do_socio("p1", 2026)
-        reg = meses["jun"]
-        for e in reg.especies:
-            fk = im.faixa_kg(e.nome)
-            fp = im.faixa_preco_propria(e.nome)
-            if fk:
-                assert fk[0] <= int(e.kg) <= fk[1]
-            if fp:
-                assert fp[0] <= float(e.valor) <= fp[1]
-    finally:
-        im.definir_peixes_extras([])
+def test_municipio_e_o_que_esta_no_cadastro() -> None:
+    for posto, sai in (("Sobradinho", "Sobradinho"), ("casanova", "Casa Nova"), ("CASA NOVA - BA", "Casa Nova"), ("remanso/BA", "Remanso"),
+                       ("pilão  arcado bahia", "Pilão Arcado"), ("SANTANA DO SOBRADO", "Santana do Sobrado"), ("Bahia", "Bahia"), ("", "Casa Nova"), (None, "Casa Nova")):
+        assert im.normalizar_municipio(posto) == sai, (posto, im.normalizar_municipio(posto))
+    r = im.gerar_mes(person_id="p1", cpf="11144477735", nome="Ana", telefone="", ano=2026, mes="jun", salvos={}, seed=3, municipio="Sobradinho")
+    assert r.informe.municipio == "Sobradinho" and "Município Sobradinho" in im.texto_para_site(r.informe)
 
 
 def test_tela_tem_as_faixas() -> None:
@@ -201,7 +143,7 @@ def test_tela_tem_as_faixas() -> None:
     js = Path(__file__).resolve().parent.joinpath("web/js/informe_mensal.js").read_text(encoding="utf-8")
     assert "data-im-preco-linha" in js and '"kgmin"' in js and '"pmin"' in js
     assert "kg_min" in js and "preco_max" in js
-    assert "aplicar_ano" in js and "im-precos-reaplicar" in js
+    assert "aplicar_ano" not in js and "im-precos-reaplicar" not in js
 
 
 def test_linha_repetida_nao_ressuscita_o_valor_antigo() -> None:
@@ -262,7 +204,7 @@ def test_falha_na_planilha_avisa_em_vez_de_usar_preco_de_fabrica() -> None:
         im.definir_peixes_extras([])
 
 
-def test_salvar_e_aplicar_nos_gerados_menos_os_manuais() -> None:
+def test_preco_novo_so_vale_daqui_em_diante() -> None:
     api, _cli, eventos = _api()
     try:
         for mes in ("mar", "abr"):
@@ -274,16 +216,12 @@ def test_salvar_e_aplicar_nos_gerados_menos_os_manuais() -> None:
             "person_id": "p1", "ano": 2026, "mes": "abr", "dias": abr["dias"], "especies": abr["especies"],
         }))
         assert eventos[-1][1]["ok"], eventos[-1]
+        antes = {m: r.to_dict() for m, r in api._ensure_informe().meses_do_socio("p1", 2026).items()}
         tabela = [{"nome": n, "kg_min": "", "kg_max": "", "preco_min": 60, "preco_max": 60} for n in im.PRECOS_BASE]
         api.salvar_informe_precos(json.dumps({"precos": tabela}))
-        inf = api._ensure_informe()
-        assert all(e.valor != 60 for e in inf.meses_do_socio("p1", 2026)["mar"].especies)
-        api.salvar_informe_precos(json.dumps({"precos": [], "aplicar_ano": 2026}))
-        ap = eventos[-1][1]["data"]["aplicado"]
-        assert (ap["atualizados"], ap["socios"], ap["manuais"]) == (1, 1, 1), ap
-        meses = inf.meses_do_socio("p1", 2026)
-        assert all(e.valor == 60 for e in meses["mar"].especies)
-        assert [e.valor for e in meses["abr"].especies] == [e["valor"] for e in abr["especies"]]
+        api.salvar_informe_precos(json.dumps({"precos": tabela, "aplicar_ano": 2026}))  # pedido de versão antiga: ignorado
+        depois = {m: r.to_dict() for m, r in api._ensure_informe().meses_do_socio("p1", 2026).items()}
+        assert depois == antes
         api.gerar_informe_mes(json.dumps({"person_id": "p1", "ano": 2026, "mes": "mai"}))
         assert all(e["valor"] == 60 for e in eventos[-1][1]["data"]["socio"]["meses"]["mai"]["especies"])
     finally:

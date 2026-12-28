@@ -51,8 +51,7 @@
     ], "Planilha REAP, abas <b>InformeMensal</b> e <b>InformeAuditoria</b>."],
     peixes: ["Peixes e preços", [
       ["Valor fixo ou faixa", "Só o «de» = fixo. «De» e «até» = sorteado dentro da faixa."],
-      ["Salvar", "Vale para os próximos REAPs. O programa lê a planilha de novo e confere."],
-      ["Salvar e atualizar", "Muda também os meses já gerados, menos os editados à mão."],
+      ["Salvar", "Vale para os REAPs gerados daqui em diante. Os já feitos não mudam. O programa lê a planilha de novo e confere."],
     ], "Planilha REAP, abas <b>InformePeixes</b>, <b>InformePrecos</b> e <b>Config</b>."],
     whatsapp: ["WhatsApp", [
       ["Web ou aplicativo", "Onde a conversa abre. É uma escolha deste computador."],

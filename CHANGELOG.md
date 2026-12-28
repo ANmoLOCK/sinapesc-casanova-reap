@@ -6,6 +6,16 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.15] — 2026-12-28 — Preço e município no Informe Mensal
+
+**Tag:** [`v2.1.0.15`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.15)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.15/SinapescREAP-Windows-v2.1.0.15.zip
+
+- Preço ou kg novo vale só para os REAPs gerados daí em diante. O botão «Salvar e atualizar REAPs já gerados» saiu: os já feitos não mudam mais por causa da tabela
+- O município do cadastro sai no REAP como foi escrito. Antes, qualquer nome diferente de Casa Nova e Remanso virava Casa Nova. No mês, dá para digitar outro. Meses já gerados ficam como estão
+
+---
+
 ## [v2.1.0.14] — 2026-12-28 — Assinaturas e folha nova da Filiação
 
 **Tag:** [`v2.1.0.14`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.14)  

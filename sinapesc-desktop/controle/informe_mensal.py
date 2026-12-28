@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -593,12 +594,15 @@ def eh_piracema(mes: str) -> bool:
 
 
 def normalizar_municipio(valor: Any, padrao: str = "Casa Nova") -> str:
-    m = str(valor or "").strip().casefold().replace(" ", "")
-    if m == "remanso":
-        return "Remanso"
-    if m == "casanova":
-        return "Casa Nova"
-    return padrao
+    """O nome que está no cadastro, arrumado: «casa nova - BA» → «Casa Nova». Só em branco vira o padrão."""
+    nome = re.sub(r"\s*(?:[-/,(]\s*|\s)(?:BA|BAHIA)\)?\.?\s*$", "", " ".join(str(valor or "").split()), flags=re.I).strip()
+    if not nome:
+        return padrao
+    for m in MUNICIPIOS:
+        if nome.casefold().replace(" ", "") == m.casefold().replace(" ", ""):
+            return m
+    liga = {"de", "da", "do", "das", "dos", "e"}
+    return " ".join(p.lower() if n and p.lower() in liga else p[:1].upper() + p[1:].lower() for n, p in enumerate(nome.split()))[:60]
 
 
 @dataclass
@@ -2015,45 +2019,6 @@ def faixa_ano(nome: str) -> Tuple[float, float]:
     if not los:
         return 0.0, 0.0
     return min(los), max(his)
-
-
-def reajustar_mes_para_faixas(reg: "InformeMes", ator: str = "") -> bool:
-    """Encaixa kg e preço de um mês já gerado nas faixas atuais do admin.
-
-    Mexe só nos peixes que têm faixa. kg e preço que já estão dentro ficam como
-    estão (preserva a variação entre meses). O que está fora é puxado para dentro.
-    Devolve ``True`` se algo mudou e já recalcula a assinatura.
-    """
-    if not reg.houve_pesca or not reg.especies:
-        return False
-    mudou = False
-    for e in reg.especies:
-        fk = faixa_kg(e.nome)
-        if fk:
-            novo_kg = min(max(int(e.kg), fk[0]), fk[1])
-            if novo_kg != int(e.kg):
-                e.kg = novo_kg
-                mudou = True
-        fp = faixa_preco_propria(e.nome)
-        if fp:
-            atual = float(e.valor)
-            if atual < fp[0]:
-                novo_v = float(fp[0])
-            elif atual > fp[1]:
-                novo_v = float(fp[1])
-            else:
-                novo_v = atual
-            if abs(novo_v - atual) > 0.0001:
-                e.valor = novo_v
-                mudou = True
-    if mudou:
-        agora = now_stamp()
-        reg.assinatura = assinatura_mes(reg.mes, reg.especies, int(reg.dias))
-        reg.atualizado_em = agora
-        if ator:
-            reg.atualizado_por = ator
-        reg.motor = f"{MOTOR}+faixa"
-    return mudou
 
 
 def catalogo(ativas: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:

@@ -231,23 +231,6 @@ class InformeMensalService:
             self.client.append_values(f"{INFORME_TAB}!A2", [reg.to_row()])
         return reg
 
-    def salvar_varios(self, regs: List[InformeMes]) -> None:
-        """Regrava vários meses com uma leitura e gravações em lote (não estoura a cota)."""
-        if not regs:
-            return
-        linha = {(r.person_id, r.ano, r.mes): idx for idx, r in self._linhas()}
-        data = []
-        novos = []
-        for reg in regs:
-            idx = linha.get((reg.person_id, reg.ano, reg.mes))
-            if idx:
-                data.append({"range": f"{INFORME_TAB}!A{idx}", "values": [reg.to_row()]})
-            else:
-                novos.append(reg.to_row())
-        self.client.batch_update_values(data, chunk_size=80)
-        if novos:
-            self.client.append_values(f"{INFORME_TAB}!A2", novos)
-
     def excluir(self, person_id: str, ano: int, mes: str) -> Optional[InformeMes]:
         linhas = self._linhas()
         alvo = next(
