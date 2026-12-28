@@ -10,12 +10,15 @@ import sys
 import time
 import unittest
 from datetime import date
+from unittest import mock
 
 import pymupdf
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import cin_ficticia as cin
 from controle import dados_documento as dd
 from controle import leitor_documento as ld
+from controle import leitor_ia
 
 HOJE = date(2026, 12, 27)
 CPF = "11144477735"
@@ -158,28 +161,66 @@ class IdentidadeNova(unittest.TestCase):
         r = dd.extrair(self.linhas(*um, *longe, *outra), nome="", hoje=HOJE)
         self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", False))
 
-    def test_so_amplia_quando_adianta(self) -> None:
+    def test_so_le_de_novo_quando_adianta(self) -> None:
         def folha(altura, *textos):
             return [[ld.Palavra(t, 0, i * 40, 90, i * 40 + altura)] for i, t in enumerate(textos)]
-        self.assertTrue(ld._letra_miuda(folha(11, *["palavra"] * 20, "NOME")))
-        self.assertFalse(ld._letra_miuda(folha(11, *["palavra"] * 20)))
-        self.assertFalse(ld._letra_miuda(folha(40, *["palavra"] * 20, "NOME")))
-        self.assertTrue(ld._letra_miuda([]))
+        self.assertTrue(ld._pessoal(folha(11, *["palavra"] * 20, "NOME")))
+        self.assertFalse(ld._pessoal(folha(11, *["palavra"] * 20)))
+        self.assertTrue(ld._pessoal([]))
+        self.assertTrue(ld._letra_miuda(folha(11, *["palavra"] * 20)))
+        self.assertFalse(ld._letra_miuda(folha(40, *["palavra"] * 20)))
+
+    def test_titulo_com_letra_trocada(self) -> None:
+        r = dd.extrair(self.linhas("Data de Nescimento / Dete of Birth", "06/04/1980", "Validade", "07/03/2035"), nome="", hoje=HOJE)
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", True))
+
+    def test_titulo_mal_lido_nao_vira_nome(self) -> None:
+        for lixo in ("Srgão Expadidor | Card", "Orglis Expedider / Cant ssuer", "nonol Nunbor"):
+            self.assertEqual(dd.extrair(self.linhas("Nome / Name", lixo), nome="", hoje=HOJE)["nome"], "", lixo)
+
+    def test_sem_nenhum_leitor_avisa(self) -> None:
+        with mock.patch.object(leitor_ia, "disponivel", return_value=False), \
+                mock.patch.object(ld, "_ocr_windows", side_effect=ld.LeitorIndisponivel("sem leitor")):
+            with self.assertRaises(ld.LeitorIndisponivel):
+                ld.ler(cin.pdf(Image.new("RGB", (1240, 441), "white")), "x.pdf")
+
+    def test_ia_que_nao_abre_segue_com_o_do_windows(self) -> None:
+        lido = [ld.Palavra("NOME", 0, 0, 40, 10)]
+        with mock.patch.object(leitor_ia, "disponivel", return_value=True), mock.patch.object(leitor_ia, "posicoes", side_effect=MemoryError), \
+                mock.patch.object(ld, "_ocr_windows", return_value=(lido, 0.0)):
+            linhas, _ = ld.ler(cin.pdf(Image.new("RGB", (1240, 441), "white")), "x.pdf")
+        self.assertIn("NOME", [p.texto for li in linhas for p in li])
 
 
-@unittest.skipUnless(sys.platform == "win32", "o leitor de fotos é o do Windows")
-class LeitorDoWindows(unittest.TestCase):
-    def test_identidade_nova_escaneada(self) -> None:
-        import cin_ficticia as cin
+@unittest.skipUnless(leitor_ia.disponivel(), "falta: pip install --no-deps rapidocr==3.10.1")
+class InteligenciaArtificial(unittest.TestCase):
+    """A identidade em que uma letra encosta na outra: o leitor do Windows não lê nem em 300 dpi."""
 
-        for nome, jeito in {"150 dpi": {}, "torta": {"torto": 1.5}, "200 dpi": {"dpi": 200}, "300 dpi": {"dpi": 300}}.items():
+    def test_identidade_nova(self) -> None:
+        tira, a4 = cin.escaneada(), cin.folha_a4(cin.escaneada(dpi=300, torto=2), 300)
+        casos = {"150 dpi": cin.pdf(tira), "A4 em 300 dpi, torta": cin.pdf(a4, (595.3, 841.9)), "deitada": cin.pdf(tira.rotate(90, expand=True), (211.7, 595.2))}
+        for nome, conteudo in casos.items():
             with self.subTest(nome):
                 t = time.time()
-                r = ler(cin.pdf(cin.escaneada(**jeito)), "x.pdf", cin.NOME)
+                r = ler(conteudo, "x.pdf", cin.NOME)
                 print(f"cin {nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
                 self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, ""))
                 self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.95)
 
+    def test_numero_com_duvida_e_descartado(self) -> None:
+        def lido(txt, certeza):
+            return [(c, i / 20, certeza) for i, c in enumerate(txt)]
+        self.assertTrue(leitor_ia._certa(lido("06/04/1980", 0.98)))
+        self.assertFalse(leitor_ia._certa(lido("05/04/1980", 0.7)))
+        self.assertTrue(leitor_ia._certa(lido("111.444.777-35", 0.7)))  # os dígitos conferem
+        self.assertTrue(leitor_ia._certa(lido("SILVA", 0.7)))
+
+    def test_folha_em_branco(self) -> None:
+        self.assertEqual(leitor_ia.posicoes(Image.new("RGB", (1240, 1754), "white")), ())
+
+
+@unittest.skipUnless(sys.platform == "win32", "o leitor de fotos é o do Windows")
+class LeitorDoWindows(unittest.TestCase):
     def test_fotos(self) -> None:
         casos = {
             "rg reto": foto(RG_ANTIGO), "cnh reta": foto(CNH), "rg escuro": foto(RG_ANTIGO, escuro=True),

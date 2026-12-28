@@ -19,7 +19,9 @@ Formato: mais recente primeiro.
 
 **Leitura de documentos**
 
-- Identidade nova (CIN) escaneada em 150 dpi: a letra era miúda demais para o leitor do Windows. Quando falta nome, CPF ou nascimento, o programa endireita, amplia e lê de novo
+- A identidade nova (CIN) não era lida nem escaneada em 300 dpi: as letras são tão apertadas que uma encosta na outra, e o leitor do Windows não separa. Quando falta nome, CPF ou nascimento, um leitor por inteligência artificial lê de novo. Ele vem dentro do programa e roda no próprio computador: nada vai para a internet
+- Número lido com dúvida fica em branco, em vez de errado
+- Precisa do `.exe` novo: **baixe o ZIP uma vez**. Quem só atualizar com um clique continua com o leitor do Windows, e o programa avisa quando isso fizer falta
 - Na CIN, o registro geral é o CPF: um CPF mal lido não vira mais sugestão de RG
 - Se duas leituras da data de nascimento discordam, ela vem desmarcada, para conferir no papel
 

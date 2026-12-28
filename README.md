@@ -25,7 +25,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 ## Novidades da v2.1.0.11
 
 - **Abre direto do ZIP baixado**: não precisa mais desbloquear o arquivo no Windows.
-- **Lê a identidade nova (CIN)** escaneada com letra miúda: nome, CPF e nascimento.
+- **Lê a identidade nova (CIN)**: nome, CPF e nascimento, com um leitor por inteligência artificial que roda no próprio computador, sem internet. Para ter esse leitor, **baixe o ZIP uma vez**; o clique não troca o `.exe`.
 
 ## Novidades da v2.1.0.10
 

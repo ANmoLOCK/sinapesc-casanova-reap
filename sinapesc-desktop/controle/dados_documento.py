@@ -117,9 +117,10 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
     junto_do_titulo: List[date] = []
     for r in trechos:
         chave = sem_acento(r["txt"])
-        if "NASC" not in chave or "CERT" in chave:
+        titulo = next((m.start() for m in re.finditer(r"[A-Z]+", chave) if "NASC" in m[0] or semelhanca(m[0], "NASCIMENTO") >= 0.8), None)
+        if titulo is None or "CERT" in chave:
             continue
-        for t in [{"txt": chave[chave.index("NASC"):]}] + _vizinhos(trechos, r):
+        for t in [{"txt": chave[titulo:]}] + _vizinhos(trechos, r):
             ds = [d for d in _datas(t["txt"]) if plausivel(d)]
             if ds:
                 junto_do_titulo.append(ds[0])
@@ -136,8 +137,9 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
 def _parece_nome(txt: str) -> bool:
     chave = _nome_chave(txt)
     partes = chave.split()
+    minusculas = [p for p in txt.split() if p[:1].islower() and p not in ("de", "da", "do", "das", "dos", "e")]
     return (
-        2 <= len(partes) <= 10 and len(chave) >= 8 and not re.search(r"\d", txt)
+        2 <= len(partes) <= 10 and len(chave) >= 8 and not re.search(r"[\d/|\\]", txt) and not minusculas
         and not any(p in _ROTULOS for p in partes)
     )
 

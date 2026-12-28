@@ -2,6 +2,7 @@
 """PyInstaller spec — gera dist/SinapescREAP/ com o .exe e a pasta _internal (Windows)."""
 
 import os
+from importlib.metadata import distribution
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -61,6 +62,8 @@ hiddenimports = [
     "sheets.medidor",
     "controle.tarrafa",
     "controle.leitor_documento",
+    "controle.leitor_ia",
+    "onnxruntime",
     "controle.dados_documento",
     "controle.winrt",
     "controle.autoteste",
@@ -95,6 +98,13 @@ tmp_ret = collect_all("googleapiclient")
 datas += tmp_ret[0]
 binaries += tmp_ret[1]
 hiddenimports += tmp_ret[2]
+
+# leitor por inteligência artificial: só os dois modelos e as licenças do pacote rapidocr, nada do código dele
+_ocr = distribution("rapidocr")
+_modelos = [f for f in _ocr.files if f.name in ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx")]
+if len(_modelos) != 2:
+    raise SystemExit("Faltam os modelos do leitor: python -m pip install --no-deps rapidocr==3.10.1")
+datas += [(str(_ocr.locate_file(f)), "modelos") for f in _modelos + [f for f in _ocr.files if "licenses" in f.parts]]
 
 tmp_webview = collect_all("webview")
 datas += tmp_webview[0]

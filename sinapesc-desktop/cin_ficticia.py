@@ -39,7 +39,8 @@ TINTA = 2  # o escâner engrossa a letra
 
 def _escrever(dr: ImageDraw.ImageDraw, x: float, y: float, txt: str, fonte: ImageFont.FreeTypeFont, cor: tuple, largura: float, tinta: int) -> None:
     natural = sum(fonte.getlength(c) for c in txt)
-    aperto = min(0.0, (largura - natural) / max(len(txt) - 1, 1)) if largura else 0.0
+    aperto = (largura - natural) / max(len(txt) - 1, 1) if largura else 0.0
+    aperto = max(-0.085 * fonte.size, min(0.0, aperto))  # encosta, mas não atropela
     for c in txt:
         dr.text((x, y), c, fill=cor, font=fonte, anchor="ls", stroke_width=tinta, stroke_fill=cor)
         x += fonte.getlength(c) + aperto
@@ -48,7 +49,10 @@ def _escrever(dr: ImageDraw.ImageDraw, x: float, y: float, txt: str, fonte: Imag
 def _fonte(altura: float, negrito: int) -> ImageFont.FreeTypeFont:
     win = sys.platform == "win32"
     nome = ("C:/Windows/Fonts/tahomabd.ttf" if negrito else "C:/Windows/Fonts/arial.ttf") if win else ("DejaVuSans-Bold.ttf" if negrito else "DejaVuSans.ttf")
-    return ImageFont.truetype(nome, round(altura / 0.727))
+    try:
+        return ImageFont.truetype(nome, round(altura / 0.727))
+    except OSError:
+        return ImageFont.load_default(round(altura / 0.727))
 
 
 def escaneada(*, dpi: int = 150, borrao: float = 0.6, qualidade: int = 75, torto: float = 0.6) -> Image.Image:

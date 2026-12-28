@@ -15,7 +15,7 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.11** — Abre direto do ZIP baixado e lê a identidade nova escaneada com letra miúda.
+**v2.1.0.11** — Abre direto do ZIP baixado e lê a identidade nova (CIN) com um leitor por inteligência artificial, dentro do computador.
 
 **Download:** [SinapescREAP-Windows-v2.1.0.11.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.11/SinapescREAP-Windows-v2.1.0.11.zip)
 

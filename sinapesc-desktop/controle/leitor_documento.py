@@ -2,7 +2,8 @@
 
 PDF digital: o texto já está dentro do arquivo. Foto ou papel escaneado: usa o leitor
 que vem no Windows 10 e 11 (Windows.Media.Ocr), pelo .NET que a janela do programa já
-carrega. Nada é instalado, nenhum outro programa é aberto e nada vai para a internet.
+carrega. O que ele não consegue ler vai para o ``leitor_ia``, que vem no .exe. Nada é
+instalado, nenhum outro programa é aberto e nada vai para a internet.
 """
 
 from __future__ import annotations
@@ -94,14 +95,51 @@ def abrir_foto(conteudo: bytes) -> Any:
 
 
 def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
-    """Lê uma vez. Se faltar nome, CPF ou nascimento e a letra for miúda, endireita, amplia e lê de novo."""
+    """O leitor do Windows primeiro, que é rápido. Se faltar nome, CPF ou nascimento, a inteligência artificial lê."""
+    from controle import leitor_ia
+
+    cor = abrir_foto(conteudo)
+    img = cor.convert("L")
+    maior = max(img.size)
+    com_ia = leitor_ia.disponivel()
+    try:
+        linhas, graus, torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
+    except LeitorIndisponivel:
+        if not com_ia:
+            raise
+        linhas, graus, torto = [], 0, 0.0
+    if _completo(linhas) or not _pessoal(linhas):
+        return linhas
+    if com_ia:
+        try:
+            lidas = _ler_ia(cor, graus)
+            return lidas if _completo(lidas) else _juntar([lidas, linhas])
+        except Exception:  # noqa: BLE001 — computador sem memória ou sem o componente: segue com o do Windows
+            if not linhas:
+                raise LeitorIndisponivel("O leitor de documentos não abriu neste computador.") from None
+    return _ampliar(img, linhas, graus, torto) if _letra_miuda(linhas) else linhas
+
+
+def _ler_ia(img: Any, graus: int) -> List[List[Palavra]]:
+    from controle import leitor_ia
+
+    melhor: List[List[Palavra]] = []
+    posicoes = leitor_ia.posicoes(img)
+    for g in dict.fromkeys((graus, *posicoes)) if posicoes else ():
+        palavras, _ = leitor_ia.ler(img.rotate(g, expand=True) if g else img)
+        linhas = _agrupar([Palavra(*p) for p in palavras])
+        if not melhor or _pontos(linhas) > _pontos(melhor):
+            melhor = linhas
+        if _pontos(melhor) >= 2:
+            break
+    return melhor
+
+
+def _ampliar(img: Any, linhas: List[List[Palavra]], graus: int, torto: float) -> List[List[Palavra]]:
+    """Sem a inteligência artificial: endireita, amplia e o leitor do Windows lê de novo."""
     from PIL import Image
 
-    img = abrir_foto(conteudo).convert("L")
     maior = max(img.size)
-    linhas, graus, torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
-    if _completo(linhas) or not _letra_miuda(linhas):
-        return linhas
     leituras = [linhas]
     img = img.rotate(graus + torto, Image.BICUBIC, expand=True, fillcolor=255) if graus or torto else img
     for lado, nitido in dict.fromkeys((min(MAIOR_LADO, maior * vezes), nitido) for vezes, nitido in AMPLIAR):
@@ -117,12 +155,18 @@ AMPLIAR = ((3, False), (3, True), (4, False), (4, True))
 MAIOR_LADO = 6500
 
 
+def _alturas(linhas: List[List[Palavra]]) -> List[float]:
+    return sorted(p.y1 - p.y0 for li in linhas for p in li if len(p.texto) > 2)
+
+
+def _pessoal(linhas: List[List[Palavra]]) -> bool:
+    """Falso para a folha cheia de texto que não é documento de uma pessoa: ler de novo só gastaria tempo."""
+    return len(_alturas(linhas)) < 12 or _pontos(linhas) >= 1
+
+
 def _letra_miuda(linhas: List[List[Palavra]]) -> bool:
-    """Vale ampliar? Folha com letra grande, ou cheia de texto que não é de documento pessoal, não melhora."""
-    alturas = sorted(p.y1 - p.y0 for li in linhas for p in li if len(p.texto) > 2)
-    if len(alturas) < 12:
-        return True
-    return alturas[len(alturas) // 2] < 24 and _pontos(linhas) >= 1
+    alturas = _alturas(linhas)
+    return len(alturas) < 12 or alturas[len(alturas) // 2] < 24
 
 
 def _inclinacao(linha: List[Palavra]) -> List[float]:

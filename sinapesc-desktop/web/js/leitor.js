@@ -9,7 +9,10 @@
     if (d.erro) { toast(d.erro, 8000); return; }
     const novos = d.campos.filter((c) => c.estado !== "igual");
     if (!d.outra_pessoa && !novos.length) {
-      toast(d.campos.length || d.cpf_ok ? "Documento lido: confere com o cadastro." : "Não deu para ler este documento. Tente uma foto reta e com luz, ou o PDF.", 6000);
+      const nada = d.leitor_antigo
+        ? "Documento guardado, mas não deu para ler. Este computador está com o leitor antigo: baixe o ZIP da última versão uma vez, em Configurações."
+        : "Documento guardado, mas não deu para ler. Tente uma foto reta e com luz, ou escaneie em 300 dpi.";
+      toast(d.campos.length || d.cpf_ok ? "Documento lido: confere com o cadastro." : nada, 8000);
       return;
     }
     const pode = (window.sinapescPode || {}).editar;

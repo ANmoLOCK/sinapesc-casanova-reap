@@ -99,6 +99,19 @@ def _leitor_windows() -> str:
     return origem
 
 
+def _leitor_ia() -> str:
+    from PIL import Image
+    import pymupdf
+
+    from controle import leitor_ia
+
+    pix = pymupdf.open(stream=_pdf(), filetype="pdf")[0].get_pixmap(dpi=150)
+    palavras, _ = leitor_ia.ler(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+    if "111.444.777-35" not in [p[0] for p in palavras]:
+        raise AssertionError(f"leu: {[p[0] for p in palavras][:12]}")
+    return f"{len(palavras)} palavras"
+
+
 def _planilhas() -> str:
     import openpyxl
     import qrcode
@@ -135,7 +148,7 @@ def _janela() -> str:
 
 TESTES: Dict[str, Callable[[], str]] = {
     "google": _google, "pdf": _pdf_ler, "pdf_montar": _pdf_tabelas_e_historia, "imagens": _imagens, "foto": _foto,
-    "planilhas": _planilhas, "telas": _telas,
+    "planilhas": _planilhas, "telas": _telas, "leitor_ia": _leitor_ia,
 }
 
 
