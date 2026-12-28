@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 import config as cfgmod
 from controle import informe_mensal as im
@@ -104,11 +104,11 @@ class DoisComputadores(unittest.TestCase):
 
         with mock.patch.object(dec, "codigo_abre", lambda c: dec.normalize_codigo(c) == "ABCDE-23456"):
             self.assertFalse(self.api.assinatura_filiacao()["assinada"])
-            self.assertIn("errado", self.api.assinatura_filiacao("ZZZZZ-23456")["error"])
             self.api._pode_admin_usuarios = False
             self.assertIn("Só o admin", self.api.assinatura_filiacao("ABCDE-23456")["error"])
-            self.assertEqual(ConfigGeral(self.cli).ler(), {})
             self.api._pode_admin_usuarios = True
+            self.assertIn("errado", self.api.assinatura_filiacao("ZZZZZ-23456")["error"])
+            self.assertEqual(ConfigGeral(self.cli).ler(), {})
             self.assertTrue(self.api.assinatura_filiacao(" abcde 23456 ")["assinada"])
             self.usar("b")
             self.api._renovar_config_geral()  # o que o login faz
