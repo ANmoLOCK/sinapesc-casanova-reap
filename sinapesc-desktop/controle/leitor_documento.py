@@ -100,7 +100,7 @@ def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
     img = abrir_foto(conteudo).convert("L")
     maior = max(img.size)
     linhas, graus, torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
-    if _completo(linhas):
+    if _completo(linhas) or not _letra_miuda(linhas):
         return linhas
     leituras = [linhas]
     img = img.rotate(graus + torto, Image.BICUBIC, expand=True, fillcolor=255) if graus or torto else img
@@ -115,6 +115,14 @@ def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
 # identidade escaneada em 150 dpi tem letra de 8 pontos; o leitor do Windows precisa de umas três vezes isso
 AMPLIAR = ((3, False), (3, True), (4, False), (4, True))
 MAIOR_LADO = 6500
+
+
+def _letra_miuda(linhas: List[List[Palavra]]) -> bool:
+    """Vale ampliar? Folha com letra grande, ou cheia de texto que não é de documento pessoal, não melhora."""
+    alturas = sorted(p.y1 - p.y0 for li in linhas for p in li if len(p.texto) > 2)
+    if len(alturas) < 12:
+        return True
+    return alturas[len(alturas) // 2] < 24 and _pontos(linhas) >= 1
 
 
 def _inclinacao(linha: List[Palavra]) -> List[float]:

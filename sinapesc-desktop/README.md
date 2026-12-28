@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.10** — Temas em Configurações → Aparência, e números do dia na tela inicial.
+**v2.1.0.11** — Abre direto do ZIP baixado e lê a identidade nova escaneada com letra miúda.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.10.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.10/SinapescREAP-Windows-v2.1.0.10.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.11.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.11/SinapescREAP-Windows-v2.1.0.11.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -68,7 +68,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.10.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.10/SinapescREAP-Windows-v2.1.0.10.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.11.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.11/SinapescREAP-Windows-v2.1.0.11.zip)
 
 ## Estrutura
 

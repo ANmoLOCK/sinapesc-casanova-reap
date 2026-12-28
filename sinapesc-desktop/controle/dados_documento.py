@@ -17,12 +17,14 @@ _ROTULOS = {
     "NACIONALIDADE", "CATEGORIA", "SEXO", "SEX", "LOCAL", "EMISSAO", "SURNAME", "CIVIL", "PESSOA", "BRASIL", "REPUBLICA",
     "FEDERATIVA", "CARTEIRA", "NACIONAL", "HABILITACAO", "MINISTERIO", "ESTADO", "SECRETARIA", "PESCADOR", "PROFISSIONAL", "HAB",
 }
+_LIGACAO = re.compile(r"(?<=\s)O[AEO](?=\s)")  # «SILVA OA COSTA»: o leitor troca o D pelo O
 _DATA = re.compile(r"(?<!\d)(\d{2})\s?[/.\-]\s?(\d{2}|[A-Z]{3})\s?[/.\-]\s?(\d{4})(?!\d)")
 _MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
 # o leitor troca 1 por I ou L e 0 por O; os dígitos verificadores dizem se acertou
 _CPF = re.compile(r"(?<![A-Z0-9])(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[-.,\s/]*[0-9ILO|]\s?[0-9ILO|](?![A-Z0-9])")
 _TROCAS = str.maketrans("IL|O", "1110")
 _RG = re.compile(r"(?<![\d/])\d[\d.\-]{4,13}[\dX](?![\d/])")
+_FORMA_CPF = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}")
 _ORGAO = re.compile(r"\b(SSP|SESP|SDS|SEJUSP|DETRAN|PC|IFP|SJS|PMBA)\b")
 
 
@@ -112,6 +114,7 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
 
     todas = [d for t in trechos if not re.search(r"\bLEI\b", sem_acento(t["txt"])) for d in _datas(t["txt"])]
     antiga = min(todas, default=None)
+    junto_do_titulo: List[date] = []
     for r in trechos:
         chave = sem_acento(r["txt"])
         if "NASC" not in chave or "CERT" in chave:
@@ -119,7 +122,10 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
         for t in [{"txt": chave[chave.index("NASC"):]}] + _vizinhos(trechos, r):
             ds = [d for d in _datas(t["txt"]) if plausivel(d)]
             if ds:
-                return ds[0], ds[0] == antiga
+                junto_do_titulo.append(ds[0])
+                break
+    if junto_do_titulo:  # a foto pode ter sido lida mais de uma vez: só há certeza se as leituras concordam
+        return junto_do_titulo[0], set(junto_do_titulo) == {antiga}
     # título ilegível (a data costuma ser impressa em cima dele): o nascimento é a data
     # mais antiga, mas só com outra para comparar; vai como dúvida, para conferir no papel
     if antiga and len(set(todas)) >= 2 and plausivel(antiga):
@@ -163,6 +169,8 @@ def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
     def achar(txt: str) -> str:
         limpo = _DATA.sub(" ", sem_acento(txt))
         for m in _RG.findall(re.sub(r"(?<=\d)[ ](?=\d)", "", limpo)):
+            if _FORMA_CPF.search(m):  # na identidade nova o registro geral é o CPF; mal lido, viraria um RG falso
+                continue
             if 5 <= len(_digitos(m)) <= 11 and _digitos(m) != cpf and not cpf_valido(_digitos(m)):
                 return m.strip(".-")
         return ""
@@ -191,7 +199,7 @@ def extrair(linhas: Sequence[Sequence[Any]], *, nome: str, hoje: Optional[date] 
     nasc, certo = _nascimento(trechos, hoje or date.today())
     return {
         "cpfs": cpfs,
-        "nome": " ".join(_nome(trechos, nome).split()),
+        "nome": _LIGACAO.sub(lambda m: "D" + m[0][1], " ".join(_nome(trechos, nome).split())),
         "nascimento": nasc.strftime("%d/%m/%Y") if nasc else "",
         "nascimento_certo": certo,
         "rg": _rg(trechos, cpfs[0] if cpfs else ""),

@@ -6,6 +6,25 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.11] — 2026-12-28 — Abre do ZIP baixado, lê a identidade nova
+
+**Tag:** [`v2.1.0.11`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.11)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.11/SinapescREAP-Windows-v2.1.0.11.zip
+
+**Não abria depois de baixado**
+
+- O Windows marca o que vem da internet e recusava uma peça da janela («Failed to resolve Python.Runtime.Loader.Initialize»). O programa agora tira a marca dos próprios arquivos e abre mesmo em pasta protegida
+- Se ainda assim for bloqueado, aparece uma mensagem com o que fazer
+- Antes de cada publicação, o ZIP é marcado como baixado, extraído pelo Explorer e aberto num Windows de verdade. Não abriu, não publica
+
+**Leitura de documentos**
+
+- Identidade nova (CIN) escaneada em 150 dpi: a letra era miúda demais para o leitor do Windows. Quando falta nome, CPF ou nascimento, o programa endireita, amplia e lê de novo
+- Na CIN, o registro geral é o CPF: um CPF mal lido não vira mais sugestão de RG
+- Se duas leituras da data de nascimento discordam, ela vem desmarcada, para conferir no papel
+
+---
+
 ## [v2.1.0.10] — 2026-12-28 — Temas
 
 **Tag:** [`v2.1.0.10`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.10)  

@@ -13,6 +13,7 @@ on:
       - "sinapesc-desktop/test_sambura.py"
       - "sinapesc-desktop/controle/foto_*.py"
       - "sinapesc-desktop/pessoa_ficticia.py"
+      - "sinapesc-desktop/cin_ficticia.py"
       - "sinapesc-desktop/test_foto_documento.py"
       - "sinapesc-desktop/test_leitor_documento.py"
       - ".github/workflows/leitor-windows.yml"

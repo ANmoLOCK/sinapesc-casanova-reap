@@ -135,8 +135,51 @@ class Conferencia(unittest.TestCase):
         self.assertEqual(self.conf(self.lido(nascimento_certo=False))["m"]["nascimento"], ("falta", False))
 
 
+class IdentidadeNova(unittest.TestCase):
+    """A CIN: o registro geral é o CPF, e a letra é tão miúda que a mesma folha pode ser lida mais de uma vez."""
+
+    @staticmethod
+    def linhas(*textos):
+        return [[ld.Palavra(t, 0, i * 20, len(t) * 8, i * 20 + 12)] for i, t in enumerate(textos)]
+
+    def test_cpf_mal_lido_nao_vira_rg(self) -> None:
+        r = dd.extrair(self.linhas("Registro Geral - CPF / Personal Number", "111.444.778-35"), nome="", hoje=HOJE)
+        self.assertEqual((r["cpfs"], r["rg"]), ([], ""))
+
+    def test_da_lido_como_oa(self) -> None:
+        r = dd.extrair(self.linhas("Nome / Name", "JOSEFINA PEREIRA OA SILVA"), nome="", hoje=HOJE)
+        self.assertEqual(r["nome"], "JOSEFINA PEREIRA DA SILVA")
+
+    def test_leituras_que_discordam_ficam_em_duvida(self) -> None:
+        um = ["Data de Nascimento", "06/04/1980", "Validade", "07/03/2035"]
+        longe = [""] * 10
+        self.assertTrue(dd.extrair(self.linhas(*um, *longe, *um), nome="", hoje=HOJE)["nascimento_certo"])
+        outra = ["Data de Nascimento", "06/04/1930"]
+        r = dd.extrair(self.linhas(*um, *longe, *outra), nome="", hoje=HOJE)
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", False))
+
+    def test_so_amplia_quando_adianta(self) -> None:
+        def folha(altura, *textos):
+            return [[ld.Palavra(t, 0, i * 40, 90, i * 40 + altura)] for i, t in enumerate(textos)]
+        self.assertTrue(ld._letra_miuda(folha(11, *["palavra"] * 20, "NOME")))
+        self.assertFalse(ld._letra_miuda(folha(11, *["palavra"] * 20)))
+        self.assertFalse(ld._letra_miuda(folha(40, *["palavra"] * 20, "NOME")))
+        self.assertTrue(ld._letra_miuda([]))
+
+
 @unittest.skipUnless(sys.platform == "win32", "o leitor de fotos é o do Windows")
 class LeitorDoWindows(unittest.TestCase):
+    def test_identidade_nova_escaneada(self) -> None:
+        import cin_ficticia as cin
+
+        for nome, jeito in {"150 dpi": {}, "torta": {"torto": 1.5}, "200 dpi": {"dpi": 200}, "300 dpi": {"dpi": 300}}.items():
+            with self.subTest(nome):
+                t = time.time()
+                r = ler(cin.pdf(cin.escaneada(**jeito)), "x.pdf", cin.NOME)
+                print(f"cin {nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
+                self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, ""))
+                self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.95)
+
     def test_fotos(self) -> None:
         casos = {
             "rg reto": foto(RG_ANTIGO), "cnh reta": foto(CNH), "rg escuro": foto(RG_ANTIGO, escuro=True),
