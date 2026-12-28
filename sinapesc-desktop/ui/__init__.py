@@ -1325,7 +1325,7 @@ class SinapescApp(tk.Tk):
         self._btn(bar, "Cadastrar lote", salvar).pack(side="right")
 
     def _delete_pessoa(self, pessoa: PessoaComReap) -> None:
-        if not messagebox.askyesno("Remover", f"Remover {pessoa.nome} e todo o histórico de REAP?"):
+        if not messagebox.askyesno("Remover", f"Excluir {pessoa.nome} de todos os módulos? Não dá para desfazer."):
             return
         try:
             svc = self._ensure_service()
@@ -1334,7 +1334,15 @@ class SinapescApp(tk.Tk):
             return
 
         def work():
-            svc.delete_pessoa(pessoa.id)
+            from controle.exclusao import Alvo
+            from sheets.consulta_rgp_service import ConsultaRgpService
+            from sheets.defeso_service import DefesoService
+            from sheets.exclusao_service import ExclusaoService
+
+            cfg = load_config()
+            ExclusaoService({
+                "reap": svc.client, "rgp": ConsultaRgpService.from_config(cfg).client, "defeso": DefesoService.from_config(cfg).client,
+            }).excluir(Alvo.de([{"id_reap": pessoa.id, "cpf": pessoa.cpf}]))
             return True
 
         def ok(_: bool) -> None:

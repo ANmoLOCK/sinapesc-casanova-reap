@@ -336,6 +336,20 @@ class GoogleSheetsClient:
             raise last_exc
         return []
 
+    def get_varias(self, faixas: Sequence[str]) -> List[List[List[str]]]:
+        """Várias abas em uma leitura só, sempre direto da planilha (nunca da lembrança)."""
+        if not faixas:
+            return []
+        for attempt in range(4):
+            try:
+                r = self._service.spreadsheets().values().batchGet(spreadsheetId=self.spreadsheet_id, ranges=list(faixas)).execute()
+                return [v.get("values", []) or [] for v in r.get("valueRanges", [])]
+            except Exception as exc:  # noqa: BLE001
+                if attempt == 3 or not _is_retryable_sheets_error(exc):
+                    raise
+                time.sleep(1.2 * (attempt + 1))
+        return []
+
     def update_values(self, range_a1: str, values: Sequence[Sequence[Any]]) -> None:
         """Escreve valores em um intervalo (sobrescreve). Retry em 429/5xx."""
         try:

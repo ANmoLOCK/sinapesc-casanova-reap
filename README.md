@@ -26,6 +26,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 - **Temas**: em Configurações → Aparência, escolha entre 8 visuais. Os botões são os mesmos em todos.
 - **Números do dia** na tela inicial: recadastramento e pedidos da diretoria.
+- **Excluir pescador** agora apaga de todos os módulos. Só o admin exclui; o operador pede.
 
 ## Novidades da v2.1.0.9
 
@@ -81,6 +82,7 @@ https://anmolock.github.io/sinapesc-casanova-reap
 | Ligar com o Google | [`COMO_INTEGRAR_API`](./sinapesc-desktop/COMO_INTEGRAR_API.md) |
 | Defeso Fácil | [`DEFESO-FACIL`](./docs/DEFESO-FACIL.md) |
 | Documentos em Lote | [`DOCUMENTOS-EM-LOTE`](./docs/DOCUMENTOS-EM-LOTE.md) |
+| Excluir pescador | [`EXCLUIR-PESCADOR`](./docs/EXCLUIR-PESCADOR.md) |
 | Temas | [`TEMAS`](./docs/TEMAS.md) |
 | Defeso em Massa | [`DEFESO-EM-MASSA`](./docs/DEFESO-EM-MASSA.md) |
 | Informe Mensal | [`INFORME-MENSAL`](./docs/INFORME-MENSAL.md) |

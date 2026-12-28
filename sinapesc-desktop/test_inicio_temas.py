@@ -10,6 +10,7 @@ from pathlib import Path
 
 from controle.inicio import resumo_recadastramento
 from controle.recadastramento import RECADASTRAMENTO_TAB, Recadastramento, situacao
+from sheets import cache_leitura
 from test_tarrafa import Base, G
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -35,7 +36,7 @@ class Numeros(unittest.TestCase):
 
 
 class Api(Base):
-    def test_uma_leitura_e_nenhuma_se_foi_ha_pouco(self) -> None:
+    def test_poucas_leituras(self) -> None:
         svc = self.api._recadastramento()
         svc._ensure()
         d = date.today() + timedelta(days=5)
@@ -43,11 +44,13 @@ class Api(Base):
         G.chamadas.clear()
         self.assertTrue(self.api.load_inicio()["ok"])
         self.assertEqual(self.ok(), {"feitos": 0, "vencendo": 1})
-        self.assertLessEqual(len(G.chamadas), 1)
-        n = len(G.chamadas)
-        self.api.load_inicio()
-        self.assertEqual(self.ok(), {"feitos": 0, "vencendo": 1})
-        self.assertEqual(len(G.chamadas), n)
+        self.assertLessEqual(len(G.chamadas), 4)  # a primeira vez confere também quem existe em cada módulo
+        for esperado in (0, 1):  # logo depois, nenhuma; passada a lembrança, uma
+            G.chamadas.clear()
+            self.api.load_inicio()
+            self.assertEqual(self.ok(), {"feitos": 0, "vencendo": 1})
+            self.assertEqual(len(G.chamadas), esperado)
+            cache_leitura.limpar()
 
     def test_sem_login_nao_le(self) -> None:
         self.api.logout()

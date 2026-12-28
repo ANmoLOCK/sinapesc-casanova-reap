@@ -1,7 +1,7 @@
 /* Ficha (no código, «tarrafa»): tudo do pescador em uma tela. Só mostra; cada alteração é feita no módulo certo. */
 (function () {
   "use strict";
-  const S = { itens: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
+  const S = { itens: [], restos: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
   const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["recadastramento", "Recadastramento"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Assinatura da presidente"]];
   const MAX = 60;
 
@@ -82,6 +82,7 @@
       <div class="tf-busca"><input type="search" id="tf-q" placeholder="Nome, CPF ou telefone" value="${esc(S.busca)}" />
         <select id="tf-filtro" aria-label="Filtrar">${Object.entries(FILTROS).map(([id, [rot, f]]) => `<option value="${id}" ${id === S.filtro ? "selected" : ""}>${rot}${id && S.carregada ? ` (${S.itens.filter(f).length})` : ""}</option>`).join("")}</select></div>
       ${window.sinapescIsAdmin() && S.filtro !== "pedidos" && S.itens.some(FILTROS.pedidos[1]) ? `<div class="tf-alerta">${S.itens.filter(FILTROS.pedidos[1]).length} pedido(s) para desmarcar recadastramento. <button type="button" class="tf-link" id="tf-ver-pedidos">Ver pedidos</button></div>` : ""}
+      ${S.restos.length ? `<div class="tf-alerta">${S.restos.length} recadastramento(s) de pescador que já foi excluído. Não entram nos números. <button type="button" class="tf-link" id="tf-restos">Ver e limpar</button></div>` : ""}
       ${S.falhas.length ? `<div class="tf-alerta">Não consegui ler: ${esc(S.falhas.join(", "))}. A busca pode estar incompleta.</div>` : ""}
       <div id="tf-resultado"></div>`);
     pintarBusca();
@@ -89,6 +90,7 @@
     q.addEventListener("input", () => { S.busca = q.value; pintarBusca(); });
     document.querySelector("#tf-filtro").addEventListener("change", (e) => { S.filtro = e.target.value; telaBusca(); });
     document.querySelector("#tf-ver-pedidos")?.addEventListener("click", () => { S.filtro = "pedidos"; S.busca = ""; telaBusca(); });
+    document.querySelector("#tf-restos")?.addEventListener("click", () => window.SinapescExclusao.abrir(S.restos));
     q.addEventListener("keydown", (e) => {
       const unico = document.querySelectorAll("[data-tf-cpf]");
       if (e.key === "Enter" && unico.length) abrirFicha(unico[0].dataset.tfCpf);
@@ -295,12 +297,14 @@
       <div class="tf-topo">${f.foto ? `<button type="button" class="tf-foto" id="tf-foto" title="Ver a foto"><img src="${esc(f.foto)}" alt="Foto de ${esc(f.nome)}" /></button>` : `<div class="tf-av">${esc(((iniciais[0] || "?")[0] + (iniciais.length > 1 ? iniciais[iniciais.length - 1][0] : "")).toUpperCase())}</div>`}
         <div class="tf-quem"><b>${esc(f.nome)}</b>${ajuda()}<small>${esc(["CPF " + f.cpf_formatado, f.telefone, f.municipio].filter(Boolean).join(" · "))}</small></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-recarregar">↻ Atualizar</button>
+        ${window.SinapescExclusao.rotulo() ? `<button type="button" class="btn btn-ghost btn-sm tf-excluir" id="tf-excluir">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
         <button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
       ${f.falhas.length ? `<div class="tf-alerta">Não consegui ler: ${esc(f.falhas.join(", "))}. Os outros dados estão certos.</div>` : ""}
       <div class="tf-abas" role="tablist"><button type="button" data-tf-aba="painel" class="${S.aba === "painel" ? "on" : ""}">Painel</button><button type="button" data-tf-aba="imprimir" class="${S.aba === "imprimir" ? "on" : ""}">Imprimir</button></div>
       <div id="tf-conteudo">${S.aba === "imprimir" ? imprimirHtml() : painel()}</div>`);
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
     document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true, true));
+    document.querySelector("#tf-excluir")?.addEventListener("click", () => window.SinapescExclusao.abrir([{ cpf: f.cpf, nome: f.nome }]));
     document.querySelector("#tf-foto")?.addEventListener("click", () => window.SinapescFoto.ver(f.nome, f.foto));
     document.querySelectorAll("[data-tf-aba]").forEach((b) => b.addEventListener("click", () => { S.aba = b.dataset.tfAba; telaFicha(); }));
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
@@ -349,7 +353,7 @@
     window.AppEvents.on("tarrafa_lista", (r) => {
       S.carregando = false;
       if (!r.ok) { if (!(window.sinapescSessionExpired && window.sinapescSessionExpired(r.error))) toast(r.error, 6000); if (naTela() && !S.cpf) telaBusca(); return; }
-      Object.assign(S, { itens: r.data.itens, ano: r.data.ano, falhas: r.data.falhas, carregada: true });
+      Object.assign(S, { itens: r.data.itens, restos: r.data.restos || [], ano: r.data.ano, falhas: r.data.falhas, carregada: true });
       if (naTela() && !S.cpf) telaBusca();
     });
     window.AppEvents.on("tarrafa_ficha", (r) => {
@@ -379,5 +383,13 @@
     });
   }
 
-  window.SinapescTarrafa = { render, entrar, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
+  /** Saíram de tudo: tira da lista já, e fecha a ficha se for a dele. */
+  function excluidos(cpfs) {
+    S.itens = S.itens.filter((x) => !cpfs.has(x.cpf));
+    S.restos = S.restos.filter((x) => !cpfs.has(x.cpf));
+    if (cpfs.has(S.cpf)) { S.cpf = ""; S.ficha = null; }
+    if (naTela()) render();
+  }
+
+  window.SinapescTarrafa = { render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
 })();

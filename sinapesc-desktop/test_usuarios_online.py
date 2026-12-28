@@ -205,7 +205,7 @@ def test_leitura_nao_escreve_em_nenhum_modulo() -> None:
     seis = ["Tilápia", "Piau", "Pescada", "Tucunaré", "Tambaqui", "Piranha"]
     import json as _json
     assert api.salvar_informe_especies(_json.dumps({"especies": seis}))["ok"] is False
-    assert api.delete_pessoa("p1")["ok"] is False
+    assert api.excluir_pescadores({"alvos": [{"id_reap": "p1"}]})["ok"] is False
     assert api.toggle_mes("p1", 2026, "mar", True)["ok"] is False
     assert api.save_pessoa({"nome": "Ana Maria", "cpf": "52998224725"})["ok"] is False
 
@@ -213,7 +213,7 @@ def test_leitura_nao_escreve_em_nenhum_modulo() -> None:
         lambda: api.save_calendario(2026, ["mar"]),
         lambda: api.sync_planilhas_municipio(),
         lambda: api.save_defeso_ficha({"nome": "Ana", "cpf": "52998224725"}),
-        lambda: api.excluir_consulta_rgp({"ids": ["1"]}),
+        lambda: api.pedir_exclusao({"alvos": [{"id_rgp": "1"}]}),
         lambda: api.cadastrar_consulta_rgp({"nome": "Ana", "cpf": "52998224725"}),
         lambda: api.excluir_informe_mes('{"person_id": "p1", "ano": 2026, "mes": "mar"}'),
     ]

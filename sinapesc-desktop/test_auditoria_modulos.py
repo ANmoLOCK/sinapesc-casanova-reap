@@ -177,7 +177,6 @@ class RgpLoteTest(unittest.TestCase):
     def test_lote_tem_uma_linha_por_socio(self) -> None:
         from webapp.consulta_rgp_ext import (
             editar_lote_payload,
-            excluir_payload,
             importar_lote_batch_payload,
         )
 
@@ -197,9 +196,6 @@ class RgpLoteTest(unittest.TestCase):
         self.assertEqual(evs[1].detalhe, "Ana: município: (vazio) → Remanso")
         self.assertEqual(evs[1].person_id, regs["Ana"].id)
         self.assertIn("2 novos", evs[2].detalhe)  # Beto não mudou: sem linha própria
-        excluir_payload(svc, [regs["Beto"].id])
-        evs = svc.listar_auditoria()
-        self.assertEqual(evs[1].detalhe, "Beto: excluído")
 
 
 if __name__ == "__main__":

@@ -254,6 +254,7 @@ class SinapescApi:
         self._consulta_rgp_service: Optional[ConsultaRgpService] = None
         self._informe_service: Optional[InformeMensalService] = None
         self._recad_service: Any = None
+        self._cadastro: Dict[str, Any] = {}  # CPFs de quem existe (tela inicial)
         self._massa: Dict[str, Any] = {}  # geração em andamento do Defeso em Massa
         self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
@@ -523,6 +524,7 @@ class SinapescApi:
         self._foto = {}
         self._massa["parar"] = True
         self._massa = {}
+        self._cadastro = {}
         self._sambura = {}  # a leitura em andamento percebe que a pilha mudou e para
         self._service = None
         self._defeso_service = None
@@ -727,14 +729,16 @@ class SinapescApi:
             })
             if falhas and not partes:
                 raise ValueError("Não consegui ler as planilhas. Tente de novo em um minuto.")
-            return {
-                "ano": ano,
-                "falhas": sorted(set(falhas)),
-                "itens": tf.montar_indice(
-                    pessoas=partes.get("pessoas"), registros=partes.get("registros"),
-                    fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), ano=ano, obrigatorios=partes.get("calendario") or [],
-                ),
-            }
+            itens = tf.montar_indice(
+                pessoas=partes.get("pessoas"), registros=partes.get("registros"),
+                fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), ano=ano, obrigatorios=partes.get("calendario") or [],
+            )
+            restos = []
+            if self._papel == usuarios_mod.PAPEL_ADMIN and itens and not falhas:
+                # excluídos antes da v2.1.0.10, quando o recadastramento ficava para trás
+                existem = {x["cpf"] for x in itens}
+                restos = [{"cpf": c, "nome": r.nome} for c, r in (partes.get("recad") or {}).items() if c not in existem]
+            return {"ano": ano, "falhas": sorted(set(falhas)), "itens": itens, "restos": restos}
 
         return self._run_async("tarrafa_lista", _para_tela(work, atualizar), "Lendo os módulos…")
 
@@ -1104,15 +1108,35 @@ class SinapescApi:
         return self._papel == usuarios_mod.PAPEL_ADMIN or bool(self._pode_editar)
 
     def load_inicio(self) -> Dict[str, Any]:
-        """Números da tela inicial. Uma leitura, e nenhuma se foi lido há pouco."""
+        """Números da tela inicial, iguais aos da Ficha. Em geral uma leitura, e nenhuma se foi lido há pouco."""
         from controle.inicio import resumo_recadastramento
 
         def work():
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
-            return resumo_recadastramento(self._recadastramento().por_cpf().values())
+            registros = self._recadastramento().por_cpf()
+            cadastrados = self._cpfs_cadastrados(set(registros))
+            return resumo_recadastramento(r for cpf, r in registros.items() if cpf in cadastrados)
 
         return self._run_async("inicio", _para_tela(work, False), "Conferindo os números…")
+
+    def _cpfs_cadastrados(self, procurados: set) -> set:
+        """Dos CPFs dados, os que estão em algum módulo. A lista de quem existe vale 10 minutos,
+        ou até aparecer um CPF novo: assim a tela inicial não lê todas as planilhas a cada visita."""
+        from controle.cruzamento import chave_cpf
+
+        c = self._cadastro
+        if not c or time.time() - c["em"] > 600 or not procurados <= c["procurados"]:
+            partes, falhas = self._ler_partes({
+                "reap": ("reap", "Abrir REAP", lambda: self._ensure_service().get_all_pessoas()),
+                "rgp": ("consulta_rgp", "Consulta RGP", lambda: self._ensure_consulta_rgp().listar()),
+                "defeso": ("defeso", "Defeso Fácil", lambda: self._ensure_defeso().listar()),
+            })
+            cpfs = {chave_cpf(x.cpf) for lista in partes.values() for x in lista}
+            if falhas and not procurados <= cpfs:
+                raise ValueError("Não consegui ler: " + ", ".join(falhas))
+            c = self._cadastro = {"em": time.time(), "procurados": set(procurados), "cpfs": cpfs}
+        return procurados & c["cpfs"]
 
     def list_pedidos(self, tipo: str = "") -> Dict[str, Any]:
         from controle.pedidos import normalizar_tipo, resumo
@@ -1703,56 +1727,122 @@ class SinapescApi:
 
         return self._run_async("sync_planilhas", work, "Sincronizando planilhas…")
 
-    def delete_pessoa(self, person_id: str) -> Dict[str, Any]:
-        if not person_id:
-            return err("Sócio inválido.")
-        try:
-            self._revalidar_sessao()
-        except SheetsConfigError as exc:
-            return err(str(exc))
-        # Exclusão direta só com permissão; senão vira pedido
-        if self._pode_excluir_direto or self._papel == usuarios_mod.PAPEL_ADMIN:
-            def work_del():
-                self._ensure_service(require_write=True).delete_pessoa(person_id)
-                return {"excluido": True}
+    # ---- exclusão de pescador: uma só, para todos os módulos (ver controle/exclusao.py) ----
 
-            return self._run_async("pessoa_deleted", work_del, "Excluindo…")
-        if not self._pode_pedir_exclusao:
-            return err("Sem permissão para excluir ou pedir exclusão.")
-        return self.pedir_exclusao({"person_id": person_id})
+    def _exclusao_service(self) -> Any:
+        from sheets.exclusao_service import ExclusaoService
 
-    def pedir_exclusao(self, payload: Any = None) -> Dict[str, Any]:
-        data = payload if isinstance(payload, dict) else {}
-        if isinstance(payload, str) and payload.strip()[:1] in "{[":
-            try:
-                data = json.loads(payload)
-            except json.JSONDecodeError:
-                return err("Payload inválido.")
-        person_id = str(data.get("person_id") or "").strip()
-        motivo = str(data.get("motivo") or "").strip()
-        if not person_id:
-            return err("Sócio inválido.")
+        return ExclusaoService({
+            "reap": self._ensure_service().client,
+            "rgp": self._ensure_consulta_rgp().client,
+            "defeso": self._ensure_defeso().client,
+        })
+
+    @staticmethod
+    def _arquivos_da_exclusao(achado: Any) -> tuple:
+        from controle import exclusao_arquivos as arq
+
+        return arq.achar(cpfs=achado.alvo.cpfs, pessoas=achado.alvo.pessoas, nomes=achado.quem(), outros_nomes=achado.outros)
+
+    def _alvo_da_exclusao(self, payload: Any, perm: str) -> Any:
+        from controle.exclusao import Alvo
+
         try:
-            self._require_perm(usuarios_mod.PERM_PEDIR_EXCLUSAO)
+            self._require_perm(perm)
         except SheetsConfigError as exc:
+            if not str(exc).startswith("Sem permissão"):
+                raise
+            pede = perm == usuarios_mod.PERM_EXCLUIR_DIRETO and self._pode_pedir_exclusao
+            raise SheetsConfigError("Só o admin exclui pescador." + (" Use «Pedir exclusão»." if pede else "")) from exc
+        alvo = Alvo.de(self._payload_dict(payload).get("alvos") or [])
+        if not alvo:
+            raise ValueError("Nenhum pescador escolhido.")
+        return alvo
+
+    def exclusao_previa(self, payload: Any = None) -> Dict[str, Any]:
+        """O que vai ser apagado, para o admin conferir antes. Não muda nada."""
+        from controle import exclusao_arquivos as arq
+        from controle.exclusao import localizar
+
+        try:
+            alvo = self._alvo_da_exclusao(payload, usuarios_mod.PERM_EXCLUIR_DIRETO)
+        except (ValueError, SheetsConfigError) as exc:
             return err(str(exc))
+        vez = self._payload_dict(payload).get("vez")
 
         def work():
-            from controle.exclusoes import novo_pedido
+            achado = localizar(self._exclusao_service().ler(), alvo)
+            docs, copias = self._arquivos_da_exclusao(achado)
+            return {
+                "vez": vez, "nomes": achado.quem(), "itens": achado.contagem(), "alerta": achado.nomes_que_nao_batem(),
+                "documentos": arq.quantos(docs), "copias": arq.quantos(copias),
+            }
 
-            svc = self._ensure_service(require_write=True)
-            pessoa = svc.get_pessoa_com_reap(person_id)
-            if pessoa is None:
-                raise ValueError("Sócio não encontrado.")
-            pedido = novo_pedido(
-                person_id=person_id,
-                nome=pessoa.nome,
-                cpf=getattr(pessoa, "cpf", "") or "",
-                pedido_por=self._admin_user,
-                motivo=motivo,
+        return self._run_async("exclusao_previa", work, "Conferindo o que existe…")
+
+    def _excluir_tudo(self, alvo: Any) -> Dict[str, Any]:
+        from controle import exclusao_arquivos as arq
+
+        achado = self._exclusao_service().excluir(alvo)
+        docs, copias = self._arquivos_da_exclusao(achado)
+        documentos = arq.quantos(docs)
+        ficou = arq.apagar([*docs, *copias])
+        self._cadastro = {}
+        svc = self._ensure_service()
+        itens, nomes = achado.contagem(), achado.quem()
+        if achado.total or documentos:
+            partes = [f"{x['rotulo']}: {x['n']}" for x in itens] + ([f"Documentos: {documentos}"] if documentos else [])
+            svc.registrar_evento(
+                "excluir", f"Excluiu {', '.join(nomes) or 'pescador'} de todos os módulos ({'; '.join(partes)})",
+                person_id=next(iter(sorted(alvo.pessoas)), ""), nome=nomes[0] if len(nomes) == 1 else "",
             )
-            svc.criar_pedido_exclusao(pedido)
-            return {"pedido": pedido.to_dict()}
+        try:
+            svc.encerrar_exclusoes(achado.alvo, self._admin_user)
+        except Exception as exc:  # noqa: BLE001 — o pescador já saiu; o pedido velho pode ser encerrado em Aprovações
+            _log_erro_silencioso("encerrar pedidos de exclusão", exc)
+        return {"nomes": nomes, "itens": itens, "documentos": documentos, "ficou": ficou, "cpfs": sorted(achado.alvo.cpfs), "achou": bool(achado.total or documentos)}
+
+    def excluir_pescadores(self, payload: Any = None) -> Dict[str, Any]:
+        """Apaga de todas as planilhas e manda os arquivos para a Lixeira. Só admin ou quem ele autorizou."""
+        try:
+            alvo = self._alvo_da_exclusao(payload, usuarios_mod.PERM_EXCLUIR_DIRETO)
+        except (ValueError, SheetsConfigError) as exc:
+            return err(str(exc))
+        return self._run_async("pescadores_excluidos", lambda: self._excluir_tudo(alvo), "Excluindo de todos os módulos…")
+
+    def pedir_exclusao(self, payload: Any = None) -> Dict[str, Any]:
+        """Quem não pode excluir pede; o admin decide em Aprovações. Nada é apagado aqui."""
+        from controle.exclusao import Alvo, localizar
+        from controle.exclusoes import novo_pedido
+
+        try:
+            self._alvo_da_exclusao(payload, usuarios_mod.PERM_PEDIR_EXCLUSAO)
+        except (ValueError, SheetsConfigError) as exc:
+            return err(str(exc))
+        data = self._payload_dict(payload)
+        motivo = str(data.get("motivo") or "").strip()[:300]
+
+        def work():
+            dados = self._exclusao_service().ler()
+            svc = self._ensure_service(require_write=True)
+            feitos, repetidos = [], 0
+            for item in data["alvos"]:
+                achado = localizar(dados, Alvo.de([item]))
+                cpf = next(iter(sorted(achado.alvo.cpfs)), "")
+                if not achado.nomes or not (cpf or achado.alvo.pessoas):
+                    continue
+                pedido = novo_pedido(
+                    person_id=next(iter(sorted(achado.alvo.pessoas)), "") or f"cpf:{cpf}",
+                    nome=achado.quem()[0], cpf=format_cpf(cpf) if cpf else "", pedido_por=self._admin_user, motivo=motivo,
+                )
+                try:
+                    svc.criar_pedido_exclusao(pedido)
+                    feitos.append(pedido.nome)
+                except ValueError:
+                    repetidos += 1
+            if not feitos:
+                raise ValueError("Já existe pedido de exclusão esperando o admin." if repetidos else "Pescador não encontrado.")
+            return {"nomes": feitos, "repetidos": repetidos}
 
         return self._run_async("exclusao_pedida", work, "Registrando pedido de exclusão…")
 
@@ -1771,7 +1861,7 @@ class SinapescApi:
         return self._run_async("exclusoes", work, "Carregando pedidos de exclusão…")
 
     def decidir_exclusao(self, payload: Any = None) -> Dict[str, Any]:
-        """Admin aprova (exclui sócio) ou recusa o pedido."""
+        """Admin aprova (exclui de todos os módulos) ou recusa o pedido."""
         try:
             self._require_admin_usuarios()
         except SheetsConfigError as exc:
@@ -1792,6 +1882,7 @@ class SinapescApi:
         aprovar = decisao in ("aprovado", "aprovar")
 
         def work():
+            from controle.exclusao import Alvo
             from controle.exclusoes import (
                 STATUS_APROVADO,
                 STATUS_PENDENTE,
@@ -1817,22 +1908,22 @@ class SinapescApi:
                     else motivo
                 )
             if aprovar:
+                # apaga antes de encerrar o pedido: se a planilha falhar no meio, ele continua aqui para tentar de novo
+                feito = self._excluir_tudo(Alvo.de([{"id_reap": pedido.person_id, "cpf": pedido.cpf}]))
                 pedido.status = STATUS_APROVADO
-                existe = svc.get_pessoa_com_reap(pedido.person_id) is not None
                 svc.atualizar_pedido_exclusao(pedido)
-                if existe:
-                    svc.delete_pessoa(pedido.person_id)
                 svc.registrar_evento(
                     "exclusao_aprovar",
                     f"Aprovou exclusão de {pedido.nome or pedido.person_id}"
-                    + ("" if existe else " (sócio já não existia)"),
+                    + ("" if feito["achou"] else " (já não existia)"),
                     person_id=pedido.person_id,
                     nome=pedido.nome,
                 )
                 return {
+                    **feito,
                     "pedido": pedido.to_dict(),
-                    "excluido": existe,
-                    "aviso": "" if existe else "Sócio já tinha sido removido; pedido encerrado.",
+                    "excluido": feito["achou"],
+                    "aviso": "" if feito["achou"] else "O pescador já tinha sido excluído. Pedido encerrado.",
                 }
             pedido.status = STATUS_RECUSADO
             svc.atualizar_pedido_exclusao(pedido)
@@ -4370,24 +4461,6 @@ class SinapescApi:
             return {"registro": d, "apagadas": apagadas}
 
         return self._run_async("consulta_rgp_historico", work, "Apagando histórico…")
-
-    def excluir_consulta_rgp(self, payload: Any = None) -> Dict[str, Any]:
-        """Exclui um ou vários sócios da planilha Consulta RGP."""
-        from webapp.consulta_rgp_ext import excluir_payload
-
-        local = _js_payload_to_dict(payload)
-        ids = local.get("ids") if isinstance(local, dict) else payload
-        if isinstance(local, dict) and local.get("id") and not ids:
-            ids = [local.get("id")]
-
-        def work():
-            return excluir_payload(self._ensure_consulta_rgp(require_write=True), ids)
-
-        return self._run_async(
-            "consulta_rgp_excluir",
-            work,
-            "Excluindo da Consulta RGP…",
-        )
 
     def abrir_csv_erros_consulta_rgp(self, path: str = "") -> Dict[str, Any]:
         """Abre CSV de erros da fila inteligente."""

@@ -33,5 +33,5 @@ O `test_inicio_temas.py` confere se nada ficou faltando e se nenhum tema esconde
 
 ## Os números
 
-- **Recadastramento feito** e **vence em 30 dias ou venceu:** contam a aba Recadastramento. Quem não tem data de nascimento não entra. Um pescador excluído de todos os módulos continua contado aqui, mas não aparece na lista da Ficha.
+- **Recadastramento feito** e **vence em 30 dias ou venceu:** contam a aba Recadastramento. Quem não tem data de nascimento não entra, nem quem já foi excluído. O número é igual ao da lista da Ficha.
 - **Pedidos da diretoria:** os que esperam resposta, do REAP e do Defeso.

@@ -94,7 +94,8 @@
     usuarios: ["Usuários e aprovações", [
       ["Papel", "admin (tudo), operador, diretoria (faz pedidos) e leitura (só consulta)."],
       ["Módulos vazios", "Significa todos os módulos."],
-      ["Excluir sem aprovação", "Sem ela, o operador só pede e o admin decide em Aprovações."],
+      ["Excluir sem aprovação", "Sem ela, a pessoa só pede e o admin decide em Aprovações. Vale para todos os módulos."],
+      ["Excluir pescador", "Apaga as linhas dele em 7 abas: <b>Pessoas</b>, <b>Reap</b>, <b>InformeMensal</b>, <b>Pedidos</b>, <b>ConsultaRGP</b>, <b>Defeso</b> e <b>Recadastramento</b>. Os arquivos vão para a Lixeira. A auditoria fica."],
       ["Senha", "Guardada embaralhada (PBKDF2, 200 mil voltas). Não dá para ler, só trocar."],
       ["Conferência", "Antes de cada gravação o programa confere se o usuário continua ativo."],
     ], "Planilha REAP, abas <b>Usuarios</b> e <b>ExclusoesPendentes</b>."],

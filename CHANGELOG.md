@@ -17,6 +17,14 @@ Formato: mais recente primeiro.
 - Muda só o visual. Botões, números, permissões e rodapé são os mesmos em todos
 - Cada computador guarda o seu. Qualquer usuário pode trocar
 
+**Excluir pescador apaga tudo**
+
+- Sai de uma vez do REAP, do Informe Mensal, da Consulta RGP, do Defeso, do recadastramento e dos pedidos. Documentos e foto vão para a Lixeira do Windows
+- Antes de confirmar, a janela mostra o que vai ser apagado, e avisa se o mesmo CPF está com nome de outra pessoa
+- Só o admin exclui, ou quem ele autorizar em Usuários. Os outros pedem, com motivo, e o admin decide em Aprovações
+- Se uma planilha não abrir, nada é apagado
+- Botão também na Ficha. Lá o admin limpa os recadastramentos de quem foi excluído nas versões antigas
+
 **Tela inicial**
 
 - Números do dia: recadastramento feito, o que vence em 30 dias ou venceu, e pedidos da diretoria. Clicar abre a lista
@@ -24,6 +32,8 @@ Formato: mais recente primeiro.
 
 **Corrigido**
 
+- Na Consulta RGP, o operador conseguia excluir sem o admin aprovar
+- Excluir no REAP deixava para trás o recadastramento, o Defeso, a Consulta RGP e o Informe Mensal
 - Quem digitava na busca da tela inicial logo depois de entrar perdia o cursor quando os pedidos chegavam
 - O aviso de versão nova podia sumir da tela inicial nesse mesmo momento
 

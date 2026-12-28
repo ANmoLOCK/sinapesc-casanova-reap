@@ -74,21 +74,32 @@ class GoogleFalso:
             for q in corpo["requests"]:
                 if "addSheet" in q:
                     db.setdefault(q["addSheet"]["properties"]["title"], [])
+                elif "deleteDimension" in q:  # na ordem do pedido, como o Google: apagar uma linha sobe as de baixo
+                    r = q["deleteDimension"]["range"]
+                    del db[list(db)[r["sheetId"]]][r["startIndex"]: r["endIndex"]]
             return {}
         if resto == "/values:batchUpdate":
             for d in corpo["data"]:
                 t, c, r, _, _ = _faixa(d["range"])
                 self._por(db.setdefault(t, []), c, r, d["values"])
             return {}
+        if resto == "/values:batchGet":
+            faixas = urllib.parse.parse_qs(urllib.parse.urlparse(req.uri).query)["ranges"]
+            return {"valueRanges": [self._ler(db, f) for f in faixas]}
         alvo = resto[len("/values/"):]
         if alvo.endswith(":append"):
             tab = db.setdefault(_faixa(alvo[:-7])[0], [])
             self._por(tab, 0, max(len(tab), 1), corpo["values"])
             return {}
-        t, c, r, c2, r2 = _faixa(alvo)
         if req.method == "PUT":
+            t, c, r, _, _ = _faixa(alvo)
             self._por(db.setdefault(t, []), c, r, corpo["values"])
             return {}
+        return self._ler(db, alvo)
+
+    @staticmethod
+    def _ler(db: Dict[str, List[List[str]]], faixa: str) -> Dict[str, Any]:
+        t, c, r, c2, r2 = _faixa(faixa)
         linhas = [row[c: c2 + 1 if c2 is not None else None] for row in db.get(t, [])[r: r2 + 1 if r2 is not None else None]]
         for x in linhas:
             while x and x[-1] == "":

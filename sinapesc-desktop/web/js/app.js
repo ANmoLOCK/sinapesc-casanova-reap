@@ -245,7 +245,7 @@
     state.podeExcluirDireto = !!data.pode_excluir_direto || state.papel === "admin";
     state.podeSolicitar = !!data.pode_solicitar || state.papel === "admin";
     window.SinapescTermos?.permitir(!!data.pode_termos);
-    window.sinapescPode = { editar: state.podeEditar, escrever: state.podeEscrever };
+    window.sinapescPode = { editar: state.podeEditar, escrever: state.podeEscrever, excluir: state.podeExcluirDireto, pedirExclusao: state.podePedirExclusao };
   }
 
   const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
@@ -1476,14 +1476,11 @@
       detail = `<div class="card-detail">${contact ? `<p class="card-contact">${contact}</p>` : ""}${anos}${addAno}</div>`;
     }
     const canEdit = !!state.podeEditar;
-    const canDel = !!state.podeExcluirDireto;
-    const canAsk = !canDel && !!state.podePedirExclusao;
     const actions = `
       <button type="button" class="icon-btn" data-qr="${p.id}">▦ QR</button>
       ${state.podeSolicitar ? `<button type="button" class="icon-btn" data-pedir-reap="${p.id}">📨 Pedir REAP</button>` : ""}
       ${canEdit ? `<button type="button" class="icon-btn" data-edit="${p.id}">✎ Editar</button>` : ""}
-      ${canDel ? `<button type="button" class="icon-btn danger" data-del="${p.id}">🗑 Excluir</button>` : ""}
-      ${canAsk ? `<button type="button" class="icon-btn danger" data-del-ask="${p.id}">🗑 Pedir exclusão</button>` : ""}
+      ${window.SinapescExclusao.rotulo() ? `<button type="button" class="icon-btn danger" data-del="${p.id}">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
     `;
     return `
       <div class="card" data-id="${p.id}">
@@ -1542,6 +1539,22 @@
     return true;
   }
 
+  /** Alguém foi excluído de tudo: nenhuma lista aberta pode continuar mostrando. */
+  function depoisDeExcluir(d) {
+    const cpfs = new Set(d.cpfs || []);
+    state.consultaRgpSelectedIds = {};
+    state.consultaRgpLoaded = false;
+    state.pedidosEm = 0;
+    if (state.screen === "consulta_rgp") {
+      state.consultaRgpSelectedId = "";
+      closeConsultaDetalheModal();
+      loadConsultaRgp(true);
+    }
+    if (["admin", "lista"].includes(state.screen)) loadPessoas(true);
+    if (state.screen === "defeso") api("load_defeso_lista");
+    window.SinapescTarrafa.excluidos(cpfs);
+  }
+
   function bindPessoaCards(root, editable) {
     root.querySelectorAll("[data-toggle]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1559,20 +1572,9 @@
       const p = state.pessoas.find((x) => x.id === b.dataset.edit);
       if (p) openPessoaModal(p);
     }));
-    root.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+    root.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => {
       const p = state.pessoas.find((x) => x.id === b.dataset.del);
-      if (!p) return;
-      if (!(await confirmModal("Excluir sócio", `Remover ${p.nome_display} e todo o histórico REAP?`))) return;
-      api("delete_pessoa", p.id);
-    }));
-    root.querySelectorAll("[data-del-ask]").forEach((b) => b.addEventListener("click", async () => {
-      const p = state.pessoas.find((x) => x.id === b.dataset.delAsk);
-      if (!p) return;
-      if (!(await confirmModal(
-        "Pedir exclusão",
-        `Enviar pedido para o admin excluir ${p.nome_display}? O sócio só some após aprovação.`
-      ))) return;
-      api("pedir_exclusao", JSON.stringify({ person_id: p.id }));
+      if (p) window.SinapescExclusao.abrir([{ id_reap: p.id, cpf: p.cpf, nome: p.nome_display }]);
     }));
     root.querySelectorAll("[data-pill]").forEach((b) => b.addEventListener("click", () => {
       if (!state.podeEditar) { toast("Sem permissão para editar REAP."); return; }
@@ -2744,7 +2746,7 @@
       <div>
         <span class="page-title">Aprovações</span>${ajuda("usuarios")}
         <span class="page-meta" id="apr-hint">Carregando…</span>
-        <p class="page-sub">Pedidos de exclusão de sócios.</p>
+        <p class="page-sub">Pedidos de exclusão. Aprovar apaga o pescador de todos os módulos.</p>
       </div>
       <div class="toolbar">
         <button type="button" class="btn btn-ghost btn-sm" id="apr-refresh">Atualizar</button>
@@ -2786,9 +2788,9 @@
         </div>
       `).join("");
       pend.querySelectorAll("[data-apr-ok]").forEach((b) => {
-        b.addEventListener("click", async () => {
-          if (!(await confirmModal("Aprovar exclusão", "Excluir o sócio e o histórico REAP definitivamente?"))) return;
-          api("decidir_exclusao", JSON.stringify({ id: b.dataset.aprOk, decisao: "aprovar" }));
+        b.addEventListener("click", () => {
+          const p = pendentes.find((x) => x.id === b.dataset.aprOk);
+          window.SinapescExclusao.abrir([{ id_reap: p.person_id, cpf: p.cpf, nome: p.nome }], p.id);
         });
       });
       pend.querySelectorAll("[data-apr-no]").forEach((b) => {
@@ -4589,7 +4591,7 @@
         <td class="rgp-actions" data-stop="1">
           <button type="button" class="rgp-link" data-act="consultar" data-id="${esc(r.id)}">👁 Consultar</button>
           <button type="button" class="rgp-link" data-act="editar" data-id="${esc(r.id)}">✎ Editar</button>
-          <button type="button" class="rgp-link rgp-link-danger" data-act="excluir" data-id="${esc(r.id)}">🗑 Excluir</button>
+          ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-link rgp-link-danger" data-act="excluir" data-id="${esc(r.id)}">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
         </td>
       </tr>`;
   }
@@ -4699,21 +4701,15 @@
     }, 120);
   }
 
-  async function excluirConsultaRgpIds(ids) {
+  function excluirConsultaRgpIds(ids) {
     const list = (ids || []).filter(Boolean);
     if (!list.length) {
-      toast("Selecione ao menos um sócio para excluir.");
+      toast("Selecione ao menos um sócio.");
       return;
     }
-    const ok = await confirmModal(
-      "Excluir da Consulta RGP",
-      list.length === 1
-        ? "Remover este sócio da planilha Consulta RGP?\nEsta ação não apaga o REAP/Defeso."
-        : `Remover ${list.length} sócio(s) da planilha Consulta RGP?\nEsta ação não apaga o REAP/Defeso.`
-    );
-    if (!ok) return;
-    list.forEach((id) => { delete state.consultaRgpSelectedIds[id]; });
-    api("excluir_consulta_rgp", JSON.stringify({ ids: list }));
+    const alvos = list.map((id) => state.consultaRgpItens.find((r) => String(r.id) === String(id))).filter(Boolean)
+      .map((r) => ({ id_rgp: r.id, cpf: r.cpf, nome: r.nome_display || r.nome }));
+    window.SinapescExclusao.abrir(alvos);
   }
 
   function excluirConsultaRgpSelecionados() {
@@ -4966,7 +4962,7 @@
             ? `<button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-cancel-edit">Cancelar</button>
                <button type="button" class="rgp-btn rgp-btn-primary" id="rgp-save-cadastro">Salvar cadastro</button>`
             : `<button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-edit-cadastro">✎ Editar cadastro</button>
-               <button type="button" class="rgp-btn rgp-btn-ghost rgp-btn-danger" id="rgp-excluir-um">🗑 Excluir sócio</button>
+               ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-btn rgp-btn-ghost rgp-btn-danger" id="rgp-excluir-um">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
                <button type="button" class="rgp-btn rgp-btn-primary" id="rgp-consultar-sel">Consultar no MPA</button>`}
         </div>
         <div class="rgp-detalhe-body">
@@ -5225,7 +5221,7 @@
           <div class="rgp-action-buttons">
             <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-lote">⇪ Cadastro em lote</button>
             <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-editar-lote" title="Editar nome, CPF, telefone, município, observação e senha Gov.br">✎ Corrigir em lote</button>
-            <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-excluir-sel" title="Excluir selecionados">🗑 Excluir</button>
+            ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-excluir-sel" title="Só os selecionados">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
             <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-consulta-sel">Consultar selecionados</button>
             <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-consulta-todos">Consultar todos</button>
             ${(window.SinapescRgpFuncoes && window.SinapescRgpFuncoes.toolbarButtonsHtml)
@@ -5299,7 +5295,7 @@
                 <button type="button" class="rgp-link" id="rgp-clear">Limpar filtros</button>
                 <button type="button" class="rgp-link" id="rgp-sel-page">Selecionar página</button>
                 <button type="button" class="rgp-link" id="rgp-sel-clear">Limpar seleção</button>
-                <button type="button" class="rgp-link rgp-link-danger" id="rgp-excluir-sel-2">Excluir selecionados</button>
+                ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-link rgp-link-danger" id="rgp-excluir-sel-2">${window.SinapescExclusao.rotulo()} (selecionados)</button>` : ""}
               </div>
               <div class="rgp-chips" role="group" aria-label="Verificação de consulta">
                 <button type="button" class="rgp-chip ${!state.consultaRgpPeriodo ? "active" : ""}" data-periodo="">Todas as consultas</button>
@@ -5542,10 +5538,6 @@
       if (r.ok) { toast("Salvo."); loadPessoas(); }
       else toast(r.error);
     });
-    AppEvents.on("pessoa_deleted", (r) => {
-      if (r.ok) { toast("Excluído."); loadPessoas(); }
-      else toast(r.error);
-    });
     AppEvents.on("mes_toggled", (r) => {
       // a tela já mostrou o clique; aqui só chega a confirmação do grupo gravado
       if (!r.ok) { toast(r.error || "Não foi possível marcar o mês."); loadPessoas(true); return; }
@@ -5666,17 +5658,14 @@
         if (state.screen === "aprovacoes") paintAprovacoes();
       } else if (!sessionExpired(r.error)) toast(r.error);
     });
-    AppEvents.on("exclusao_pedida", (r) => {
-      if (r.ok) {
-        toast("Pedido de exclusão enviado ao admin.");
-      } else if (!sessionExpired(r.error)) toast(r.error);
-    });
+    // só a recusa e o «já não existia» chegam aqui; a aprovação aparece na janela da exclusão
     AppEvents.on("exclusao_decidida", (r) => {
-      if (r.ok) {
-        toast(r.data?.aviso || (r.data?.excluido ? "Exclusão aprovada." : "Pedido recusado."));
-        api("list_exclusoes_pendentes");
-        loadPessoas();
-      } else if (!sessionExpired(r.error)) toast(r.error);
+      if (!r.ok) {
+        if (!sessionExpired(r.error) && !document.querySelector("#ex-corpo")) toast(r.error);
+        return;
+      }
+      if (!r.data?.excluido) toast(r.data?.aviso || "Pedido recusado.");
+      api("list_exclusoes_pendentes");
     });
     AppEvents.on("qrs", (r) => {
       toast(r.ok ? `QRs → ${r.data?.base}` : r.error);
@@ -5880,18 +5869,6 @@
           refreshConsultaDetalheModalIfOpen();
         }
       } else toast(r.error || "Falha ao corrigir em lote.");
-    });
-    AppEvents.on("consulta_rgp_excluir", (r) => {
-      if (r.ok) {
-        applyConsultaRgpPayload(r.data);
-        toast(r.data?.mensagem || "Sócio(s) excluído(s).");
-        const gone = new Set((r.data?.ids || []).map(String));
-        if (gone.has(String(state.consultaRgpSelectedId || ""))) {
-          state.consultaRgpSelectedId = "";
-          closeConsultaDetalheModal();
-        }
-        if (state.screen === "consulta_rgp") renderConsultaRgp();
-      } else toast(r.error || "Falha ao excluir.");
     });
     AppEvents.on("consulta_rgp_lote_progress", (p) => {
       const modal = state._rgpLoteModal;
@@ -6120,6 +6097,7 @@
       openPessoaModal(null, dados);
     };
     window.sinapescApi = api;
+    window.sinapescDepoisDeExcluir = depoisDeExcluir;
     // nome corrigido pelo documento: as listas dos outros módulos são lidas de novo
     window.sinapescRecarregarListas = (nome) => {
       if (nome) { state.consultaRgpLoaded = false; api("load_defeso_lista"); api("load_pessoas"); }

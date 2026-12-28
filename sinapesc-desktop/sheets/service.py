@@ -553,70 +553,6 @@ class SheetsService:
                 nome=nome,
             )
 
-    def delete_pessoa(self, person_id: str) -> None:
-        self.client.ensure_tabs()
-        sheet_ids = self.client.get_sheet_ids_by_title()
-        pessoas_sheet_id = sheet_ids.get(PESSOAS_TAB)
-        reap_sheet_id = sheet_ids.get(REAP_TAB)
-
-        pessoas_rows, pessoas_start = self._pessoas_rows()
-        reap_rows, reap_start = self._reap_rows()
-
-        requests: List[dict] = []
-
-        p_idx = next((i for i, r in enumerate(pessoas_rows) if r and r[0] == person_id), -1)
-        nome_apagado = ""
-        if p_idx >= 0 and len(pessoas_rows[p_idx]) > 1:
-            nome_apagado = str(pessoas_rows[p_idx][1])
-        if p_idx >= 0 and pessoas_sheet_id is not None:
-            # deleteDimension usa índice 0-based (linha 1 da planilha = índice 0)
-            row_index = pessoas_start + p_idx - 1
-            requests.append(
-                {
-                    "deleteDimension": {
-                        "range": {
-                            "sheetId": pessoas_sheet_id,
-                            "dimension": "ROWS",
-                            "startIndex": row_index,
-                            "endIndex": row_index + 1,
-                        }
-                    }
-                }
-            )
-
-        # Apagar de baixo para cima para não deslocar índices
-        reap_indexes = sorted(
-            [
-                reap_start + i - 1
-                for i, r in enumerate(reap_rows)
-                if len(r) > 1 and r[1] == person_id
-            ],
-            reverse=True,
-        )
-        if reap_sheet_id is not None:
-            for row_index in reap_indexes:
-                requests.append(
-                    {
-                        "deleteDimension": {
-                            "range": {
-                                "sheetId": reap_sheet_id,
-                                "dimension": "ROWS",
-                                "startIndex": row_index,
-                                "endIndex": row_index + 1,
-                            }
-                        }
-                    }
-                )
-
-        self.client.batch_update(requests)
-        if requests:
-            self._registrar_auditoria(
-                "excluir",
-                f"removeu sócio {nome_apagado or person_id} e o histórico REAP",
-                person_id=person_id,
-                nome=nome_apagado,
-            )
-
     def toggle_mes(
         self,
         person_id: str,
@@ -893,6 +829,16 @@ class SheetsService:
             raise ValueError("Pedido de exclusão não encontrado.")
         self.client.update_values(f"{EXCLUSOES_TAB}!A{row}:J{row}", [pedido.to_row()])
         return pedido
+
+    def encerrar_exclusoes(self, alvo, por: str) -> None:
+        """O pescador foi excluído: pedidos de exclusão que ainda esperavam não têm mais o que decidir."""
+        from controle.cruzamento import chave_cpf
+        from controle.exclusoes import STATUS_APROVADO, now_stamp
+
+        for p in self.listar_pedidos_exclusao(somente_pendentes=True):
+            if p.person_id in alvo.pessoas or chave_cpf(p.cpf) in alvo.cpfs:
+                p.status, p.decidido_em, p.decidido_por = STATUS_APROVADO, now_stamp(), por
+                self.atualizar_pedido_exclusao(p)
 
     # ---- pedidos da diretoria (aba Pedidos) -----------------------------
 

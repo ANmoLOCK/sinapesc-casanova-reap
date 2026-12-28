@@ -168,3 +168,10 @@
 .ms-arq small { display: block; color: #5B6B7C; margin-top: 2px; }
 .ms-ic { width: 50px; height: 46px; border: 1px solid var(--border); border-radius: 4px; background: #F4F7F8; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #4A6275; }
 @media (max-width: 980px) { .ms-li { grid-template-columns: 20px 1fr auto; } .ms-li .tf-tags { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; max-width: none; } }
+/* Excluir pescador */
+.btn-excluir { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-excluir:hover:not(:disabled) { filter: brightness(1.12); }
+.tf-excluir { color: var(--danger); }
+.ex-lista { list-style: none; margin: 8px 0 12px; padding: 0; border: 1px solid var(--border-soft); border-radius: 6px; }
+.ex-lista li { display: flex; justify-content: space-between; padding: 7px 12px; border-top: 1px solid var(--border-soft); }
+.ex-lista li:first-child { border-top: 0; }

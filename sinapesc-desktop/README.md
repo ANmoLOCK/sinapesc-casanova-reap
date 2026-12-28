@@ -82,6 +82,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 | `web/js/masks.js` | Máscaras CPF/nome compartilhadas (REAP / Defeso / RGP) |
 | `controle/tarrafa.py`, `recadastramento.py` | Ficha única do pescador |
 | `controle/leitor_documento.py`, `dados_documento.py` | Lê PDF e foto de documento (leitor do Windows) |
+| `controle/exclusao.py`, `sheets/exclusao_service.py`, `web/js/exclusao.js` | Excluir pescador de todos os módulos |
 | `web/js/inicio.js` | Tela inicial: botões e números, iguais em todos os temas |
 | `web/js/temas.js`, `web/temas/` | Temas (só aparência) |
 | `controle/defeso_massa.py` | Defeso em Massa |
