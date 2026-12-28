@@ -23,6 +23,7 @@ jobs:
           python .github/scripts/pacote-do-clique.py 2.1.0.13 clique
           python -X utf8 .github/scripts/um-clique.py $exe clique
           $r = $LASTEXITCODE
+          if ($r) { Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 | ForEach-Object { Write-Host "WV2 $($_.CommandLine)" }; Get-ChildItem $env:APPDATA\SinapescREAP -Recurse -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 15 } }
           $p = Start-Process $exe -ArgumentList "--autoteste","$pwd\a.json" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Host "AUTOTESTE nao terminou" } else { Write-Host "AUTOTESTE $((Get-Content a.json -Raw -Encoding utf8) -replace '\s+',' ')" }
           exit $r

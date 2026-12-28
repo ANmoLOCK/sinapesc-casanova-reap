@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import winreg
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -19,7 +20,11 @@ from playwright.sync_api import sync_playwright
 exe, pacote, real = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), "--de-verdade" in sys.argv
 PORTA, DEPURAR = 8099, 9333
 pasta = Path(os.environ["APPDATA"]) / "SinapescREAP" / "atualizacao"
-os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={DEPURAR}"
+ARGS = f"--remote-debugging-port={DEPURAR}"
+os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = ARGS
+# o robô roda como administrador, e aí o Windows só aceita esta opção pelo registro
+with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as chave:
+    winreg.SetValueEx(chave, exe.name, 0, winreg.REG_SZ, ARGS)
 
 
 class Calado(http.server.SimpleHTTPRequestHandler):
@@ -46,7 +51,7 @@ def janela(pw, quer, segundos=70):
                     return pg
             nav.close()
         except Exception as exc:  # noqa: BLE001 — ainda abrindo, ou fechando para reabrir
-            vistos.add(type(exc).__name__)
+            vistos.add(str(exc).splitlines()[0][:160])
         time.sleep(1)
     raise SystemExit(f"NAO ABRIU. Vi: {sorted(vistos)}")
 
