@@ -223,7 +223,8 @@ jobs:
           Expand-Archive "$env:RUNNER_TEMP\publicado\*.zip" "$env:RUNNER_TEMP\instalado"
           $exe = (Get-ChildItem "$env:RUNNER_TEMP\instalado" -Recurse -Filter SinapescREAP.exe | Select-Object -First 1).FullName
           # «.1» no fim: vale também quando a versão de teste é igual à publicada
-          python ../.github/scripts/pacote-do-clique.py "$($env:VER.TrimStart('v')).1" "$env:RUNNER_TEMP\clique"
+          $v = (Select-String -Path ui\theme.py -Pattern 'APP_VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
+          python ../.github/scripts/pacote-do-clique.py "$v.1" "$env:RUNNER_TEMP\clique"
           python -X utf8 ../.github/scripts/um-clique.py $exe "$env:RUNNER_TEMP\clique"
           if ($LASTEXITCODE) { exit 1 }
           Remove-Item "$env:APPDATA\SinapescREAP\atualizacao" -Recurse -Force
