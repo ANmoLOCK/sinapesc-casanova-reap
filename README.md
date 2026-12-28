@@ -28,6 +28,8 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 - **Números do dia** na tela inicial: recadastramento e pedidos da diretoria.
 - **Excluir pescador** agora apaga de todos os módulos. Só o admin exclui; o operador pede.
 
+![Os 8 temas da tela inicial](./docs/img/temas.webp)
+
 ## Novidades da v2.1.0.9
 
 - **Defeso em Massa**: escolha o lote, pesquise e selecione os pescadores, e o programa gera a declaração e junta os documentos de todos de uma vez.
@@ -36,14 +38,9 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 - **Documentos em Lote**: escaneie a pilha de documentos e o programa lê, descobre de quem é cada um e guarda na ficha certa, com nascimento, RG e foto.
 
-## Novidades da v2.1.0.7
-
-- **Não perde mais o que foi preenchido**: clicar fora da janela não fecha um cadastro ou uma declaração já começados.
-- **Listas em páginas** e busca sem travar, mesmo com muitos pescadores.
-- **Marcar mês na hora**, com bem menos uso da planilha.
-
 ## O que já veio antes
 
+- **v2.1.0.7**: clicar fora da janela não perde o que foi preenchido, listas em páginas e meses marcados na hora.
 - **v2.1.0.6**: Ficha do pescador (chamava-se Tarrafa), recadastramento, leitura de documentos, foto do pescador, termos técnicos e abertura mais rápida.
 - **v2.1.0.5**: atualização com um clique.
 - **v2.1.0.4**: peixes e preços em uma tela só, valendo em todos os computadores.
@@ -63,6 +60,7 @@ Todas as mudanças: [`CHANGELOG`](./CHANGELOG.md) · Versões antigas: [`HISTORI
 | **Consulta RGP** | Cadastro e situação do RGP no MPA, um por um ou em lote |
 | **EmitirDec** | Declaração de residência e declaração de filiação em PDF |
 | **Administração** | Usuários, permissões e aprovação de exclusões |
+| **Aparência** | 8 temas para a tela inicial, em Configurações |
 
 ## Consulta pelo celular
 

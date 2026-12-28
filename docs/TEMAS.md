@@ -4,6 +4,8 @@ Em **Configurações → Aparência**. A troca é na hora, vale para este comput
 
 O tema muda **só o visual**. Os botões, os números, as permissões e o rodapé são os mesmos em todos. As telas de trabalho (listas e fichas) continuam claras; nelas mudam só as cores do topo e do rodapé.
 
+![Os 8 temas](./img/temas.webp)
+
 ## Como está organizado
 
 | Arquivo | O que tem |
