@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const S = { itens: [], restos: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
-  const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["recadastramento", "Recadastramento"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Assinatura da presidente"]];
+  const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["recadastramento", "Recadastramento"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Linha para a presidente assinar"], ["rubrica", "Já assinada pela presidente"], ["pescador", "Assinatura do pescador"]];
   const MAX = 60;
 
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -20,7 +20,7 @@
       const v = JSON.parse(localStorage.getItem("sinapesc_tarrafa_secoes") || "null");
       if (Array.isArray(v)) return new Set(v);
     } catch (_e) { /* usa o padrão */ }
-    return new Set(["dados", "rgp", "recadastramento", "reap", "defeso", "assinatura"]);
+    return new Set(["dados", "rgp", "recadastramento", "reap", "defeso", "assinatura", "pescador"]);
   }
 
   /** [classe, texto curto] do recadastramento. */
@@ -41,6 +41,8 @@
     mes: ["Recadastramento: vence em 30 dias ou venceu", (x) => x.recad && (x.recad.estado === "atrasado" || (x.recad.estado === "pendente" && x.recad.dias <= 30))],
     realizado: ["Recadastramento: realizado", (x) => x.recad && x.recad.estado === "realizado"],
     sem_data: ["Sem data de nascimento", (x) => x.recad && x.recad.estado === "sem_data"],
+    sem_assinatura: ["Sem assinatura do pescador", (x) => x.assinatura === false],
+    com_assinatura: ["Com assinatura do pescador", (x) => x.assinatura === true],
     pedidos: ["Pedidos para desmarcar", (x) => x.recad && x.recad.pedido],
   };
   const urgencia = (x) => (x.recad.estado === "atrasado" ? -x.recad.dias_atraso - 1 : x.recad.dias ?? 9999);
@@ -65,7 +67,7 @@
     const linhas = achados.slice(0, MAX).map((x) => `
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
         <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
-        <span class="tf-tags">${x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}</span>
+        <span class="tf-tags">${x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}${x.assinatura === false ? etiqueta("aviso", "sem assinatura") : ""}</span>
       </button>`).join("");
     return { html: `${S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
   }
@@ -155,6 +157,16 @@
     return `<div class="tf-card" id="tf-recad"><h3>Recadastramento ${etiqueta(cls, txt)}</h3><div class="tf-corpo">${corpo}</div><div class="tf-acoes">${botoes}</div></div>`;
   }
 
+  function cartaoAssinatura() {
+    const f = S.ficha;
+    if (f.assinatura === null || f.assinatura === undefined) return "";
+    const pode = (window.sinapescPode || {}).editar;
+    const tem = Boolean(f.assinatura);
+    return `<div class="tf-card"><h3>Assinatura ${etiqueta(tem ? "ok" : "aviso", tem ? "guardada" : "falta colher")}</h3>
+      <div class="tf-corpo">${tem ? `<div class="as-papel"><img src="${esc(f.assinatura)}" alt="Assinatura de ${esc(f.nome)}" /></div>` : "<p>Escaneie uma declaração assinada por este pescador.</p>"}</div>
+      <div class="tf-acoes">${pode ? `<button type="button" class="btn ${tem ? "btn-outline-dark" : "btn-primary"} btn-sm" id="tf-colher">${tem ? "Trocar" : "Colher assinatura"}</button>${tem ? '<button type="button" class="btn btn-ghost btn-sm" id="tf-tirar">Excluir</button>' : ""}` : ""}</div></div>`;
+  }
+
   /** Janela pequena com um campo; devolve o texto, ou null se cancelar. */
   function perguntar(titulo, rotulo, valor, data) {
     return new Promise((ok) => {
@@ -207,6 +219,7 @@
     const { reap, rgp, defeso, informe, declaracoes: d } = f;
     const cards = [
       cartaoRecad(),
+      cartaoAssinatura(),
       cartao({
         titulo: "Abrir REAP", modulo: "reap", falhou: falhou("Abrir REAP"),
         tag: reap ? etiqueta(reap.em_dia ? "ok" : "aviso", reap.em_dia ? "em dia" : "pendente") : etiqueta("neutro", "não cadastrado"),
@@ -265,7 +278,8 @@
       ${tem("reap") ? `<h4>REAP ${esc(f.ano)}</h4>${f.reap && f.reap.tem_ano ? `<table><tr>${f.reap.obrigatorios.map((m) => `<th>${esc(m)}</th>`).join("")}</tr><tr>${f.reap.obrigatorios.map((m) => `<td>${f.reap.meses[m] ? "feito" : "falta"}</td>`).join("")}</tr></table>` : "<p>Sem REAP neste ano.</p>"}` : ""}
       ${tem("defeso") ? `<h4>Seguro-defeso</h4>${f.defeso ? tab([[["Lote", f.defeso.lotes.join(", ")], ["Entrada", f.defeso.entrada ? "feita" : "pendente"]], f.defeso.documentos.map((x) => [x.nome, x.ok ? "entregue" : "falta"])]) : "<p>Sem ficha no Defeso Fácil.</p>"}` : ""}
       ${tem("informe") ? `<h4>Informe Mensal ${esc(f.ano)}</h4>${f.informe ? tab([[["Meses gerados", `${f.informe.gerados} de ${f.informe.total}`], ["Peso no ano", `${f.informe.kg} kg`]]]) : "<p>Nenhum mês gerado.</p>"}` : ""}
-      ${tem("assinatura") ? `<div class="tf-assina">${pres ? `<b>${esc(pres)}</b>` : ""}<span>Presidente</span></div>` : ""}`;
+      ${tem("assinatura") || tem("rubrica") ? `<div class="tf-assina">${tem("rubrica") ? "<i>assinatura da presidente</i>" : ""}${pres ? `<b>${esc(pres)}</b>` : ""}<span>Presidente</span></div>` : ""}
+      ${tem("pescador") ? `<div class="tf-assina">${f.assinatura ? `<img src="${esc(f.assinatura)}" alt="" />` : ""}<b>${esc(f.nome)}</b><span>Pescador(a)</span></div>` : ""}`;
   }
 
   function imprimirHtml() {
@@ -273,11 +287,11 @@
     const pres = window.sinapescPresidente ? window.sinapescPresidente() : "";
     const permitidas = SECOES.filter(([id]) => ({ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id] ? S.ficha.modulos[{ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id]] !== false : true));
     return `<div class="tf-impr"><div class="tf-card"><h3>O que entra na ficha</h3>
-        ${permitidas.map(([id, rot]) => `<label class="tf-op"><input type="checkbox" data-tf-sec="${id}" ${m.has(id) ? "checked" : ""} /> ${rot}</label>`).join("")}
+        ${permitidas.map(([id, rot]) => { const nao = id === "rubrica" && !S.rubrica; return `<label class="tf-op"><input type="checkbox" data-tf-sec="${id}" ${m.has(id) && !nao ? "checked" : ""} ${nao ? "disabled" : ""} /> ${rot}${nao && S.rubrica === false ? " <small>(o admin libera em EmitirDec → Filiação)</small>" : ""}</label>`; }).join("")}
         ${!pres && window.sinapescIsAdmin && window.sinapescIsAdmin() ? `<p class="page-sub">Para o nome da presidente sair impresso, preencha em Configurações.</p>` : ""}
         <button type="button" class="btn btn-primary btn-sm" data-tf-imprimir="html" ${S.imprimindo ? "disabled" : ""}>Abrir para imprimir</button>
         <button type="button" class="btn btn-outline-dark btn-sm" data-tf-imprimir="pdf" ${S.imprimindo ? "disabled" : ""}>Salvar em PDF</button></div>
-      <div class="tf-papel" id="tf-previa">${previa(new Set(permitidas.map(([id]) => id).filter((id) => m.has(id))))}</div></div>`;
+      <div class="tf-papel" id="tf-previa">${previa(new Set(permitidas.map(([id]) => id).filter((id) => m.has(id) && (id !== "rubrica" || S.rubrica))))}</div></div>`;
   }
 
   function marcadasNaTela() {
@@ -305,6 +319,18 @@
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
     document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true, true));
     document.querySelector("#tf-excluir")?.addEventListener("click", () => window.SinapescExclusao.abrir([{ cpf: f.cpf, nome: f.nome }]));
+    document.querySelector("#tf-colher")?.addEventListener("click", () => window.SinapescAssinaturas.colher(f.cpf, f.nome));
+    document.querySelector("#tf-tirar")?.addEventListener("click", async () => {
+      if (await window.sinapescConfirm("Excluir a assinatura?", `A assinatura de ${f.nome} sai da pasta e da Ficha.`)) {
+        const r = await api("assinatura_excluir", f.cpf, f.nome);
+        if (r && r.ok === false) toast(r.error, 6000);
+      }
+    });
+    if (S.aba === "imprimir" && !S.rubrica && (window.sinapescPode || {}).escrever) api("assinatura_filiacao").then((r) => {
+      const antes = S.rubrica;
+      S.rubrica = Boolean(r && r.ok && r.assinada);
+      if (antes !== S.rubrica && naTela() && S.ficha && S.aba === "imprimir") telaFicha();
+    }).catch(() => {});
     document.querySelector("#tf-foto")?.addEventListener("click", () => window.SinapescFoto.ver(f.nome, f.foto));
     document.querySelectorAll("[data-tf-aba]").forEach((b) => b.addEventListener("click", () => { S.aba = b.dataset.tfAba; telaFicha(); }));
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
@@ -391,5 +417,11 @@
     if (naTela()) render();
   }
 
-  window.SinapescTarrafa = { render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
+  /** Assinatura guardada ou excluída em outra tela: acerta a lista e a ficha aberta. */
+  function assinou(cpfs, tem) {
+    S.itens.forEach((x) => { if (cpfs.has(x.cpf) && x.assinatura !== null) x.assinatura = tem; });
+    if (S.cpf && cpfs.has(S.cpf)) { if (naTela()) abrirFicha(S.cpf, true); else S.ficha = null; }
+  }
+
+  window.SinapescTarrafa = { assinou, render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
 })();

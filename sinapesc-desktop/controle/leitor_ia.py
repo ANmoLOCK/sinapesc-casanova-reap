@@ -194,6 +194,11 @@ def posicoes(img: Any) -> Tuple[int, ...]:
 
 def ler(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]], float]:
     """([(palavra, x0, y0, x1, y1)], graus que foi preciso girar para endireitar)."""
+    return ler_na_imagem(img)[:2]
+
+
+def ler_na_imagem(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]], float, Any]:
+    """O mesmo, e a imagem reta e recortada onde as medidas das palavras valem."""
     palavras = []
     with _vez:
         img, escala, torto = _enquadrar(img.convert("RGB"))
@@ -216,4 +221,4 @@ def ler(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]], float]:
                 if atual and _certa(atual):
                     palavras.append(("".join(a[0] for a in atual), atual[0][1] - passo, y0 + 0.5 * folga * fy, atual[-1][1] + passo, y1 - 0.5 * folga * fy))
                 atual = []
-    return palavras, torto
+    return palavras, torto, img

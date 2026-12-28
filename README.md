@@ -24,6 +24,8 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.14
 
+- **Assinaturas**: escaneie as declarações assinadas e o programa tira a assinatura de cada pescador, guarda na pasta dele e mostra na Ficha quem ainda falta.
+- **Ficha impressa** já assinada pela presidente e com a assinatura do pescador.
 - **EmitirDec**: folha nova da Declaração de Filiação, e só a letra Arial. O admin libera uma vez a assinatura da presidente, e ela passa a sair em todos os computadores.
 
 ## Novidades da v2.1.0.13

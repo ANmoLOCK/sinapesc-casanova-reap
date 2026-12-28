@@ -6,14 +6,25 @@ Formato: mais recente primeiro.
 
 ---
 
-## [v2.1.0.14] — 2026-12-28 — Folha nova da Declaração de Filiação
+## [v2.1.0.14] — 2026-12-28 — Assinaturas e folha nova da Filiação
 
 **Tag:** [`v2.1.0.14`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.14)  
 **Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.14/SinapescREAP-Windows-v2.1.0.14.zip
 
-- EmitirDec: folha nova da Declaração de Filiação, com cada campo em cima do traço
+**Assinaturas dos pescadores**
+
+- Módulo novo, Assinaturas: escolha as folhas assinadas e escaneadas, e o programa acha a assinatura, descobre de quem é pelo CPF e guarda na pasta do pescador, a mesma do Google Drive. Vale para a declaração do Defeso Fácil e as duas do EmitirDec
+- Se não achar sozinho, a pessoa marca com o mouse. Serve também para a digital de quem não assina
+- Na Ficha: a assinatura aparece, dá para colher, trocar ou excluir, e há filtro de quem está sem
+- EmitirDec: depois de emitir para quem ainda não tem assinatura, oferece colher na hora
+- Ficha impressa: opção de sair já assinada pela presidente (cada uso fica na Auditoria) e com a assinatura do pescador, ou a linha em branco para ele assinar
+- A declaração do Defeso sai com nome e CPF em letra de forma no rodapé, para ser reconhecida na volta
+
+**EmitirDec**
+
+- Folha nova da Declaração de Filiação, com cada campo em cima do traço
 - A folha com a assinatura da presidente vem trancada no programa, porque ele é público. O admin libera uma vez, com um código, e vale para todos os computadores. Sem o código, sai a mesma folha sem a assinatura
-- Só a letra Arial no EmitirDec. Times e Calibri saíram, e a escolha de letra também
+- Só a letra Arial. Times e Calibri saíram, e a escolha de letra também
 
 ---
 

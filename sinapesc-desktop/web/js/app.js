@@ -652,7 +652,7 @@
 
   function isSecretariaScreen(screen) {
     return ![
-      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa",
+      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas",
     ].includes(screen || "");
   }
 
@@ -810,7 +810,7 @@
       return;
     }
 
-    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa"].includes(state.screen)) {
+    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas"].includes(state.screen)) {
       headerActions.appendChild(mkBtn("← Módulos", "btn-outline", () => navigate("home", { push: false })));
       if (state.loggedIn) {
         headerActions.appendChild(mkBtn("Sair", "btn-outline", doLogout));
@@ -860,6 +860,7 @@
     window.SinapescTarrafa?.esquecer();
     window.SinapescSambura?.esquecer();
     window.SinapescMassa?.esquecer();
+    window.SinapescAssinaturas?.esquecer();
     tarrafaRetorno(null);
     state.homeBusca = "";
     state.pedidos = [];
@@ -906,6 +907,7 @@
       tarrafa: () => window.SinapescTarrafa.render(),
       sambura: () => window.SinapescSambura.render(),
       massa: () => window.SinapescMassa.render(),
+      assinaturas: () => window.SinapescAssinaturas.render(),
     };
     (fns[state.screen] || renderHome)();
   }
@@ -981,6 +983,7 @@
     defeso: goDefeso,
     sambura: abrir("defeso", "sambura"),
     massa: abrir("defeso", "massa"),
+    assinaturas: abrir("defeso", "assinaturas"),
     "consulta-rgp": goConsultaRgp,
     emitirdec: goEmitirDec,
     lista: () => { if (requireLogin("lista")) navigate("lista"); },

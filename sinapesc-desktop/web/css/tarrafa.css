@@ -175,3 +175,19 @@
 .ex-lista { list-style: none; margin: 8px 0 12px; padding: 0; border: 1px solid var(--border-soft); border-radius: 6px; }
 .ex-lista li { display: flex; justify-content: space-between; padding: 7px 12px; border-top: 1px solid var(--border-soft); }
 .ex-lista li:first-child { border-top: 0; }
+
+/* Assinaturas */
+.as-papel { background: #fff; border: 1px solid #C9D6DE; border-radius: 6px; padding: 8px; min-height: 60px; display: flex; align-items: center; justify-content: center; color: #5B6B7C; }
+.as-papel img { max-width: 100%; max-height: 110px; }
+.sb-item.as-item { grid-template-columns: 20px 200px minmax(150px, 1fr) minmax(220px, 1fr); }
+.as-item .as-papel img { max-height: 66px; }
+.as-falta { cursor: default; }
+.as-tit { margin: 18px 0 8px; font-size: 16px; }
+.as-passos { margin: 8px 0; padding-left: 20px; line-height: 1.7; }
+.as-folha { max-height: 62vh; overflow: auto; text-align: center; }
+.as-area { position: relative; display: inline-block; cursor: crosshair; touch-action: none; user-select: none; line-height: 0; }
+.as-area img { max-width: 100%; border: 1px solid #C9D6DE; }
+.as-area i { position: absolute; border: 2px solid var(--accent); background: rgba(27, 108, 168, .14); pointer-events: none; }
+.tf-assina img { max-height: 46px; max-width: 80%; margin: -50px auto 2px; display: block; }
+.tf-assina i { display: block; margin-top: -26px; margin-bottom: 11px; font-size: 11px; color: #1B3FA0; }
+@media (max-width: 900px) { .sb-item.as-item { grid-template-columns: 20px 160px 1fr; } }

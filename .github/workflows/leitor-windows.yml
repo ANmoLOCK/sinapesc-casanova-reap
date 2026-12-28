@@ -12,6 +12,8 @@ on:
       - "sinapesc-desktop/controle/exclusao*.py"
       - "sinapesc-desktop/test_exclusao.py"
       - "sinapesc-desktop/test_sambura.py"
+      - "sinapesc-desktop/controle/assinatura.py"
+      - "sinapesc-desktop/test_assinatura.py"
       - "sinapesc-desktop/controle/foto_*.py"
       - "sinapesc-desktop/pessoa_ficticia.py"
       - "sinapesc-desktop/cin_ficticia.py"
@@ -38,6 +40,7 @@ jobs:
       - run: python -m pip install -q --no-deps rapidocr==3.10.1  # os modelos do leitor
       - run: python -X utf8 test_leitor_documento.py -v
       - run: python -X utf8 test_sambura.py -v
+      - run: python -X utf8 test_assinatura.py -v
       - run: python -X utf8 test_exclusao.py -v
       - run: |
           python -m pip install -q --no-deps scikit-image

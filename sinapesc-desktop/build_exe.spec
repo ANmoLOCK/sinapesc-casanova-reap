@@ -66,6 +66,7 @@ hiddenimports = [
     "controle.tarrafa",
     "controle.leitor_documento",
     "controle.leitor_ia",
+    "controle.assinatura",
     "onnxruntime",
     "controle.dados_documento",
     "controle.winrt",

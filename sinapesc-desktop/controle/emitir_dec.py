@@ -91,6 +91,21 @@ def _abrir_assinada(fitz: Any, codigo: Any) -> Any:
     return None
 
 
+def rubrica_presidente(codigo: Any) -> Optional[bytes]:
+    """Só a assinatura da presidente, em PNG transparente, tirada da folha trancada. None sem o código."""
+    import pymupdf as fitz
+    from PIL import Image
+
+    from controle.assinatura import so_caneta_azul
+
+    doc = _abrir_assinada(fitz, codigo)
+    if doc is None:
+        return None
+    with doc:
+        pix = doc[0].get_pixmap(dpi=300, clip=fitz.Rect(130, 536, 400, 622), alpha=False)
+    return so_caneta_azul(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+
+
 def normalize_codigo(codigo: Any) -> str:
     """Aceita com ou sem traço, espaço e maiúscula."""
     letras = re.sub(r"[^A-Z0-9]", "", str(codigo or "").upper())

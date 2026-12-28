@@ -62,7 +62,7 @@
     emitirdec: ["EmitirDec", [
       ["Cadastro automático", "Quem recebe declaração entra na Consulta RGP com nome e CPF, se ainda não estiver lá."],
       ["Letra e tamanho", "Sai em Arial. Nome comprido aperta só na largura, para não passar do traço."],
-      ["Assinatura da presidente", "A folha de filiação assinada vem trancada no programa. O admin libera com um código, que fica na aba <b>Config</b> da planilha e vale para todos."],
+      ["Assinatura da presidente", "A folha de filiação assinada vem trancada no programa. O admin libera com um código, que fica na aba <b>Config</b> da planilha e vale para todos. Liberada, serve também na Ficha impressa, e cada uso fica na Auditoria."],
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
     tarrafa: ["Ficha", [
       ["Só leitura", "Mostra o que está nos módulos. Só o recadastramento é gravado por ela."],
@@ -77,6 +77,13 @@
       ["Cota", "A pilha inteira gasta cerca de 10 chamadas, seja de 1 ou de 300 pescadores."],
       ["Documento trocado", "O antigo não é apagado: vai para a pasta «anteriores», dentro da pasta do pescador."],
     ], "Arquivos: pasta de anexos do pescador. Planilha Defeso: abas <b>Defeso</b>, <b>Recadastramento</b> e <b>DefesoAuditoria</b>."],
+    assinaturas: ["Assinaturas", [
+      ["Como acha", "Pelo título «Assinatura do Pescador Profissional», impresso nas três declarações. Tira só a tinta em cima do traço."],
+      ["De quem é", "Pelo CPF lido na folha. Sem CPF legível, vai para «Conferir»."],
+      ["Quem não assina", "Marque a digital com o mouse: ela fica guardada no lugar da assinatura."],
+      ["Quem falta", "Quem não tem o arquivo na pasta de documentos. Em outro computador, o Google Drive precisa estar sincronizado."],
+      ["Trocar", "A antiga vai para a pasta «anteriores», dentro da pasta do pescador."],
+    ], "Arquivo <b>assinatura.png</b> na pasta de anexos do pescador. Na planilha, só a aba <b>DefesoAuditoria</b>."],
     massa: ["Defeso em Massa", [
       ["Completo", "Tem no computador os arquivos do pacote e, na ficha, tudo o que a declaração pede: RG, endereço, número, bairro, município, UF e CEP."],
       ["Em outro computador", "A planilha marca como entregue, mas o arquivo não está na pasta de anexos daqui."],

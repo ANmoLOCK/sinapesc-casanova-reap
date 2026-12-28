@@ -301,8 +301,10 @@
           falhou: "A declaração saiu, mas não consegui cadastrar o pescador na Consulta RGP. Cadastre por lá.",
         }[r.data && r.data.rgp];
         if (avisoRgp) toast(avisoRgp);
+        const quem = aguardando && { nome: val(aguardando, "ed-nome"), cpf: val(aguardando, "ed-cpf") };
         if (aguardando) aguardando.remove();
         aguardando = null;
+        if (quem && !r.data.assinou && (window.sinapescPode || {}).editar) window.SinapescAssinaturas.colher(quem.cpf, quem.nome, true);
         return;
       }
       toast((r && r.error) || "Não foi possível gerar o PDF.");

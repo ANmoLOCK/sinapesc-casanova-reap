@@ -397,6 +397,9 @@ def preencher_pdf(
                 center=center,
             )
 
+    # letra de forma no rodapé: na volta, assinada e escaneada, o programa lê de quem é
+    page.insert_text((86, 826), f"{valores.get('nome') or ''}  ·  CPF {format_cpf(only_digits(ficha.cpf))}", fontname="helv", fontsize=9)
+
     if destino is not None:
         doc.save(destino)
         doc.close()

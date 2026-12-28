@@ -11,7 +11,7 @@ import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from controle.cruzamento import chave_cpf
 from controle.defeso import entrada_confirmada_flag
@@ -26,8 +26,9 @@ DOCUMENTOS = (
     ("tem_carteira_pesca", "Carteira de pesca"),
     ("tem_caf", "CAF"),
 )
-SECOES = ("dados", "rgp", "recadastramento", "reap", "defeso", "informe", "assinatura")
-SECOES_PADRAO = ("dados", "rgp", "recadastramento", "reap", "defeso", "assinatura")
+SECOES = ("dados", "rgp", "recadastramento", "reap", "defeso", "informe", "assinatura", "rubrica", "pescador")
+SECOES_PADRAO = ("dados", "rgp", "recadastramento", "reap", "defeso", "assinatura", "pescador")
+SO_ASSINAR = ("assinatura", "rubrica", "pescador")  # sozinhas não fazem uma ficha
 MESES_PT = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
@@ -67,6 +68,7 @@ def montar_indice(
     ano: int,
     obrigatorios: Sequence[str],
     recadastramentos: Optional[Dict[str, Any]] = None,
+    assinaturas: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Uma linha por CPF com o que cada módulo sabe. ``None`` = módulo não lido."""
     por: Dict[str, Dict[str, Any]] = {}
@@ -103,7 +105,9 @@ def montar_indice(
             continue
         completar(x, f.telefone_reap or f.telefone, f.municipio)
         x["defeso"] = {"entrada": entrada_confirmada_flag(f)}
+    assinaram = set(assinaturas or ())
     for k, x in por.items():
+        x["assinatura"] = k in assinaram if assinaturas is not None else None
         x["recad"] = situacao_recad(recadastramentos.get(k)) if recadastramentos is not None else None
     return sorted(por.values(), key=lambda x: x["nome"].casefold())
 
@@ -175,10 +179,15 @@ def montar_html(
     presidente: str = "",
     cidade: str = "Casa Nova - BA",
     logo_src: str = "",
+    rubrica: Optional[Tuple[str, int, int]] = None,
+    assinatura: Optional[Tuple[str, int, int]] = None,
     imprimir: bool = False,
     agora: Optional[datetime] = None,
 ) -> str:
-    """Folha A4 usada na impressão e no PDF (HTML simples, que o gerador de PDF entende)."""
+    """Folha A4 usada na impressão e no PDF (HTML simples, que o gerador de PDF entende).
+
+    ``rubrica`` (presidente) e ``assinatura`` (pescador): (endereço da imagem, largura, altura).
+    """
     agora = agora or datetime.now()
 
     def esc(v: Any) -> str:
@@ -248,13 +257,19 @@ def montar_html(
         blocos.append(f"<h2>Informe Mensal {esc(ficha['ano'])}</h2>" + (tabela([
             (("Meses gerados", f"{informe['gerados']} de {informe['total']}"), ("Peso no ano", f"{informe['kg']} kg")),
         ]) if informe else "<p>Nenhum mês gerado.</p>"))
-    if "assinatura" in secoes:
-        nome = f"<br/>{html.escape(presidente)}" if presidente.strip() else ""
-        blocos.append(
-            "<p class='esp'>&#160;</p><p class='c'>______________________________________________"
-            f"{nome}<br/>Presidente</p>"
-            f"<p class='c peq'>{html.escape(cidade)}, _____ de ____________________ de {agora.year}</p>"
-        )
+    def linha_de_assinar(imagem: Optional[Tuple[str, int, int]], nome: str, papel: str) -> str:
+        tinta = f"<img src='{html.escape(imagem[0])}' width='{imagem[1]}' height='{imagem[2]}'/>" if imagem else "&#160;"
+        nome = f"{html.escape(nome)}<br/>" if nome.strip() else ""
+        return f"<p class='c{'' if imagem else ' esp'}'>{tinta}</p><p class='c'>______________________________________<br/>{nome}{papel}</p>"
+
+    assinam = []
+    if "assinatura" in secoes or "rubrica" in secoes:
+        assinam.append(linha_de_assinar(rubrica if "rubrica" in secoes else None, presidente, "Presidente"))
+    if "pescador" in secoes:
+        assinam.append(linha_de_assinar(assinatura, ficha["nome"], "Pescador(a)"))
+    if assinam:
+        blocos.append("<p class='esp2'>&#160;</p><table class='s'><tr>" + "".join(f"<td class='s'>{x}</td>" for x in assinam) + "</tr></table>")
+        blocos.append(f"<p class='c peq'>{html.escape(cidade)}, _____ de ____________________ de {agora.year}</p>")
     logo = f'<p class="c"><img src="{html.escape(logo_src)}" width="62" height="62"/></p>' if logo_src else ""
     script = "<script>window.addEventListener('load',function(){window.print()})</script>" if imprimir else ""
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><title>Ficha do pescador</title><style>
@@ -264,9 +279,10 @@ def montar_html(
       h2 {{ font-size: 12px; margin: 14px 0 4px 0; border-bottom: 1px solid #333; }}
       p {{ margin: 3px 0; }}
       .sub {{ text-align: center; color: #444; font-size: 10px; margin: 0 0 6px 0; }}
-      .c {{ text-align: center; }} .peq {{ font-size: 10px; }} .esp {{ font-size: 30px; }}
+      .c {{ text-align: center; }} .peq {{ font-size: 10px; }} .esp {{ font-size: 30px; }} .esp2 {{ font-size: 14px; }}
       table {{ border-collapse: collapse; width: 100%; }}
       td {{ border: 1px solid #888; padding: 4px 6px; }}
+      td.s {{ border: none; vertical-align: bottom; }}
       td.r {{ background-color: #eeeeee; font-weight: bold; }}
     </style>{script}</head><body>{logo}
       <h1>FICHA DO PESCADOR</h1>
@@ -289,13 +305,25 @@ def nome_arquivo(nome: str, ext: str) -> str:
     return f"ficha-{slug}-{datetime.now():%Y%m%d_%H%M%S}.{ext}"
 
 
-def gerar_pdf(html_txt: str, destino: Path, logo: Optional[bytes] = None) -> Path:
+def medir(png: bytes, larg: int = 170, alt: int = 56) -> Tuple[int, int]:
+    """Largura e altura da assinatura no papel."""
+    import io
+
+    from PIL import Image
+
+    w, h = Image.open(io.BytesIO(png)).size
+    k = min(larg / w, alt / h)
+    return max(1, round(w * k)), max(1, round(h * k))
+
+
+def gerar_pdf(html_txt: str, destino: Path, imagens: Optional[Dict[str, bytes]] = None) -> Path:
     import pymupdf as fitz
 
     archive = None
-    if logo:
+    if imagens:
         archive = fitz.Archive()
-        archive.add(logo, "logo.png")
+        for nome, dados in imagens.items():
+            archive.add(dados, nome)
     story = fitz.Story(html=html_txt, archive=archive)
     writer = fitz.DocumentWriter(str(destino))
     pagina = fitz.paper_rect("a4")

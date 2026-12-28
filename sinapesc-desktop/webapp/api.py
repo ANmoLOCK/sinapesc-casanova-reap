@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import threading
+import uuid
 import time
 import webbrowser
 from datetime import datetime
@@ -214,6 +215,10 @@ def _data_url(jpeg: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
 
 
+def _png_url(png: bytes) -> str:
+    return _data_url(png).replace("image/jpeg", "image/png", 1)
+
+
 def _para_tela(work: Any, atualizar: Any) -> Any:
     """Leitura só para mostrar: pode usar o que foi lido há pouco (ver sheets/cache_leitura)."""
     def com_lembranca() -> Any:
@@ -256,6 +261,7 @@ class SinapescApi:
         self._recad_service: Any = None
         self._cadastro: Dict[str, Any] = {}  # CPFs de quem existe (tela inicial)
         self._massa: Dict[str, Any] = {}  # geração em andamento do Defeso em Massa
+        self._assin: Dict[str, Any] = {}  # folhas assinadas abertas
         self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
         self._meses_lock = threading.Lock()
@@ -525,6 +531,7 @@ class SinapescApi:
         self._massa["parar"] = True
         self._massa = {}
         self._cadastro = {}
+        self._assin = {}
         self._sambura = {}  # a leitura em andamento percebe que a pilha mudou e para
         self._service = None
         self._defeso_service = None
@@ -732,6 +739,7 @@ class SinapescApi:
             itens = tf.montar_indice(
                 pessoas=partes.get("pessoas"), registros=partes.get("registros"),
                 fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), ano=ano, obrigatorios=partes.get("calendario") or [],
+                assinaturas=self._quem_assinou() if self._ve_assinatura() else None,
             )
             restos = []
             if self._papel == usuarios_mod.PAPEL_ADMIN and itens and not falhas:
@@ -808,6 +816,7 @@ class SinapescApi:
             "defeso": tf.resumo_defeso(defeso) if defeso is not None else None,
             "informe": informe,
             "foto": self._foto_salva(alvo) if self._pode_modulo("defeso") else "",
+            "assinatura": self._assinatura_salva(alvo) if self._ve_assinatura() else None,
             "recadastramento": situacao_recad(partes.get("recad")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
@@ -908,13 +917,21 @@ class SinapescApi:
 
         data = self._payload_dict(payload)
         secoes = tf.normalizar_secoes(data.get("secoes"))
-        if not [s for s in secoes if s != "assinatura"]:
+        if not [s for s in secoes if s not in tf.SO_ASSINAR]:
             return err("Marque pelo menos uma parte da ficha.")
         pdf = str(data.get("formato") or "") == "pdf"
 
         def work():
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
+            rubrica = None
+            if "rubrica" in secoes:
+                from controle import emitir_dec as dec
+
+                self._require_escrita()
+                rubrica = dec.rubrica_presidente(load_config().get(dec.CHAVE_CODIGO))
+                if rubrica is None:
+                    raise ValueError("A assinatura da presidente não está liberada. O admin libera em EmitirDec → Declaração de Filiação.")
             ficha = self._ficha_tarrafa(str(data.get("cpf") or ""))
             nomes = {"rgp": "Consulta RGP", "reap": "Abrir REAP", "defeso": "Defeso Fácil", "informe": "Informe Mensal",
                      "recadastramento": "Recadastramento"}
@@ -922,21 +939,35 @@ class SinapescApi:
             if sem:
                 # papel assinado não pode dizer «não cadastrado» só porque a planilha não respondeu
                 raise ValueError(f"Não consegui ler: {', '.join(sem)}. Nada foi impresso; tente de novo em um minuto.")
-            logo = logo_png()
-            comum = dict(
-                org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or ""),
+            from controle import assinatura as assin
+
+            imagens = {"logo.png": logo_png(), "presidente.png": rubrica}
+            if "pescador" in secoes and ficha["assinatura"]:
+                imagens["pescador.png"] = assin.caminho(ficha["cpf"], load_config()).read_bytes()
+            imagens = {k: v for k, v in imagens.items() if v}
+
+            def onde(nome: str) -> str:  # no PDF a imagem vai ao lado; na página, dentro dela
+                return "" if nome not in imagens else nome if pdf else "data:image/png;base64," + b64.b64encode(imagens[nome]).decode("ascii")
+
+            def tinta(nome: str) -> Any:
+                return (onde(nome), *tf.medir(imagens[nome])) if nome in imagens else None
+
+            pagina = tf.montar_html(
+                ficha, org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or ""),
+                logo_src=onde("logo.png"), rubrica=tinta("presidente.png"), assinatura=tinta("pescador.png"), imprimir=not pdf,
             )
+            path = tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "pdf" if pdf else "html")
             if pdf:
-                path = tf.gerar_pdf(
-                    tf.montar_html(ficha, logo_src="logo.png" if logo else "", **comum),
-                    tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "pdf"), logo,
-                )
+                tf.gerar_pdf(pagina, path, imagens)
                 _mostrar_na_pasta(path)
             else:
-                src = "data:image/png;base64," + b64.b64encode(logo).decode("ascii") if logo else ""
-                path = tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "html")
-                path.write_text(tf.montar_html(ficha, logo_src=src, imprimir=True, **comum), encoding="utf-8")
+                path.write_text(pagina, encoding="utf-8")
                 _abrir_no_navegador(path)
+            if rubrica:
+                self._auditar_modulo(
+                    "defeso", "assinatura_presidente", f"Imprimiu a ficha de {ficha['nome']} (CPF {ficha['cpf_formatado']}) com a assinatura da presidente",
+                    nome=ficha["nome"],
+                )
             return {"path": str(path), "pdf": pdf, "nome": ficha["nome"]}
 
         return self._run_async("tarrafa_impressa", work, "Preparando a ficha…")
@@ -3479,26 +3510,29 @@ class SinapescApi:
         except SheetsConfigError as exc:
             return err(str(exc))
         try:
-            import tkinter as tk
-            from tkinter import filedialog
-
-            root = tk.Tk()
+            caminhos = self._escolher_arquivos(pasta, "documentos escaneados")
         except Exception as exc:  # noqa: BLE001
             return err(f"Não consegui abrir a escolha de arquivos: {exc}")
+        return self.sambura_ler(caminhos) if caminhos else ok(cancelado=True)
+
+    @staticmethod
+    def _escolher_arquivos(pasta: bool, oque: str) -> List[str]:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
         root.withdraw()
         try:
             root.attributes("-topmost", True)
             if pasta:
-                dir_ = filedialog.askdirectory(parent=root, title="Pasta com os documentos escaneados", mustexist=True)
-                caminhos = [str(p) for p in Path(dir_).iterdir() if p.is_file()] if dir_ else []
-            else:
-                caminhos = list(filedialog.askopenfilenames(
-                    parent=root, title="Documentos escaneados",
-                    filetypes=[("Documentos", "*.pdf *.jpg *.jpeg *.png *.webp"), ("Todos", "*.*")],
-                ))
+                dir_ = filedialog.askdirectory(parent=root, title=f"Pasta com {oque}", mustexist=True)
+                return [str(p) for p in Path(dir_).iterdir() if p.is_file()] if dir_ else []
+            return list(filedialog.askopenfilenames(
+                parent=root, title=oque.capitalize(),
+                filetypes=[("Documentos", "*.pdf *.jpg *.jpeg *.png *.webp"), ("Todos", "*.*")],
+            ))
         finally:
             root.destroy()
-        return self.sambura_ler(caminhos) if caminhos else ok(cancelado=True)
 
     def _exigir_sambura(self) -> None:
         if not self._logged_in:
@@ -3726,6 +3760,221 @@ class SinapescApi:
                 "nomes": [{"cpf": x["cpf"], "nome": x["nome"], "documento": x["nome_documento"]} for x in pessoas if x["nome_documento"]],
             },
         }
+
+    # ---- Assinaturas dos pescadores -----------------------------------------
+
+    def _ve_assinatura(self) -> bool:
+        return self._pode_modulo("defeso") or self._pode_modulo("consulta_rgp")
+
+    def _exigir_assinatura(self) -> None:
+        self._require_perm(usuarios_mod.PERM_EDITAR)
+        if not self._ve_assinatura():
+            raise SheetsConfigError("Seu usuário não pode guardar assinaturas.")
+
+    @staticmethod
+    def _quem_assinou() -> Optional[Any]:
+        from controle.assinatura import quem_tem
+
+        try:
+            return quem_tem(load_config())
+        except (OSError, ValueError) as exc:  # pasta do Drive fora do ar: melhor não dizer que falta
+            _log_erro_silencioso("assinaturas", exc)
+            return None
+
+    @staticmethod
+    def _assinatura_salva(cpf: str) -> str:
+        from controle.assinatura import caminho
+
+        try:
+            arq = caminho(cpf, load_config())
+            return _png_url(arq.read_bytes()) if arq.is_file() else ""
+        except (OSError, ValueError):
+            return ""
+
+    def assinaturas_painel(self) -> Dict[str, Any]:
+        """Quem já tem assinatura guardada e quem falta."""
+        from controle.defeso_anexos import anexos_mode
+
+        def work():
+            self._exigir_assinatura()
+            tem = self._quem_assinou()
+            if tem is None:
+                raise ValueError("Não consegui abrir a pasta dos documentos. Veja se o Google Drive está aberto neste computador.")
+            ind = self._indice_sambura()
+            todos = sorted(ind.values(), key=lambda p: p.nome.casefold())
+            return {
+                "com": sum(p.cpf in tem for p in todos), "drive": anexos_mode(load_config()) == "sync",
+                "sem": [{"cpf": p.cpf, "nome": p.nome} for p in todos if p.cpf not in tem],
+            }
+
+        return self._run_async("assinaturas_painel", work, "Vendo quem já assinou…")
+
+    def assinaturas_escolher(self, payload: Any = None) -> Dict[str, Any]:
+        """{pasta, cpf, nome}: com CPF, a folha é daquele pescador; sem, o programa descobre de quem é cada uma."""
+        data = self._payload_dict(payload)
+        try:
+            self._exigir_assinatura()
+            caminhos = self._escolher_arquivos(bool(data.get("pasta")), "folhas assinadas e escaneadas")
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não consegui abrir a escolha de arquivos: {exc}")
+        return self.assinaturas_ler(caminhos, data.get("cpf"), data.get("nome")) if caminhos else ok(cancelado=True)
+
+    def assinaturas_ler(self, caminhos: Any = None, cpf: Any = "", nome: Any = "") -> Dict[str, Any]:
+        from controle import assinatura as assin
+        from controle import sambura as sb
+
+        try:
+            self._exigir_assinatura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        if self._assin.get("ocupada"):
+            return err("Já há uma leitura em andamento. Espere terminar.")
+        fixo = only_digits(str(cpf or ""))
+        if fixo and len(fixo) != 11:
+            return err("CPF inválido.")
+        pilha: Dict[str, Any] = {"id": uuid.uuid4().hex, "ocupada": True, "achadas": [], "fixo": fixo, "nomes": {}, "avisos": [], "guardados": set()}
+        self._assin = pilha
+
+        def viva() -> bool:
+            return self._assin is pilha and not self._fechando_agora()
+
+        def ler() -> None:
+            try:
+                pilha["nomes"] = {fixo: display_nome(str(nome or ""))} if fixo else {p.cpf: p.nome for p in self._indice_sambura().values()}
+                folhas, pilha["avisos"] = sb.separar_folhas(list(caminhos or []))
+                if not folhas:
+                    raise ValueError((pilha["avisos"] or ["Não achei PDF nem foto nessa escolha."])[0])
+                for i, f in enumerate(folhas):
+                    if not viva():
+                        return
+                    pilha["achadas"].append(assin.ler(f))
+                    self._dispatch("assinaturas_lendo", ok({"feito": i + 1, "total": len(folhas), "cpf": fixo}))
+                if viva():
+                    self._dispatch("assinaturas_lidas", ok(self._assinaturas_itens(pilha)))
+            except Exception as exc:  # noqa: BLE001
+                _log_erro_silencioso("assinaturas", exc)
+                if viva():
+                    self._dispatch("assinaturas_lidas", err(str(exc)))
+            finally:
+                pilha["ocupada"] = False
+
+        threading.Thread(target=ler, daemon=True).start()
+        return ok(pending=True, op="assinaturas_lidas")
+
+    def _assinaturas_itens(self, pilha: Dict[str, Any]) -> Dict[str, Any]:
+        from controle import assinatura as assin
+
+        itens = [i for i in assin.montar(pilha["achadas"], pilha["nomes"], self._quem_assinou() or set(), fixo=pilha["fixo"])
+                 if i["id"] not in pilha["guardados"]]
+        por_id = {a.folha.n: a for a in pilha["achadas"]}
+        for i in itens:
+            i["imagem"] = _png_url(por_id[i["id"]].png) if i["tem_tinta"] else ""
+        return {
+            "pilha": pilha["id"], "itens": itens, "avisos": pilha["avisos"], "cpf": pilha["fixo"], "nome": pilha["nomes"].get(pilha["fixo"], ""),
+            "pescadores": [] if pilha["fixo"] else sorted(([c, n] for c, n in pilha["nomes"].items()), key=lambda x: x[1].casefold()),
+        }
+
+    def _assinatura_folha(self, pilha: Any, folha: Any) -> Any:
+        """A pilha vai junto: folha 1 de outra escolha seria a assinatura de outra pessoa."""
+        achada = next((a for a in self._assin.get("achadas") or [] if str(a.folha.n) == str(folha)), None)
+        if achada is None or self._assin["id"] != str(pilha or ""):
+            raise ValueError("Escolha o arquivo de novo.")
+        return achada
+
+    def assinatura_ver(self, payload: Any = None) -> Dict[str, Any]:
+        """A folha inteira, para a pessoa marcar a assinatura com o mouse."""
+        import io
+
+        from controle import assinatura as assin
+
+        data = self._payload_dict(payload)
+        try:
+            a = self._assinatura_folha(data.get("pilha"), data.get("folha"))
+            img = assin.abrir_folha(a.folha, a.giro)
+            img.thumbnail((1500, 1500))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=80)
+            return ok({"imagem": _data_url(buf.getvalue())})
+        except Exception as exc:  # noqa: BLE001
+            return err(f"Não consegui abrir a folha: {str(exc)[:100]}")
+
+    def assinatura_marcar(self, payload: Any = None) -> Dict[str, Any]:
+        """{folha, caixa: [x0, y0, x1, y1]} em frações da folha."""
+        from controle import assinatura as assin
+
+        data = self._payload_dict(payload)
+        try:
+            a = self._assinatura_folha(data.get("pilha"), data.get("folha"))
+            png = assin.recortar_a_mao(assin.abrir_folha(a.folha, a.giro), tuple(data.get("caixa") or ()))
+        except Exception as exc:  # noqa: BLE001
+            return err(str(exc)[:160])
+        if not png:
+            return err("Não há tinta no pedaço marcado. Marque em volta da assinatura.")
+        a.png, a.motivo = png, ""
+        return ok(self._assinaturas_itens(self._assin))
+
+    def assinaturas_guardar(self, payload: Any = None) -> Dict[str, Any]:
+        """itens: [{id, cpf}] que a pessoa deixou marcados."""
+        from controle import assinatura as assin
+
+        try:
+            self._exigir_assinatura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        pilha = self._assin
+        if not pilha.get("achadas") or pilha.get("ocupada"):
+            return err("Espere a leitura terminar.")
+        data = self._payload_dict(payload)
+        escolhidos: Dict[str, Any] = {}
+        for x in data.get("itens") or []:
+            cpf = pilha["fixo"] or only_digits(str(x.get("cpf") or ""))
+            try:
+                a = self._assinatura_folha(data.get("pilha"), x.get("id"))
+            except ValueError as exc:
+                return err(str(exc))
+            if cpf not in pilha["nomes"] or not a.png:
+                return err("Escolha de quem é cada assinatura marcada.")
+            if cpf in escolhidos:
+                return err(f"{pilha['nomes'][cpf]} está marcado em mais de uma folha. Deixe só uma.")
+            escolhidos[cpf] = a
+        if not escolhidos:
+            return err("Marque pelo menos uma assinatura.")
+
+        def work():
+            feitos, falhas = [], []
+            for cpf, a in escolhidos.items():
+                try:
+                    assin.guardar(cpf, a.png, load_config())
+                    pilha["guardados"].add(a.folha.n)
+                    feitos.append(cpf)
+                except (OSError, ValueError) as exc:
+                    falhas.append(f"{pilha['nomes'][cpf]}: {str(exc)[:100]}")
+            if not feitos:
+                raise ValueError("Nada foi guardado. " + "; ".join(falhas[:3]))
+            nomes = [pilha["nomes"][c] for c in feitos]
+            quem = f"{nomes[0]} (CPF {format_cpf(feitos[0])})" if len(feitos) == 1 else f"{len(feitos)} pescadores: {', '.join(nomes)}"[:900]
+            self._auditar_modulo("defeso", "assinatura_pescador", f"Guardou a assinatura de {quem}", nome=nomes[0] if len(nomes) == 1 else "")
+            return {**self._assinaturas_itens(pilha), "guardados": feitos, "falhas": falhas}
+
+        return self._run_async("assinaturas_guardadas", work, "Guardando as assinaturas…")
+
+    def assinatura_excluir(self, cpf: str = "", nome: str = "") -> Dict[str, Any]:
+        try:
+            self._exigir_assinatura()
+        except SheetsConfigError as exc:
+            return err(str(exc))
+
+        def work():
+            from controle.assinatura import caminho
+
+            alvo = only_digits(cpf)
+            caminho(alvo, load_config()).unlink(missing_ok=True)
+            self._auditar_modulo("defeso", "assinatura_pescador", f"Excluiu a assinatura de {display_nome(nome)} (CPF {format_cpf(alvo)})", nome=display_nome(nome))
+            return {"cpf": alvo}
+
+        return self._run_async("assinatura_excluida", work, "Excluindo a assinatura…")
 
     def foto_documento(self, payload: Any = None) -> Dict[str, Any]:
         """Um clique só: acha a foto no documento (ou no arquivo escolhido), recorta, tira o risco,
@@ -5263,6 +5512,7 @@ class SinapescApi:
                 "path": str(path),
                 "tamanho": tamanho,
                 "rgp": self._cadastrar_rgp_da_declaracao(data),
+                "assinou": bool(self._assinatura_salva(only_digits(data.get("cpf")))),
             }
 
         return self._run_async("emitir_dec", work, "Gerando declarações…")

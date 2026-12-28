@@ -19,6 +19,7 @@
       { titulo: "Defeso Fácil", texto: "Ficha do seguro-defeso, declaração e documentos.", itens: [
         { id: "defeso", icone: "defeso", antes: "Abrir ", nome: "Defeso Fácil", pedidos: "defeso", dica: "Ficha do seguro, declaração e parcelas" },
         { id: "sambura", icone: "lote", nome: "Documentos em Lote", pode: (e) => e.editar, dica: "Guarda uma pilha de documentos escaneados, cada um na ficha certa" },
+        { id: "assinaturas", icone: "assinatura", nome: "Assinaturas", pode: (e) => e.editar, dica: "Tira a assinatura do pescador da folha escaneada e mostra quem falta" },
         { id: "massa", icone: "massa", nome: "Defeso em Massa", dica: "Gera a declaração e junta os documentos de muitos pescadores de uma vez" },
       ] },
     ] },
