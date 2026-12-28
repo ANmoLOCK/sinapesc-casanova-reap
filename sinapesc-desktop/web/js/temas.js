@@ -10,7 +10,7 @@
     ["relevo", "Em relevo", "Papel com cartões saltados"],
     ["ouro", "Azul-noite e ouro", "Papel escuro com dourado"],
     ["linhas", "Só linhas", "Branco, sem cartões"],
-    ["lista", "Lista", "Ícone pequeno e nome ao lado"],
+    ["lista", "Lista", "Nome ao lado do ícone"],
     ["preto", "Preto", "Escuro, com fita de luz"],
     ["area", "Área de trabalho", "Parecido com o Windows"],
   ];

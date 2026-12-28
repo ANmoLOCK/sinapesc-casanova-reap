@@ -832,7 +832,7 @@ body { overflow: hidden; }
 /* ---- Aparência (Configurações) ---- */
 .temas { max-width: 720px; margin: 10px auto 14px; padding: 12px 14px; background: #fff; border: 1px solid var(--border); }
 .temas h2 { margin: 0; font-size: 15px; }
-.temas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+.temas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-items: start; margin-top: 10px; }
 .tema { font: inherit; text-align: left; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
 .tema img { display: block; width: 100%; height: auto; border-radius: 6px; outline: 1px solid var(--border); margin-bottom: 6px; }
 .tema:hover img { outline-color: var(--accent); }
