@@ -8,6 +8,7 @@ carrega. Nada é instalado, nenhum outro programa é aberto e nada vai para a in
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import dataclass
 from typing import Any, List, Tuple
 
@@ -47,12 +48,20 @@ def ler(conteudo: bytes, nome_arquivo: str) -> Tuple[List[List[Palavra]], str]:
             return linhas, "pdf"
         linhas, desloc = [], 0.0
         for pag in list(doc)[:2]:
-            escala = min(3.0, 2600 / max(pag.rect.width, pag.rect.height, 1))
+            escala = _escala(pag)
             pix = pag.get_pixmap(matrix=pymupdf.Matrix(escala, escala), alpha=False)
             for li in _ler_foto(pix.tobytes("png")):
                 linhas.append([Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc) for p in li])
             desloc += pix.height + 300
         return linhas, "foto"
+
+
+def _escala(pag: Any) -> float:
+    """Página escaneada sai do tamanho em que foi escaneada; ampliar vem depois, na leitura."""
+    lado = max(pag.rect.width, pag.rect.height, 1)
+    propria = max((i["width"] / max(i["bbox"][2] - i["bbox"][0], 1) for i in pag.get_image_info()
+                   if (i["bbox"][2] - i["bbox"][0]) > 0.5 * pag.rect.width), default=3.0)
+    return max(min(propria, 4000 / lado), 1.0)
 
 
 def _agrupar(palavras: List[Palavra]) -> List[List[Palavra]]:
@@ -85,26 +94,96 @@ def abrir_foto(conteudo: bytes) -> Any:
 
 
 def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
+    """Lê uma vez. Se faltar nome, CPF ou nascimento e a letra for miúda, endireita, amplia e lê de novo."""
     from PIL import Image
 
     img = abrir_foto(conteudo).convert("L")
     maior = max(img.size)
-    alvo = 2600 if maior > 2600 else 1800 if maior < 1200 else maior
-    if alvo != maior:
-        img = img.resize([max(1, round(v * alvo / maior)) for v in img.size], Image.LANCZOS)
-    img = _clarear(img)
-    melhor: List[List[Palavra]] = []
+    linhas, graus, torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
+    if _completo(linhas):
+        return linhas
+    leituras = [linhas]
+    img = img.rotate(graus + torto, Image.BICUBIC, expand=True, fillcolor=255) if graus or torto else img
+    for lado, nitido in dict.fromkeys((min(MAIOR_LADO, maior * vezes), nitido) for vezes, nitido in AMPLIAR):
+        palavras, _ = _ocr(_clarear(_nitidez(_ate(img, lado), lado / maior) if nitido else _ate(img, lado)))
+        leituras.append(_agrupar(palavras))
+        if _completo(leituras[-1]) or _completo(_juntar(leituras)):
+            break
+    return _juntar(leituras)
+
+
+# identidade escaneada em 150 dpi tem letra de 8 pontos; o leitor do Windows precisa de umas três vezes isso
+AMPLIAR = ((3, False), (3, True), (4, False), (4, True))
+MAIOR_LADO = 6500
+
+
+def _inclinacao(linha: List[Palavra]) -> List[float]:
+    """Graus que a linha sobe ou desce, medidos pela base das palavras das pontas. Vazio se a linha for curta."""
+    if len(linha) < 2:
+        return []
+    a, b = linha[0], linha[-1]
+    comprido = b.x0 - a.x0
+    if comprido < 8 * max(a.y1 - a.y0, 1):
+        return []
+    graus = math.degrees(math.atan2((b.y0 + b.y1 - a.y0 - a.y1) / 2, comprido))
+    return [graus] if abs(graus) < 12 else []
+
+
+def _ate(img: Any, lado: float) -> Any:
+    from PIL import Image
+
+    f = lado / max(img.size)
+    return img if abs(f - 1) < 0.02 else img.resize([max(1, round(v * f)) for v in img.size], Image.LANCZOS)
+
+
+def _nitidez(img: Any, vezes: float) -> Any:
+    from PIL import ImageFilter
+
+    return img.filter(ImageFilter.UnsharpMask(radius=1.1 * vezes, percent=130, threshold=2))
+
+
+def _em_pe(img: Any) -> Tuple[List[List[Palavra]], int, float]:
+    """(linhas, giro em graus, inclinação). Tenta as quatro posições: foto deitada ou de cabeça para baixo."""
+    melhor: Tuple[List[List[Palavra]], int, float] = ([], 0, 0.0)
     nota = -1
-    for graus in (0, 90, 270, 180):  # foto deitada ou de cabeça para baixo
-        buf = io.BytesIO()
-        (img.rotate(graus, expand=True) if graus else img).save(buf, "PNG")
-        linhas = _agrupar(_ocr_windows(buf.getvalue()))
+    for graus in (0, 90, 270, 180):
+        palavras, torto = _ocr(img.rotate(graus, expand=True) if graus else img)
+        linhas = _agrupar(palavras)
         pontos = _pontos(linhas)
         if pontos > nota:
-            melhor, nota = linhas, pontos
+            melhor, nota = (linhas, graus, torto), pontos
         if pontos >= 3:
             break
     return melhor
+
+
+def _ocr(img: Any) -> Tuple[List[Palavra], float]:
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return _ocr_windows(buf.getvalue())
+
+
+def _completo(linhas: List[List[Palavra]]) -> bool:
+    from controle.dados_documento import extrair
+
+    lido = extrair(linhas, nome="")
+    return bool(lido["cpfs"] and lido["nome"] and lido["nascimento"])
+
+
+def _juntar(leituras: List[List[List[Palavra]]]) -> List[List[Palavra]]:
+    """Todas as leituras, uma embaixo da outra, a mais completa primeiro: o que uma não leu, a outra completa."""
+    from controle.dados_documento import extrair
+
+    def nota(linhas: List[List[Palavra]]) -> tuple:
+        lido = extrair(linhas, nome="")
+        return (bool(lido["cpfs"]) + bool(lido["nascimento_certo"]) + bool(lido["nome"]), _pontos(linhas))
+
+    juntas: List[List[Palavra]] = []
+    desloc = 0.0
+    for linhas in sorted(leituras, key=nota, reverse=True):
+        juntas += [[Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc) for p in li] for li in linhas]
+        desloc += max((p.y1 for li in linhas for p in li), default=0) + 1000
+    return juntas
 
 
 def _clarear(img: Any) -> Any:
@@ -125,7 +204,8 @@ def _clarear(img: Any) -> Any:
     return img.point([max(0, min(255, round((t - baixo) * 255 / (alto - baixo)))) for t in range(256)])
 
 
-def _ocr_windows(png: bytes) -> List[Palavra]:
+def _ocr_windows(png: bytes) -> Tuple[List[Palavra], float]:
+    """(palavras, quantos graus girar para endireitar)."""
     from controle import winrt
 
     try:
@@ -137,11 +217,15 @@ def _ocr_windows(png: bytes) -> List[Palavra]:
             raise LeitorIndisponivel("O Windows está sem idioma com leitura de texto. Instale «Português (Brasil)» em Idioma.")
         res = winrt.esperar(winrt.metodo(t_motor, "RecognizeAsync", 1).Invoke(motor, winrt.args(winrt.imagem(png))), t_result)
         saida: List[Palavra] = []
+        inclinadas: List[float] = []
         for linha in res.Lines:
+            desta = []
             for w in linha.Words:
                 r = w.BoundingRect
-                saida.append(Palavra(str(w.Text), r.X, r.Y, r.X + r.Width, r.Y + r.Height))
-        return saida
+                desta.append(Palavra(str(w.Text), r.X, r.Y, r.X + r.Width, r.Y + r.Height))
+            saida += desta
+            inclinadas += _inclinacao(desta)
+        return saida, (sorted(inclinadas)[len(inclinadas) // 2] if len(inclinadas) >= 3 else 0.0)
     except LeitorIndisponivel:
         raise
     except winrt.WindowsSemRecurso as exc:
