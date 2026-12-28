@@ -117,6 +117,12 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "autoteste travou"; exit 1 }
           Get-Content autoteste.json -Encoding utf8
           if (Select-String -Path autoteste.json -Pattern '"ok": false' -Quiet) { exit 1 }
+          # o computador do sindicato pode não ter estes componentes da Microsoft; aqui eles já vêm no Windows
+          foreach ($d in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            $achou = Get-ChildItem dist\SinapescREAP\_internal -Recurse -Filter $d | Select-Object -First 1
+            Write-Host "componente $d : $($achou.VersionInfo.FileVersion)"
+            if (-not $achou) { Write-Error "faltou $d no pacote"; exit 1 }
+          }
 
       - name: Prepare release folder
         shell: pwsh

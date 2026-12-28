@@ -128,6 +128,13 @@ class Conferencia(unittest.TestCase):
         self.assertTrue(r["cpf_ok"])
         self.assertEqual(self.conf(self.lido(), nome="JOSE ARAUJO DA SILVA")["m"]["nome"][0], "igual")
 
+    def test_nome_quase_igual_pede_para_conferir(self) -> None:
+        def certo(lido, cadastro):
+            campos = dd.conferir(self.lido(nome=lido), cpf=CPF, nome=cadastro, rg="", nascimento="")["campos"]
+            return next(c["certo"] for c in campos if c["campo"] == "nome")
+        self.assertFalse(certo("JOSEFINA ARADO PEREIRA DA SILVA", "Josefina Araújo Pereira da Silva"))
+        self.assertTrue(certo("JOSEFINA PEREIRA DA SILVA", "Josefina Pereira da Silva"))
+
     def test_documento_de_outra_pessoa(self) -> None:
         r = self.conf(self.lido(cpfs=["52998224725"]))
         self.assertTrue(r["outra_pessoa"])
@@ -205,7 +212,8 @@ class InteligenciaArtificial(unittest.TestCase):
                 r = ler(conteudo, "x.pdf", cin.NOME)
                 print(f"cin {nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
                 self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, ""))
-                self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.95)
+                # uma letra pode sair trocada: o CPF é que diz de quem é, e o nome vai para a pessoa conferir
+                self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.85)
 
     def test_numero_com_duvida_e_descartado(self) -> None:
         def lido(txt, certeza):

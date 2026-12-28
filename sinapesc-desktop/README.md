@@ -52,6 +52,7 @@ Evita erros **429 / quota / rateLimitExceeded** (~60 writes/min).
 
 ```bash
 pip install -r requirements.txt
+pip install --no-deps rapidocr==3.10.1   # os modelos do leitor de documentos
 python main.py          # UI web (padrão)
 python main.py --tk     # Tkinter legado
 ```

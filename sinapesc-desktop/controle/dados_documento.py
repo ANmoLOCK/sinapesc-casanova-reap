@@ -225,7 +225,8 @@ def conferir(lido: Dict[str, Any], *, cpf: str, nome: str, rg: str, nascimento: 
             "marcar": estado == "falta" and certo and not outra, "certo": certo,
         })
 
-    por("nome", "Nome", nome, lido["nome"], parecido == 1.0)
+    # quase igual costuma ser letra trocada na leitura, e não erro do cadastro
+    por("nome", "Nome", nome, lido["nome"], parecido == 1.0, not 0.85 <= (parecido or 0) < 1)
     por("nascimento", "Data de nascimento", nascimento, lido["nascimento"], nascimento == lido["nascimento"], lido["nascimento_certo"])
     por("rg", "RG", rg, lido["rg"], bool(rg) and _digitos(rg) == _digitos(lido["rg"]))
     return {
