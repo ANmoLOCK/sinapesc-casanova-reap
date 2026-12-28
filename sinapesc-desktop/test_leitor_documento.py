@@ -156,6 +156,22 @@ class IdentidadeNova(unittest.TestCase):
         r = dd.extrair(self.linhas("Registro Geral - CPF / Personal Number", "111.444.778-35"), nome="", hoje=HOJE)
         self.assertEqual((r["cpfs"], r["rg"]), ([], ""))
 
+    def test_rg_da_identidade_nova_e_o_cpf_inteiro(self) -> None:
+        """O leitor às vezes põe um espaço no meio do número, e o RG saía sem os dois últimos."""
+        for num in ("111.444.777-35", "111.444.777 -35", "111.444.777- 35", "111.444 .777-35", "111.444.777 35"):
+            for titulo in ("Registro Geral - CPF / Personal Number", "Reglstro Geral -CPF/ Porsonal Number", "Redlstro Gerol - CPF / Personal Number"):
+                r = dd.extrair(self.linhas(titulo, num), nome="", hoje=HOJE)
+                self.assertEqual((r["cpfs"], r["rg"]), ([CPF], "111.444.777-35"), (titulo, num))
+            r = dd.extrair(self.linhas("REGISTRO GERAL", "CPF " + num), nome="", hoje=HOJE)
+            self.assertEqual((r["cpfs"], r["rg"]), ([CPF], ""), num)
+        r = dd.extrair(self.linhas("Registro Geral - CPF / Personal Number", "111.444.777 -35"), nome="", hoje=HOJE)
+        campos = dd.conferir(r, cpf=CPF, nome="X", rg="111.444.777-35", nascimento="")["campos"]
+        self.assertEqual([(c["campo"], c["estado"]) for c in campos], [("rg", "igual")])
+
+    def test_rg_antigo_continua(self) -> None:
+        r = dd.extrair(self.linhas("REGISTRO GERAL", "09.876.543-21", "CPF", "111.444.777 -35"), nome="", hoje=HOJE)
+        self.assertEqual((r["cpfs"], r["rg"]), ([CPF], "09.876.543-21"))
+
     def test_da_lido_como_oa(self) -> None:
         r = dd.extrair(self.linhas("Nome / Name", "JOSEFINA PEREIRA OA SILVA"), nome="", hoje=HOJE)
         self.assertEqual(r["nome"], "JOSEFINA PEREIRA DA SILVA")
@@ -211,7 +227,7 @@ class InteligenciaArtificial(unittest.TestCase):
                 t = time.time()
                 r = ler(conteudo, "x.pdf", cin.NOME)
                 print(f"cin {nome}: {time.time() - t:.1f}s {r}".encode("ascii", "replace").decode())
-                self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, ""))
+                self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, cin.CPF))
                 # uma letra pode sair trocada: o CPF é que diz de quem é, e o nome vai para a pessoa conferir
                 self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.85)
 

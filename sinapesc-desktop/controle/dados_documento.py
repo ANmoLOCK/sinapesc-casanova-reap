@@ -25,6 +25,8 @@ _CPF = re.compile(r"(?<![A-Z0-9])(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[.
 _TROCAS = str.maketrans("IL|O", "1110")
 _RG = re.compile(r"(?<![\d/])\d[\d.\-]{4,13}[\dX](?![\d/])")
 _FORMA_CPF = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}")
+# só a identidade nova (CIN) escreve assim: nela o registro geral é o próprio CPF
+_CIN = re.compile(r"GERAL\W{0,4}CPF|CPF\W{0,4}PERSONAL|PERSONAL NUMBER|CARD ISSUER")
 _ORGAO = re.compile(r"\b(SSP|SESP|SDS|SEJUSP|DETRAN|PC|IFP|SJS|PMBA)\b")
 
 
@@ -168,12 +170,16 @@ def _nome(trechos: List[Dict[str, Any]], cadastrado: str) -> str:
 
 
 def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
+    if any(_CIN.search(sem_acento(t["txt"])) for t in trechos):
+        return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}" if cpf else ""
+
     def achar(txt: str) -> str:
         limpo = _DATA.sub(" ", sem_acento(txt))
         for m in _RG.findall(re.sub(r"(?<=\d)[ ](?=\d)", "", limpo)):
-            if _FORMA_CPF.search(m):  # na identidade nova o registro geral é o CPF; mal lido, viraria um RG falso
+            # CPF mal lido, ou só um pedaço dele («111.444.777 -35»), viraria um RG falso
+            if _FORMA_CPF.search(m) or _digitos(m) in cpf:
                 continue
-            if 5 <= len(_digitos(m)) <= 11 and _digitos(m) != cpf and not cpf_valido(_digitos(m)):
+            if 5 <= len(_digitos(m)) <= 11 and not cpf_valido(_digitos(m)):
                 return m.strip(".-")
         return ""
 

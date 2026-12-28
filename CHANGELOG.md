@@ -6,6 +6,16 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.12] — 2026-12-28 — RG da identidade nova
+
+**Tag:** [`v2.1.0.12`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.12)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.12/SinapescREAP-Windows-v2.1.0.12.zip
+
+- Na identidade nova (CIN) o registro geral é o CPF: o RG agora vem com o CPF inteiro. Podia sair sem os dois últimos números e aparecer como «diferente»
+- Em qualquer documento, um pedaço do CPF não vira mais sugestão de RG
+
+---
+
 ## [v2.1.0.11] — 2026-12-28 — Abre do ZIP baixado, lê a identidade nova
 
 **Tag:** [`v2.1.0.11`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.11)  
