@@ -86,7 +86,7 @@ def normalize_cpf(value: Any) -> str:
             try:
                 digits = str(abs(int(round(float(sci)))))
                 from_number = True
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):  # «12e999» é infinito
                 digits = ""
         if not digits:
             visible = "".join(ch for ch in raw if ch.isdigit())

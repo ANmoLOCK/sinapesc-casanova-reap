@@ -34,6 +34,7 @@ Formato: mais recente primeiro.
 
 - Na Consulta RGP, o operador conseguia excluir sem o admin aprovar
 - Excluir no REAP deixava para trás o recadastramento, o Defeso, a Consulta RGP e o Informe Mensal
+- Uma célula de CPF com texto estranho, como «12e999», travava a leitura da planilha
 - Quem digitava na busca da tela inicial logo depois de entrar perdia o cursor quando os pedidos chegavam
 - O aviso de versão nova podia sumir da tela inicial nesse mesmo momento
 

@@ -754,7 +754,7 @@ def row_to_informe(row: Sequence[Any] | None) -> Optional[InformeMes]:
         return None
     try:
         dias = int(float(cells[8] or 0))
-    except ValueError:
+    except (ValueError, OverflowError):
         dias = 0
     return InformeMes(
         id=rid,

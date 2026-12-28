@@ -122,6 +122,8 @@ class Exclusao(Base):
         self.povoar(2)
         G.aba("REAP", "Pessoas").extend([["s1", "Sem Cpf Um", ""], ["s2", "Sem Cpf Dois", ""], ["s3", "Curto", "12"]])
         n = len(G.aba("REAP", "Pessoas"))
+        G.aba("REAP", "Pessoas").append(["s4", "Celula Estranha", "12e999"])  # travava a leitura inteira
+        n += 1
         self.excluir({"id_reap": "s1", "cpf": ""})
         self.assertEqual(len(G.aba("REAP", "Pessoas")), n - 1)
         self.assertFalse(self.api.excluir_pescadores(json.dumps({"alvos": [{"cpf": "", "id_reap": ""}, {"cpf": "12"}]}))["ok"])
