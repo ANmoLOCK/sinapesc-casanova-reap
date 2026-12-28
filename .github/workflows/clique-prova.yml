@@ -1,0 +1,28 @@
+name: Clique (prova)
+on:
+  push:
+    paths: [".github/workflows/clique-prova.yml", ".github/scripts/um-clique.py"]
+permissions:
+  contents: read
+jobs:
+  clique:
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ["2.1.0.5", "2.1.0.6", "2.1.0.7", "2.1.0.8", "2.1.0.9", "2.1.0.10", "2.1.0.11", "2.1.0.12"]
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          python -m pip install -q playwright
+          Invoke-WebRequest "https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v${{ matrix.v }}/SinapescREAP-Windows-v${{ matrix.v }}.zip" -OutFile p.zip
+          Expand-Archive p.zip instalado
+          $exe = (Get-ChildItem instalado -Recurse -Filter SinapescREAP*.exe | Select-Object -First 1).FullName
+          python .github/scripts/pacote-do-clique.py 2.1.0.13 clique
+          python -X utf8 .github/scripts/um-clique.py $exe clique
+          $r = $LASTEXITCODE
+          $p = Start-Process $exe -ArgumentList "--autoteste","$pwd\a.json" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Host "AUTOTESTE nao terminou" } else { Write-Host "AUTOTESTE $((Get-Content a.json -Raw -Encoding utf8) -replace '\s+',' ')" }
+          exit $r

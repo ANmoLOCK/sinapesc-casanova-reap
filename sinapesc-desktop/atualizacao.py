@@ -195,7 +195,8 @@ def verificar(buscar_texto: Callable[[str], str], instalada: Optional[str] = Non
     if not mais_nova(nova, atual):
         return {"ok": True, "tem_nova": False, "versao": atual}
     runtime_min = str(dados.get("runtime_min") or nova)
-    precisa_exe = mais_nova(runtime_min, instalada or versao_do_exe())
+    v_exe = instalada or versao_do_exe()
+    precisa_exe = bool(v_exe) and mais_nova(runtime_min, v_exe)  # sem saber a versão, o clique vale
     return {
         "ok": True,
         "tem_nova": True,

@@ -138,6 +138,32 @@ def _telas() -> str:
     return str(web_index_url())[-20:]
 
 
+def _modulos() -> str:
+    """Toda parte do programa abre? Pega o que uma tela nova usa e o .exe não tem."""
+    import importlib
+    import pkgutil
+
+    nomes = []
+    for pacote in ("controle", "sheets", "webapp"):
+        pasta = importlib.import_module(pacote).__path__
+        nomes += [m.name for m in pkgutil.walk_packages(pasta, pacote + ".")]
+    for nome in nomes:
+        importlib.import_module(nome)
+    if len(nomes) < 40:
+        raise AssertionError(f"só achei {len(nomes)} partes")
+    return f"{len(nomes)} partes"
+
+
+def _versao() -> str:
+    """Sem saber a própria versão, o .exe manda baixar o programa inteiro em vez de atualizar com um clique."""
+    import atualizacao
+
+    v = atualizacao.versao_do_exe()
+    if not v:
+        raise AssertionError("o .exe não sabe a própria versão")
+    return v
+
+
 def _janela() -> str:
     """As peças em .NET que abrem a janela. O teste com o ZIP baixado fica em .github/scripts/zip-baixado.ps1."""
     import webview.platforms.edgechromium  # noqa: F401
@@ -148,7 +174,7 @@ def _janela() -> str:
 
 TESTES: Dict[str, Callable[[], str]] = {
     "google": _google, "pdf": _pdf_ler, "pdf_montar": _pdf_tabelas_e_historia, "imagens": _imagens, "foto": _foto,
-    "planilhas": _planilhas, "telas": _telas, "leitor_ia": _leitor_ia,
+    "planilhas": _planilhas, "telas": _telas, "leitor_ia": _leitor_ia, "modulos": _modulos, "versao": _versao,
 }
 
 

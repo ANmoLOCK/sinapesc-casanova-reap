@@ -212,6 +212,22 @@ jobs:
           ../.github/scripts/zip-baixado.ps1 -Zip "$env:RUNNER_TEMP\baixado.zip" -Foto janela.png
           ../.github/scripts/zip-baixado.ps1 -Zip "$env:RUNNER_TEMP\baixado.zip" -Foto janela-protegida.png -SoLeitura
 
+      # pega o programa que está publicado hoje, clica em atualizar e vê se ele reabre com as telas novas
+      - name: Atualizar com um clique
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install -q playwright
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "SinapescREAP-Windows-*.zip" --dir "$env:RUNNER_TEMP\publicado"
+          Expand-Archive "$env:RUNNER_TEMP\publicado\*.zip" "$env:RUNNER_TEMP\instalado"
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\instalado" -Recurse -Filter SinapescREAP.exe | Select-Object -First 1).FullName
+          # «.1» no fim: vale também quando a versão de teste é igual à publicada
+          python ../.github/scripts/pacote-do-clique.py "$($env:VER.TrimStart('v')).1" "$env:RUNNER_TEMP\clique"
+          python -X utf8 ../.github/scripts/um-clique.py $exe "$env:RUNNER_TEMP\clique"
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item "$env:APPDATA\SinapescREAP\atualizacao" -Recurse -Force
+
       - name: Guardar as fotos da janela
         if: always()
         uses: actions/upload-artifact@v4
@@ -245,38 +261,8 @@ jobs:
         run: |
           awk -v t="## [$VER]" 'index($0, t) == 1 {on=1; next} on && /^(## |---)/ {exit} on' CHANGELOG.md > notas.md
           cat notas.md
-      - name: Pacote do miolo (atualizacao sem trocar o .exe)
-        run: |
-          app="${VER#v}"
-          # Piso: versao minima do .exe que roda este miolo. So sobe quando uma
-          # novidade exigir trocar o programa grande (nova biblioteca). Ate la,
-          # as atualizacoes trocam so o miolo, sem baixar .exe.
-          baseline="2.1.0.5"
-          cd sinapesc-desktop
-          # Miolo = so telas e regras (arquivos de texto leves). Sem .exe, sem deps.
-          python - "$app" "$baseline" <<'PY'
-          import json, sys
-          json.dump({"versao": sys.argv[1], "runtime_min": sys.argv[2]},
-                    open("bundle.json", "w", encoding="utf-8"))
-          PY
-          zip -r -q ../SinapescREAP-app.zip \
-            controle webapp sheets ui web assets bundle.json \
-            -x '*/__pycache__/*' '*.pyc' 'web/js/atualizacao.js.map'
-          cd ..
-          sha=$(sha256sum SinapescREAP-app.zip | cut -d' ' -f1)
-          url="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/SinapescREAP-app.zip"
-          python - "$app" "$sha" "$url" "$baseline" <<'PY'
-          import json, sys
-          versao, sha, url, baseline = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-          notas = open("notas.md", encoding="utf-8").read().strip()
-          json.dump(
-              {"versao": versao, "runtime_min": baseline, "sha256": sha, "url": url, "notas": notas},
-              open("atualizacao.json", "w", encoding="utf-8"),
-              ensure_ascii=False,
-          )
-          PY
-          echo "sha=$sha"
-          cat atualizacao.json
+      - name: Pacote do clique (atualizacao sem trocar o .exe)
+        run: python .github/scripts/pacote-do-clique.py "${VER#v}" . --notas notas.md
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

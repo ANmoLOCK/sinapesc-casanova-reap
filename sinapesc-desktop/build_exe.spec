@@ -6,7 +6,10 @@ from importlib.metadata import distribution
 
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("assets", "assets"), ("web", "web")]
+datas = [
+    ("assets", "assets"), ("web", "web"),
+    ("ui/theme.py", "ui"),  # é onde o .exe lê a própria versão; sem ele, o clique manda baixar o programa inteiro
+]
 binaries = []
 hiddenimports = [
     "google.oauth2.service_account",

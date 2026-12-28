@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import atualizacao as at
 
@@ -65,6 +67,31 @@ class Verificar(unittest.TestCase):
     def test_precisa_do_exe_completo_quando_runtime_e_maior(self) -> None:
         info = at.verificar(lambda _u: self._manifesto(runtime_min="2.2.0.0"), instalada="2.1.0.5")
         self.assertTrue(info["tem_nova"] and info["precisa_exe_completo"])
+
+    def test_o_que_sai_publicado_atualiza_com_um_clique(self) -> None:
+        """Os .exe até a v2.1.0.12 não sabem a própria versão (instalada=""): também têm de aceitar o clique."""
+        spec = importlib.util.spec_from_file_location("pacote", Path(__file__).resolve().parents[1] / ".github/scripts/pacote-do-clique.py")
+        pacote = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pacote)
+        base = Path(tempfile.mkdtemp())
+        pacote.montar("9.9.9.9", base)
+        manifesto = (base / "atualizacao.json").read_text(encoding="utf-8")
+        minimo = json.loads(manifesto)["runtime_min"]
+        for exe in ("", "2.1.0.5", "2.1.0.12"):
+            self.assertFalse(at.mais_nova(minimo, exe), exe)  # é a conta que os .exe antigos fazem
+            info = at.verificar(lambda _u: manifesto, instalada=exe)
+            self.assertTrue(info["tem_nova"] and not info["precisa_exe_completo"], exe)
+        res = at.instalar(info, lambda _u, destino, _p: Path(destino).write_bytes((base / "SinapescREAP-app.zip").read_bytes()), base=base / "pc")
+        self.assertEqual((res["ok"], res.get("versao")), (True, "9.9.9.9"))
+        self.assertTrue(at.aplicar_pendente(base / "pc"))
+        for exe in ("", "2.1.0.5", "2.1.0.12"):
+            self.assertIsNotNone(at.miolo_ativo(base / "pc", versao_exe=exe), exe)
+
+    def test_o_exe_leva_o_arquivo_da_propria_versao(self) -> None:
+        raiz = Path(__file__).resolve().parent
+        self.assertIn('("ui/theme.py", "ui")', (raiz / "build_exe.spec").read_text(encoding="utf-8"))
+        with mock.patch.object(at.sys, "frozen", True, create=True), mock.patch.object(at.sys, "_MEIPASS", str(raiz), create=True):
+            self.assertRegex(at.versao_do_exe(), r"^\d+(\.\d+)+$")
 
     def test_rede_falha_nao_quebra(self) -> None:
         def falha(_u):
