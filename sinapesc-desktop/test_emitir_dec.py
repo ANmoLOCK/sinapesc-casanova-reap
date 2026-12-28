@@ -145,13 +145,18 @@ class EmitirDecTest(unittest.TestCase):
         falsa.save(pasta / real.name, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="ABCDE-23456", owner_pw="x")
         dados = {"nome": "Ana Lima", "cpf": "10582575524", "quais": ["endereco", "filiacao"]}
         with mock.patch.object(dec, "assets_dir", lambda: pasta):
-            for codigo, assinada in (("", False), ("ERRADO", False), ("ABCDE-23456", True), (" abcde 23456 ", True)):
-                with mock.patch.object(dec, "load_config", lambda c=codigo: {dec.CHAVE_CODIGO: c}):
-                    saiu = fitz.open(dec.gerar_pdf(dados))
+            for codigo, assinada in (("", False), ("ABCDE-23456", True), (" abcde 23456 ", True)):
+                saiu = fitz.open(dec.gerar_pdf(dados, codigo=codigo))
                 self.assertFalse(saiu.needs_pass)
                 self.assertEqual("ASSINADO" in saiu[1].get_text(), assinada, codigo)
                 self.assertNotIn("ASSINADO", saiu[0].get_text())
                 self.assertIn("Ana Lima", saiu[1].get_text())
+
+    def test_codigo_velho_avisa_em_vez_de_sair_sem_assinatura(self) -> None:
+        from controle import emitir_dec as dec
+
+        with self.assertRaisesRegex(ValueError, "código novo"):
+            dec.gerar_pdf({"nome": "Ana", "cpf": "10582575524", "quais": ["filiacao"]}, codigo="ERRADO")
 
     def _cabe(self, page, campos) -> None:
         linhas = []

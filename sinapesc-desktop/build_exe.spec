@@ -80,6 +80,7 @@ hiddenimports = [
     "numpy",
     "controle.recadastramento",
     "sheets.recadastramento_service",
+    "sheets.liberacao_service",
     "controle.logo_leve",
     "webapp.consulta_rgp_ext",
     "pymupdf",

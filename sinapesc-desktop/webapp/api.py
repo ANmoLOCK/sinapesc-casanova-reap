@@ -261,6 +261,7 @@ class SinapescApi:
         self._recad_service: Any = None
         self._cadastro: Dict[str, Any] = {}  # CPFs de quem existe (tela inicial)
         self._massa: Dict[str, Any] = {}  # geração em andamento do Defeso em Massa
+        self._liberacao_service: Any = None
         self._assin: Dict[str, Any] = {}  # folhas assinadas abertas
         self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
@@ -510,7 +511,9 @@ class SinapescApi:
         except Exception:
             pass
         try:
-            self._sincronizar_config_geral(self._ensure_service(require_login=False).client)
+            client = self._ensure_service(require_login=False).client
+            if self._sincronizar_config_geral(client).get("filiacao_codigo") and self._pode_escrever:
+                self._gravar_config_geral(client, {"filiacao_codigo": ""})  # estava na planilha que o site público lê
         except Exception as exc:  # noqa: BLE001
             _log_erro_silencioso("config_geral", exc)
         return ok(**self._sessao_payload())
@@ -928,10 +931,10 @@ class SinapescApi:
             if "rubrica" in secoes:
                 from controle import emitir_dec as dec
 
-                self._require_escrita()
-                rubrica = dec.rubrica_presidente(load_config().get(dec.CHAVE_CODIGO))
+                codigo, permissao = self._autorizar_assinatura("ficha", str(data.get("cpf") or ""))
+                rubrica = dec.rubrica_presidente(codigo)
                 if rubrica is None:
-                    raise ValueError("A assinatura da presidente não está liberada. O admin libera em EmitirDec → Declaração de Filiação.")
+                    raise ValueError("O código da assinatura não abre a folha desta versão. O admin precisa colar o código novo.")
             ficha = self._ficha_tarrafa(str(data.get("cpf") or ""))
             nomes = {"rgp": "Consulta RGP", "reap": "Abrir REAP", "defeso": "Defeso Fácil", "informe": "Informe Mensal",
                      "recadastramento": "Recadastramento"}
@@ -956,6 +959,8 @@ class SinapescApi:
                 ficha, org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or ""),
                 logo_src=onde("logo.png"), rubrica=tinta("presidente.png"), assinatura=tinta("pescador.png"), imprimir=not pdf,
             )
+            if rubrica and permissao:
+                self._liberacao().usar(permissao)
             path = tf.pasta_fichas() / tf.nome_arquivo(ficha["nome"], "pdf" if pdf else "html")
             if pdf:
                 tf.gerar_pdf(pagina, path, imagens)
@@ -5424,24 +5429,172 @@ class SinapescApi:
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
 
-    def assinatura_filiacao(self, codigo: str = "") -> Dict[str, Any]:
-        """A Declaração de Filiação sai assinada pela presidente? Com o código, o admin libera para todos."""
-        from controle import emitir_dec as dec
+    # ---- quem imprime com a assinatura da presidente -----------------------
 
+    def _liberacao(self) -> Any:
+        from sheets.liberacao_service import LiberacaoService
+
+        client = self._ensure_defeso().client
+        if self._liberacao_service is None or self._liberacao_service.client is not client:
+            self._liberacao_service = LiberacaoService(client)
+        return self._liberacao_service
+
+    def _autorizar_assinatura(self, uso: str, cpf: str) -> tuple:
+        """(código da folha, o que autorizou). O admin não precisa de autorização; os outros, sempre."""
+        self._require_escrita()
+        svc = self._liberacao()
+        linhas = svc.linhas()
+        codigo = svc.codigo(linhas)
+        if not codigo:
+            raise ValueError("A assinatura da presidente não está ativada. O admin ativa em EmitirDec → Controle da assinatura.")
+        if self._pode_admin_usuarios:
+            return codigo, None
+        permissao = svc.autorizacao(linhas, self._admin_user, uso, only_digits(cpf))
+        if permissao is None:
+            raise ValueError("O admin ainda não liberou a assinatura da presidente para esta impressão.")
+        return codigo, permissao
+
+    def _liberacao_dict(self, x: Any) -> Dict[str, Any]:
+        from sheets.liberacao_service import USOS, hora_local
+
+        return {
+            "id": x.id, "tipo": x.tipo, "usuario": x.usuario, "uso": USOS.get(x.uso, ""), "nome": x.nome,
+            "cpf": format_cpf(x.cpf) if x.cpf else "", "estado": x.estado, "por": x.por,
+            "pedido_em": hora_local(x.criado_em), "vale_ate": hora_local(x.vale_ate),
+        }
+
+    def _tentar(self, fazer: Any) -> Dict[str, Any]:
         try:
-            self._revalidar_sessao()
+            return ok(fazer())
         except Exception as exc:  # noqa: BLE001
-            return err(str(exc))
-        if not str(codigo or "").strip():
-            return ok(assinada=dec.codigo_abre(load_config().get(dec.CHAVE_CODIGO)))
-        if not self._pode_admin_usuarios:
-            return err("Só o admin libera a assinatura da presidente.")
-        if not dec.codigo_abre(codigo):
-            return err("Código errado. Copie de novo, inteiro.")
-        falha = self._mudar_config_geral(
-            {dec.CHAVE_CODIGO: dec.normalize_codigo(codigo)}, "Liberou a assinatura da presidente na Declaração de Filiação."
-        )
-        return falha or ok(assinada=True)
+            return err(str(exc)[:240])
+
+    def assinatura_estado(self) -> Dict[str, Any]:
+        """ativa: o código abre a folha. livre: este usuário imprime sem pedir. ate: fim do prazo dele."""
+        def fazer():
+            from controle import emitir_dec as dec
+            from sheets.liberacao_service import hora_local
+
+            self._require_escrita()
+            svc = self._liberacao()
+            linhas = svc.linhas()
+            prazo = svc.prazo_de(linhas, self._admin_user)
+            return {
+                "ativa": dec.codigo_abre(svc.codigo(linhas)), "admin": bool(self._pode_admin_usuarios),
+                "livre": bool(self._pode_admin_usuarios or prazo), "ate": hora_local(prazo.vale_ate) if prazo else "",
+            }
+
+        return self._tentar(fazer)
+
+    def assinatura_codigo(self, codigo: str = "") -> Dict[str, Any]:
+        def fazer():
+            from controle import emitir_dec as dec
+
+            self._require_admin_usuarios()
+            if not dec.codigo_abre(codigo):
+                raise ValueError("Código errado. Copie de novo, inteiro.")
+            self._liberacao().guardar_codigo(dec.normalize_codigo(codigo), self._admin_user)
+            self._auditar_modulo("defeso", "assinatura_presidente", "Ativou a assinatura da presidente")
+            return {"ativa": True}
+
+        return self._tentar(fazer)
+
+    def liberacao_pedir(self, payload: Any = None) -> Dict[str, Any]:
+        """{uso, cpf, nome}: o operador pede ao admin."""
+        data = self._payload_dict(payload)
+
+        def fazer():
+            from sheets.liberacao_service import USOS
+
+            self._require_escrita()
+            uso, cpf, nome = str(data.get("uso") or ""), only_digits(str(data.get("cpf") or "")), display_nome(str(data.get("nome") or ""))
+            if uso not in USOS or len(cpf) != 11 or not nome:
+                raise ValueError("Informe o nome e o CPF do pescador.")
+            x = self._liberacao().pedir(self._admin_user, uso, cpf, nome)
+            if x.estado == "pendente":
+                self._auditar_modulo("defeso", "assinatura_presidente", f"Pediu {USOS[uso]} assinada pela presidente para {nome} (CPF {format_cpf(cpf)})", nome=nome)
+            return {"id": x.id, "estado": x.estado}
+
+        return self._tentar(fazer)
+
+    def liberacao_ver(self, id_: str = "") -> Dict[str, Any]:
+        """O operador na espera pergunta de poucos em poucos segundos: uma leitura só."""
+        def fazer():
+            if not self._logged_in:
+                raise ValueError("Faça login.")
+            return {"estado": self._liberacao().ver(str(id_), self._admin_user)}
+
+        return self._tentar(fazer)
+
+    def liberacao_cancelar(self, id_: str = "") -> Dict[str, Any]:
+        def fazer():
+            self._require_escrita()
+            self._liberacao().cancelar(str(id_), self._admin_user)
+            return {}
+
+        return self._tentar(fazer)
+
+    def liberacao_pendentes(self) -> Dict[str, Any]:
+        """Para o aviso na tela do admin."""
+        def fazer():
+            if not self._pode_admin_usuarios:
+                return {"ativa": False, "pendentes": []}
+            svc = self._liberacao()
+            linhas = svc.linhas()
+            return {"ativa": bool(svc.codigo(linhas)), "pendentes": [self._liberacao_dict(x) for x in svc.pendentes(linhas)]}
+
+        return self._tentar(fazer)
+
+    def liberacao_painel(self) -> Dict[str, Any]:
+        def fazer():
+            from controle import emitir_dec as dec
+
+            self._require_admin_usuarios()
+            svc = self._liberacao()
+            linhas = svc.linhas()
+            pend = svc.pendentes(linhas)
+            prazos = [x for x in linhas if x.tipo == "prazo" and svc.valendo(x)]
+            fora = {x.id for x in pend + prazos}
+            return {
+                "ativa": dec.codigo_abre(svc.codigo(linhas)),
+                "pendentes": [self._liberacao_dict(x) for x in pend], "prazos": [self._liberacao_dict(x) for x in prazos],
+                "historico": [self._liberacao_dict(x) for x in reversed(linhas) if x.tipo != "codigo" and x.id not in fora][:15],
+                "usuarios": [
+                    {"email": u.email, "nome": getattr(u, "nome", "") or u.email} for u in self._ensure_service().listar_usuarios()
+                    if u.ativo and not u.pode_admin_usuarios and u.pode_escrever
+                ],
+            }
+
+        return self._tentar(fazer)
+
+    def liberacao_decidir(self, payload: Any = None) -> Dict[str, Any]:
+        """{acao: liberar | recusar | encerrar, id} ou {acao: prazo, usuario, minutos, id?}."""
+        data = self._payload_dict(payload)
+
+        def fazer():
+            from sheets.liberacao_service import USOS
+
+            self._require_admin_usuarios()
+            svc, acao, id_, eu = self._liberacao(), str(data.get("acao") or ""), str(data.get("id") or ""), self._admin_user
+            if acao == "prazo":
+                usuario, minutos = usuarios_mod.normalizar_email(data.get("usuario")), int(data.get("minutos") or 0)
+                if self._ensure_service().obter_usuario_email(usuario) is None:
+                    raise ValueError("Usuário não encontrado.")
+                if id_:
+                    svc.trocar_por_prazo(id_, eu)
+                x = svc.abrir_prazo(usuario, minutos, eu)
+                feito = f"Liberou a assinatura da presidente para {usuario} até {self._liberacao_dict(x)['vale_ate']}"
+            elif acao == "encerrar":
+                feito = f"Encerrou a liberação da assinatura da presidente de {svc.encerrar(id_, eu).usuario}"
+            elif acao in ("liberar", "recusar"):
+                x = getattr(svc, acao)(id_, eu)
+                feito = f"{'Liberou' if acao == 'liberar' else 'Recusou'} {USOS.get(x.uso, '')} assinada pela presidente para {x.nome} (CPF {format_cpf(x.cpf)}), pedido de {x.usuario}"
+            else:
+                raise ValueError("Ação desconhecida.")
+            self._auditar_modulo("defeso", "assinatura_presidente", feito)
+            return {}
+
+        return self._tentar(fazer)
 
     def emitir_declaracao(self, payload: Any = None) -> Dict[str, Any]:
         """Preenche endereço e/ou filiação e abre o PDF no navegador."""
@@ -5452,7 +5605,16 @@ class SinapescApi:
             from controle.emitir_dec import ROTULOS_DEC, gerar_pdf, normalize_tamanho, quais_de
 
             tamanho = normalize_tamanho(data.get("tamanho"))
-            path = gerar_pdf(data, tamanho=tamanho)
+            codigo, permissao = "", None
+            if data.get("assinada") and "filiacao" in quais_de(data.get("quais")):
+                codigo, permissao = self._autorizar_assinatura("filiacao", str(data.get("cpf") or ""))
+            path = gerar_pdf(data, codigo=codigo, tamanho=tamanho)
+            if permissao:
+                try:
+                    self._liberacao().usar(permissao)
+                except Exception:
+                    path.unlink(missing_ok=True)  # sem anotar o uso, a folha assinada não sai
+                    raise
             try:
                 _abrir_no_navegador(path)
             except OSError as exc:
@@ -5463,7 +5625,7 @@ class SinapescApi:
                 self._auditar_modulo(
                     "emitir_dec",
                     "emitir_dec",
-                    f"Emitiu {' e '.join(tipos)} de {nome} (CPF {format_cpf(only_digits(data.get('cpf')))})",
+                    f"Emitiu {' e '.join(tipos)} de {nome} (CPF {format_cpf(only_digits(data.get('cpf')))}){', com a assinatura da presidente' if codigo else ''}",
                     nome=nome,
                 )
             return {

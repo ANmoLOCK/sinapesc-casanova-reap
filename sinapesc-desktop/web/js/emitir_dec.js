@@ -81,11 +81,13 @@
           </div>
         </div>
         <div class="modal-foot">
+          ${onAuditoria ? '<button type="button" class="btn btn-outline-dark" data-ed-controle="">Controle da assinatura</button>' : ""}
           ${onAuditoria ? `<button type="button" class="btn btn-outline-dark" data-ed-auditoria="">Auditoria</button>` : ""}
           <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
         </div>
       </div>`);
     if (!backdrop) return;
+    backdrop.querySelector("[data-ed-controle]")?.addEventListener("click", () => { backdrop.remove(); window.SinapescLiberacao.painel(); });
     backdrop.querySelector("[data-ed-auditoria]")?.addEventListener("click", () => {
       backdrop.remove();
       onAuditoria();
@@ -188,47 +190,21 @@
     backdrop.querySelector("#ed-nome")?.focus();
   }
 
-  /** A folha assinada pela presidente vem trancada no programa; o admin libera uma vez, para todos. */
+  /** Só sai assinada pela presidente com a caixa marcada; quem não é admin nem tem prazo aberto pede. */
   async function mostrarAssinatura(backdrop) {
     const el = backdrop.querySelector("#ed-assinatura");
-    const r = await window.sinapescApi("assinatura_filiacao").catch(() => null);
-    if (!el || !r || r.ok === false) return;
-    if (r.assinada) {
-      el.textContent = "✓ Já sai com a assinatura da presidente.";
-      return;
-    }
-    el.textContent = "Sai sem a assinatura da presidente. ";
-    if (!onAuditoria) return;
-    el.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-outline-dark btn-sm" id="ed-liberar">Liberar assinatura</button>');
-    el.querySelector("#ed-liberar").addEventListener("click", () => liberarAssinatura(() => mostrarAssinatura(backdrop)));
-  }
-
-  function liberarAssinatura(depois) {
-    const m = modal(`
-      <div class="modal">
-        <div class="modal-head">Assinatura da presidente</div>
-        <div class="modal-body">
-          <p class="ed-hint">Cole o código uma vez. Vale para todos os computadores.</p>
-          ${campo("ed-codigo", "Código", "", 'autocomplete="off" spellcheck="false" maxlength="40"')}
-        </div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
-          <button type="button" class="btn btn-primary" id="ed-codigo-ok">Liberar para todos</button>
-        </div>
-      </div>`);
-    const bt = m.querySelector("#ed-codigo-ok");
-    bt.addEventListener("click", async () => {
-      const codigo = val(m, "ed-codigo");
-      if (!codigo) { toast("Cole o código."); return; }
-      bt.disabled = true;
-      const r = await window.sinapescApi("assinatura_filiacao", codigo).catch((e) => ({ ok: false, error: String(e) }));
-      bt.disabled = false;
-      if (r.ok === false) { toast(r.error); return; }
-      m.remove();
-      toast("Assinatura liberada para todos os computadores.");
-      depois();
-    });
-    m.querySelector("#ed-codigo").focus();
+    const e = await window.SinapescLiberacao.estado();
+    if (!el || !e) return;
+    const controle = e.admin ? ' <button type="button" class="btn btn-outline-dark btn-sm" id="ed-controle">Controle da assinatura</button>' : "";
+    el.innerHTML = e.ativa
+      ? `<label class="ed-assinada"><input type="checkbox" id="ed-assinada" ${e.livre ? "checked" : ""} /> Com a assinatura da presidente</label>${e.livre ? "" : " (o admin precisa liberar)"}${e.ate ? ` (liberado até ${esc(e.ate)})` : ""}${controle}`
+      : `Sai sem a assinatura da presidente.${controle}`;
+    const bt = backdrop.querySelector("#ed-gerar");
+    const caixa = el.querySelector("#ed-assinada");
+    const rotulo = () => { bt.textContent = caixa?.checked && !e.livre ? "Pedir e gerar PDF" : "Gerar PDF"; };
+    caixa?.addEventListener("change", rotulo);
+    rotulo();
+    el.querySelector("#ed-controle")?.addEventListener("click", () => window.SinapescLiberacao.painel());
   }
 
   let aguardando = null;
@@ -268,10 +244,15 @@
       Object.assign(payload, {
         residente: val(backdrop, "ed-residente"),
         data_filiacao: val(backdrop, "ed-filiacao"),
+        assinada: Boolean(backdrop.querySelector("#ed-assinada")?.checked),
       });
     }
     const btn = backdrop.querySelector("#ed-gerar");
     if (btn) btn.disabled = true;
+    if (payload.assinada && !(await window.SinapescLiberacao.garantir("filiacao", payload.cpf, nome))) {
+      if (btn) btn.disabled = false;
+      return;
+    }
     try {
       if (!window.pywebview || !window.pywebview.api) {
         toast("API Python indisponível.");

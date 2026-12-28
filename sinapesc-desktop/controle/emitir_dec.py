@@ -12,7 +12,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from config import load_config
 from controle.defeso import pasta_declaracoes
 from controle.defeso_declaracao import MIN_CORPO, PEN_BLUE, _encaixe
 from ui.formatters import format_cpf, only_digits
@@ -35,7 +34,6 @@ MESES = (
 FONTE = "LiberationSans-Regular.ttf"  # a Arial, em arquivo de mesma medida e licença livre
 TAMANHOS = (10, 11, 12, 13, 14, 15, 16)
 TAMANHO_PADRAO = 13
-CHAVE_CODIGO = "filiacao_codigo"  # na configuração que vale para todos (aba Config da planilha)
 
 # (x0, palpite da linha, x1). A base é ajustada no traço real.
 # Local, dia, mês e ano ficam em branco para preencher à mão.
@@ -78,7 +76,8 @@ def assets_dir() -> Path:
 def _abrir_assinada(fitz: Any, codigo: Any) -> Any:
     """A folha com a assinatura da presidente, ou None se o código não abrir.
 
-    O programa é público, então ela vem trancada (AES-256). O código fica na planilha do sindicato.
+    O programa é público, então ela vem trancada (AES-256). O código fica na planilha do Defeso
+    e só é lido na hora de imprimir (``sheets/liberacao_service.py``).
     """
     caminho = assets_dir() / "declaracao-filiacao-assinada.pdf"
     codigo = normalize_codigo(codigo)
@@ -289,9 +288,10 @@ def gerar_pdf(
     payload: Dict[str, Any],
     *,
     quais: Optional[Iterable[str]] = None,
+    codigo: str = "",
     tamanho: Any = None,
 ) -> Path:
-    """Gera um PDF (1 ou 2 páginas) e devolve o caminho."""
+    """Gera um PDF (1 ou 2 páginas) e devolve o caminho. Com o ``codigo``, a filiação sai assinada pela presidente."""
     try:
         import pymupdf as fitz
     except ImportError as exc:  # pragma: no cover
@@ -313,7 +313,9 @@ def gerar_pdf(
         caminho, campos = modelos[chave]
         if not caminho.is_file():
             raise ValueError(f"Modelo da declaração não encontrado: {caminho.name}")
-        doc = _abrir_assinada(fitz, load_config().get(CHAVE_CODIGO)) if chave == "filiacao" else None
+        doc = _abrir_assinada(fitz, codigo) if chave == "filiacao" and codigo else None
+        if doc is None and chave == "filiacao" and codigo:
+            raise ValueError("O código da assinatura não abre a folha desta versão. O admin precisa colar o código novo.")
         doc = doc or fitz.open(caminho)
         _preencher(doc[0], fitz, campos, valores, float(tam))
         saida.insert_pdf(doc)

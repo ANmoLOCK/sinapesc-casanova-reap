@@ -215,8 +215,8 @@ class NoPrograma(Base):
         self.api.imprimir_tarrafa({"cpf": CPF, "secoes": secoes, "formato": "pdf"})
         op, r = self.ev[-1]
         self.assertFalse(r["ok"])
-        self.assertIn("não está liberada", r["error"])
-        with mock.patch.object(dec, "rubrica_presidente", lambda _c: png()):
+        self.assertIn("não está ativada", r["error"])
+        with mock.patch.object(dec, "rubrica_presidente", lambda _c: png()), mock.patch.object(self.api, "_autorizar_assinatura", lambda *_: ("X", None)):
             self.vistos = set(range(len(self.ev)))
             self.api.imprimir_tarrafa({"cpf": CPF, "secoes": secoes, "formato": "pdf"})
             doc = pymupdf.open(self.espera("tarrafa_impressa")["path"])

@@ -6,7 +6,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import config as cfgmod
 from controle import informe_mensal as im
@@ -98,22 +97,6 @@ class DoisComputadores(unittest.TestCase):
         cfg = cfgmod.load_config()
         self.assertEqual(cfg["defeso_declaracao_fonte"], "padrao")
         self.assertEqual(cfg["defeso_atalhos_emails"][0], "a@b.com")
-
-    def test_assinatura_da_presidente_vale_para_todos(self) -> None:
-        from controle import emitir_dec as dec
-
-        with mock.patch.object(dec, "codigo_abre", lambda c: dec.normalize_codigo(c) == "ABCDE-23456"):
-            self.assertFalse(self.api.assinatura_filiacao()["assinada"])
-            self.api._pode_admin_usuarios = False
-            self.assertIn("Só o admin", self.api.assinatura_filiacao("ABCDE-23456")["error"])
-            self.api._pode_admin_usuarios = True
-            self.assertIn("errado", self.api.assinatura_filiacao("ZZZZZ-23456")["error"])
-            self.assertEqual(ConfigGeral(self.cli).ler(), {})
-            self.assertTrue(self.api.assinatura_filiacao(" abcde 23456 ")["assinada"])
-            self.usar("b")
-            self.api._renovar_config_geral()  # o que o login faz
-            self.api._pode_admin_usuarios = False
-            self.assertTrue(self.api.assinatura_filiacao()["assinada"])
 
     def test_configuracoes_site_vai_e_pasta_senha_nao(self) -> None:
         segredo = {"admin_password": "segredo1", "defeso_anexos_dir": "", "spreadsheet_id": "SHEET"}

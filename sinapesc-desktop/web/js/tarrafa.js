@@ -111,6 +111,7 @@
   function abrirFicha(cpf, manterAba, deNovo) {
     S.cpf = cpf;
     S.ficha = null;
+    S.vendoRubrica = false;
     S.erro = "";
     if (!manterAba) S.aba = "painel";
     render();
@@ -287,7 +288,7 @@
     const pres = window.sinapescPresidente ? window.sinapescPresidente() : "";
     const permitidas = SECOES.filter(([id]) => ({ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id] ? S.ficha.modulos[{ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id]] !== false : true));
     return `<div class="tf-impr"><div class="tf-card"><h3>O que entra na ficha</h3>
-        ${permitidas.map(([id, rot]) => { const nao = id === "rubrica" && !S.rubrica; return `<label class="tf-op"><input type="checkbox" data-tf-sec="${id}" ${m.has(id) && !nao ? "checked" : ""} ${nao ? "disabled" : ""} /> ${rot}${nao && S.rubrica === false ? " <small>(o admin libera em EmitirDec → Filiação)</small>" : ""}</label>`; }).join("")}
+        ${permitidas.map(([id, rot]) => { const nao = id === "rubrica" && !S.rubrica; return `<label class="tf-op"><input type="checkbox" data-tf-sec="${id}" ${m.has(id) && !nao ? "checked" : ""} ${nao ? "disabled" : ""} /> ${rot}${nao && S.rubrica === false ? " <small>(não ativada)</small>" : ""}${id === "rubrica" && S.rubrica && !S.livre ? " <small>(o admin precisa liberar)</small>" : ""}</label>`; }).join("")}
         ${!pres && window.sinapescIsAdmin && window.sinapescIsAdmin() ? `<p class="page-sub">Para o nome da presidente sair impresso, preencha em Configurações.</p>` : ""}
         <button type="button" class="btn btn-primary btn-sm" data-tf-imprimir="html" ${S.imprimindo ? "disabled" : ""}>Abrir para imprimir</button>
         <button type="button" class="btn btn-outline-dark btn-sm" data-tf-imprimir="pdf" ${S.imprimindo ? "disabled" : ""}>Salvar em PDF</button></div>
@@ -326,11 +327,15 @@
         if (r && r.ok === false) toast(r.error, 6000);
       }
     });
-    if (S.aba === "imprimir" && !S.rubrica && (window.sinapescPode || {}).escrever) api("assinatura_filiacao").then((r) => {
-      const antes = S.rubrica;
-      S.rubrica = Boolean(r && r.ok && r.assinada);
-      if (antes !== S.rubrica && naTela() && S.ficha && S.aba === "imprimir") telaFicha();
-    }).catch(() => {});
+    if (S.aba === "imprimir" && !S.vendoRubrica && (window.sinapescPode || {}).escrever) {
+      S.vendoRubrica = true; // pergunta uma vez por ficha aberta
+      window.SinapescLiberacao.estado().then((e) => {
+        const antes = `${S.rubrica}${S.livre}`;
+        S.rubrica = Boolean(e && e.ativa);
+        S.livre = Boolean(e && e.livre);
+        if (antes !== `${S.rubrica}${S.livre}` && naTela() && S.ficha && S.aba === "imprimir") telaFicha();
+      });
+    }
     document.querySelector("#tf-foto")?.addEventListener("click", () => window.SinapescFoto.ver(f.nome, f.foto));
     document.querySelectorAll("[data-tf-aba]").forEach((b) => b.addEventListener("click", () => { S.aba = b.dataset.tfAba; telaFicha(); }));
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
@@ -344,6 +349,7 @@
     }));
     document.querySelectorAll("[data-tf-imprimir]").forEach((b) => b.addEventListener("click", async () => {
       const secoes = marcadasNaTela();
+      if (secoes.includes("rubrica") && !(await window.SinapescLiberacao.garantir("ficha", f.cpf, f.nome))) return;
       S.imprimindo = true;
       document.querySelectorAll("[data-tf-imprimir]").forEach((x) => { x.disabled = true; });
       let r;

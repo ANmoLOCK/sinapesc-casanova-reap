@@ -6,6 +6,18 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.16] — 2026-12-28 — Controle da assinatura da presidente
+
+**Tag:** [`v2.1.0.16`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.16)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.16/SinapescREAP-Windows-v2.1.0.16.zip
+
+- Declaração de Filiação e Ficha só saem assinadas pela presidente com a liberação do admin. O operador pede e espera; quando o admin libera, a impressão abre sozinha
+- O pedido aparece em qualquer tela do admin: Liberar, Liberar por 1 hora ou Recusar. Cada pedido liberado vale uma impressão daquele pescador
+- Em EmitirDec → Controle da assinatura, o admin libera um operador de 30 minutos a 12 horas, encerra antes e vê os últimos usos. O prazo segue a hora da internet, não a do computador
+- O código da assinatura mudou de lugar e foi trocado: o admin precisa ativar de novo, com o código novo
+
+---
+
 ## [v2.1.0.15] — 2026-12-28 — Preço e município no Informe Mensal
 
 **Tag:** [`v2.1.0.15`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.15)  

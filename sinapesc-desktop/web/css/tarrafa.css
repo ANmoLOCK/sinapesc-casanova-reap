@@ -191,3 +191,22 @@
 .tf-assina img { max-height: 46px; max-width: 80%; margin: -50px auto 2px; display: block; }
 .tf-assina i { display: block; margin-top: -26px; margin-bottom: 11px; font-size: 11px; color: #1B3FA0; }
 @media (max-width: 900px) { .sb-item.as-item { grid-template-columns: 20px 160px 1fr; } }
+
+/* Liberação da assinatura da presidente */
+#lb-avisos { position: fixed; left: 16px; bottom: 74px; width: min(360px, calc(100vw - 32px)); z-index: 900; display: grid; gap: 8px; }
+.lb-pedido { background: #fff; border: 1px solid #C9D6DE; border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 22px rgba(10, 47, 82, .18); font-size: 13.5px; margin-bottom: 6px; }
+#lb-pend .lb-pedido { box-shadow: none; }
+.lb-pedido small, .lb-lista small { display: block; color: #5B6B7C; font-size: 12.5px; margin-top: 2px; }
+.lb-bts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lb-espera { text-align: center; }
+.lb-giro { display: inline-block; width: 30px; height: 30px; border: 3px solid #D5E0E8; border-top-color: var(--accent); border-radius: 50%; animation: lb-gira 1s linear infinite; }
+@keyframes lb-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lb-giro { animation-duration: 6s; } }
+.lb-painel h4 { margin: 16px 0 6px; }
+.lb-linha { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lb-linha select, .lb-linha input { flex: 1; min-width: 0; margin: 0; }
+.lb-linha .btn { flex: none; }
+.lb-lista { list-style: none; margin: 0; padding: 0; }
+.lb-lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #E4ECF1; font-size: 13.5px; }
+.modal-body label.ed-assinada { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: inherit; }
+.ed-assinada input { width: auto; margin: 0; }
