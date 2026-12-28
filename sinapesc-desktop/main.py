@@ -22,6 +22,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+import desbloqueio
+
+try:
+    desbloqueio.liberar_este_programa()
+except Exception:  # noqa: BLE001 — nunca pode impedir o programa de abrir
+    pass
+
+
 def _ativar_miolo_atualizado() -> None:
     """Carrega o miolo baixado (telas/regras) no lugar do que vem no .exe.
 
@@ -88,7 +96,11 @@ def main() -> None:
 
     from webapp.launcher import run_web_app
 
-    run_web_app()
+    try:
+        run_web_app()
+    except Exception as exc:  # noqa: BLE001
+        if not desbloqueio.explicar(exc):
+            raise
 
 
 if __name__ == "__main__":

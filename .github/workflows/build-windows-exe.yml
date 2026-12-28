@@ -196,6 +196,22 @@ jobs:
           $ver = $env:VER
           Compress-Archive -Path release\* -DestinationPath "SinapescREAP-Windows-$ver.zip" -Force
 
+      # abre o programa do jeito que a pessoa abre: ZIP baixado, extraído pelo Explorer. Não abriu, não publica
+      - name: Abrir a partir do ZIP baixado
+        shell: pwsh
+        run: |
+          Copy-Item "SinapescREAP-Windows-$env:VER.zip" "$env:RUNNER_TEMP\baixado.zip"
+          ../.github/scripts/zip-baixado.ps1 -Zip "$env:RUNNER_TEMP\baixado.zip" -Foto janela.png
+          ../.github/scripts/zip-baixado.ps1 -Zip "$env:RUNNER_TEMP\baixado.zip" -Foto janela-protegida.png -SoLeitura
+
+      - name: Guardar as fotos da janela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-da-janela
+          path: sinapesc-desktop/janela*.png
+          if-no-files-found: ignore
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

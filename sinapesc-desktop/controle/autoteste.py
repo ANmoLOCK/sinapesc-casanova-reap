@@ -125,6 +125,14 @@ def _telas() -> str:
     return str(web_index_url())[-20:]
 
 
+def _janela() -> str:
+    """As peças em .NET que abrem a janela. O teste com o ZIP baixado fica em .github/scripts/zip-baixado.ps1."""
+    import webview.platforms.edgechromium  # noqa: F401
+    import webview.platforms.winforms  # noqa: F401
+
+    return ".NET ok"
+
+
 TESTES: Dict[str, Callable[[], str]] = {
     "google": _google, "pdf": _pdf_ler, "pdf_montar": _pdf_tabelas_e_historia, "imagens": _imagens, "foto": _foto,
     "planilhas": _planilhas, "telas": _telas,
@@ -135,6 +143,7 @@ def rodar(destino: str) -> int:
     testes = dict(TESTES)
     if sys.platform == "win32":
         testes["leitor_windows"] = _leitor_windows
+        testes["janela"] = _janela
     saida: Dict[str, Any] = {}
     for nome, fazer in testes.items():
         t = time.time()

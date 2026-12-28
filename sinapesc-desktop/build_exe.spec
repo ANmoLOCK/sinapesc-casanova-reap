@@ -155,5 +155,8 @@ opcoes = dict(
 if em_pasta:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **opcoes)
     COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="SinapescREAP")
+    # deixa o .NET carregar as peças da janela mesmo com a marca «veio da internet» (ver desbloqueio.py)
+    with open(os.path.join(DISTPATH, "SinapescREAP", "SinapescREAP.exe.config"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <runtime>\n    <loadFromRemoteSources enabled="true" />\n  </runtime>\n</configuration>\n')
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], runtime_tmpdir=None, **opcoes)
