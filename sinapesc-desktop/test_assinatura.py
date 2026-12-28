@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import tempfile
 import time
 import unittest
@@ -94,7 +95,7 @@ class Captura(unittest.TestCase):
         cls.pdfs = {"defeso": preencher_pdf(ficha, destino=cls.dir / "d.pdf")}
         dados = {"nome": "Maria Exemplo da Silva", "cpf": CPF, "rg": "1234567"}
         for t in ("endereco", "filiacao"):
-            cls.pdfs[t] = dec.gerar_pdf({**dados, "quais": [t]}).rename(cls.dir / f"{t}.pdf")
+            cls.pdfs[t] = Path(shutil.move(dec.gerar_pdf({**dados, "quais": [t]}), cls.dir / f"{t}.pdf"))
 
     def ler(self, tipo: str, **kw) -> a.Achada:
         arq = self.dir / "folha.jpg"
