@@ -6,6 +6,18 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.13] — 2026-12-28 — O clique que atualiza
+
+**Tag:** [`v2.1.0.13`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.13)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.13/SinapescREAP-Windows-v2.1.0.13.zip
+
+- A atualização com um clique funciona: baixa, fecha e reabre sozinho na versão nova. Desde a v2.1.0.5 o programa não sabia a própria versão e mandava baixar tudo pelo site
+- Vale para os programas já instalados: não precisa baixar o ZIP para o clique passar a funcionar
+- O aviso de versão nova não aparece mais para quem já está nela
+- Antes de publicar, um teste abre o programa publicado, clica em atualizar e confere se ele reabre na versão nova. Depois de publicar, repete com a atualização de verdade
+
+---
+
 ## [v2.1.0.12] — 2026-12-28 — RG da identidade nova
 
 **Tag:** [`v2.1.0.12`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.12)  

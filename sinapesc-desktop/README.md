@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.12** — RG da identidade nova com o CPF inteiro. Abre direto do ZIP baixado e lê a identidade nova (CIN) com um leitor por inteligência artificial, dentro do computador.
+**v2.1.0.13** — Atualização com um clique funcionando. Abre direto do ZIP baixado e lê a identidade nova (CIN) com um leitor por inteligência artificial, dentro do computador.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.12.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.12/SinapescREAP-Windows-v2.1.0.12.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.13.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.13/SinapescREAP-Windows-v2.1.0.13.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -69,7 +69,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.12.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.12/SinapescREAP-Windows-v2.1.0.12.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.13.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.13/SinapescREAP-Windows-v2.1.0.13.zip)
 
 ## Estrutura
 
