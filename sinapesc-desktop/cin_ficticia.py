@@ -27,13 +27,31 @@ FRENTE_E_VERSO = [
 ]
 
 
+# largura que cada texto ocupa na identidade de verdade: a letra é tão apertada que uma encosta na outra
+_LARGURA = {NOME: 176, CPF: 115, NASC: 62, "07/03/2035": 62, "27/02/2025": 62, "CASA NOVA, BA": 76, "SALVADOR/BA": 67, "SSP/BA": 33,
+            "MARIA ARAÚJO PEREIRA": 109, "ANTÔNIO PEREIRA DA SILVA": 131, "REPÚBLICA FEDERATIVA DO BRASIL": 310, "GOVERNO FEDERAL": 137,
+            "Registro Geral - CPF / Personal Number": 171, "Data de Nascimento / Date of Birth": 146, "Nome / Name": 58,
+            "Nome Social / Social Name": 115, "Naturalidade / Place of Birth": 117, "Nacionalidade / Nationality": 111, "Validade / Expiry": 72}
+
+
+TINTA = 2  # o escâner engrossa a letra
+
+
+def _escrever(dr: ImageDraw.ImageDraw, x: float, y: float, txt: str, fonte: ImageFont.FreeTypeFont, cor: tuple, largura: float, tinta: int) -> None:
+    natural = sum(fonte.getlength(c) for c in txt)
+    aperto = min(0.0, (largura - natural) / max(len(txt) - 1, 1)) if largura else 0.0
+    for c in txt:
+        dr.text((x, y), c, fill=cor, font=fonte, anchor="ls", stroke_width=tinta, stroke_fill=cor)
+        x += fonte.getlength(c) + aperto
+
+
 def _fonte(altura: float, negrito: int) -> ImageFont.FreeTypeFont:
     win = sys.platform == "win32"
     nome = ("C:/Windows/Fonts/tahomabd.ttf" if negrito else "C:/Windows/Fonts/arial.ttf") if win else ("DejaVuSans-Bold.ttf" if negrito else "DejaVuSans.ttf")
     return ImageFont.truetype(nome, round(altura / 0.727))
 
 
-def escaneada(*, dpi: int = 150, borrao: float = 0.55, qualidade: int = 62, torto: float = 0.6) -> Image.Image:
+def escaneada(*, dpi: int = 150, borrao: float = 0.6, qualidade: int = 75, torto: float = 0.6) -> Image.Image:
     z = 6
     img = Image.new("RGB", (1240 * z, 441 * z), (255, 255, 255))
     dr = ImageDraw.Draw(img)
@@ -47,13 +65,24 @@ def escaneada(*, dpi: int = 150, borrao: float = 0.55, qualidade: int = 62, tort
     dr.rectangle([1125 * z, 0, 1240 * z, 441 * z], fill="white")
     dr.rectangle([180 * z, 170 * z, 298 * z, 318 * z], fill=(200, 180, 165))
     for x, y, alt, neg, txt in FRENTE_E_VERSO:
-        dr.text((x * z, y * z), txt, fill=(92, 96, 98) if neg else (108, 114, 116), font=_fonte(alt * z, neg), anchor="ls")
+        cor = (88, 90, 96) if neg else (100, 104, 108)
+        _escrever(dr, x * z, y * z, txt, _fonte(alt * z, neg), cor, _LARGURA.get(txt, 0) * z, TINTA)
     img = img.rotate(-torto, Image.BICUBIC, fillcolor="white").resize((round(1240 * dpi / 150), round(441 * dpi / 150)), Image.BOX)
     img = img.filter(ImageFilter.GaussianBlur(borrao * dpi / 150))
-    a = np.asarray(img).astype(float) + np.random.default_rng(3).normal(0, 3.5, (*img.size[::-1], 3))
+    a = np.asarray(img).astype(float)
+    desvio = round(dpi / 150)  # as três cores do escâner não caem no mesmo lugar: a letra ganha sombra
+    a[..., 0], a[..., 2] = np.roll(a[..., 0], desvio, 1), np.roll(a[..., 2], -desvio, 1)
+    a += np.random.default_rng(3).normal(0, 3.5, a.shape)
     b = io.BytesIO()
     Image.fromarray(np.clip(a, 0, 255).astype("uint8")).save(b, "JPEG", quality=qualidade)
     return Image.open(io.BytesIO(b.getvalue()))
+
+
+def folha_a4(img: Image.Image, dpi: int) -> Image.Image:
+    """A identidade no meio de uma folha A4 inteira, como sai do escâner de mesa."""
+    a4 = Image.new("RGB", (round(8.27 * dpi), round(11.69 * dpi)), "white")
+    a4.paste(img, (0, round(1.2 * dpi)))
+    return a4
 
 
 def pdf(img: Image.Image, folha: Tuple[float, float] = (595.2, 211.7)) -> bytes:
