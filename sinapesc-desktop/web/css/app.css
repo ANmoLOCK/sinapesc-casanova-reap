@@ -44,7 +44,7 @@ body { overflow: hidden; }
 }
 
 /* ---- Header (compacto) ---- */
-.header { background: var(--primary); flex-shrink: 0; }
+.header { background: var(--topo, var(--primary)); flex-shrink: 0; }
 
 .header-top {
   display: flex;
@@ -132,7 +132,7 @@ body { overflow: hidden; }
 }
 
 /* ---- Tabs ---- */
-.tab-bar { background: var(--nav-mid); }
+.tab-bar { background: var(--topo-abas, var(--nav-mid)); }
 
 .tab-inner {
   display: flex;
@@ -591,30 +591,6 @@ body { overflow: hidden; }
 
 .hero-tag { font-size: 12px; color: #8EB0C9; }
 
-.home-cards {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.home-card {
-  border: 1px solid var(--border);
-  background: #fff;
-  padding: 14px 16px;
-}
-
-.home-card h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
-}
-
-.home-card p {
-  margin: 0 0 12px;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
 .tip-box {
   margin-top: 12px;
   padding: 8px 12px;
@@ -827,46 +803,44 @@ body { overflow: hidden; }
 
 .site-box p { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 
-/* ---- Footer ---- */
+/* ---- Footer: igual em todas as telas; as cores vêm do tema ---- */
 .footer {
-  background: #fff;
-  border-top: 1px solid var(--border-soft);
+  background: var(--rodape, #fff);
+  border-top: 1px solid var(--rodape-linha, var(--border-soft));
+  color: var(--rodape-texto, var(--muted));
   font-size: 12px;
-  color: var(--muted);
   flex-shrink: 0;
 }
-
 .footer-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 20px;
+  gap: 0 24px;
   width: 100%;
   max-width: var(--page-width);
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.footer-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-
-.footer-right {
-  font-family: var(--font-display);
-  font-weight: 700;
-  color: var(--primary);
-}
-
-.footer-legal {
-  font-size: 9px;
-  line-height: 1.35;
-  text-align: center;
-  color: var(--muted);
-  padding: 3px 16px 7px;
-  border-top: 1px solid var(--border-soft);
-  max-width: var(--page-width);
   margin: 0 auto;
+  padding: 6px 20px;
 }
+.footer-left { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; min-width: 0; }
+.footer-quem b { font-weight: 600; color: var(--rodape-forte, var(--primary)); }
+.footer-conexao { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--rodape-ligado, var(--success)); }
+.footer-conexao i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.footer-conexao.fora { color: var(--rodape-fora, var(--danger)); }
+.footer-right { font-family: var(--font-display); font-weight: 700; color: var(--rodape-forte, var(--primary)); text-align: right; }
+.footer.sem-login :is(.footer-av, .footer-quem, .footer-conexao) { display: none; }
 
-.dot { color: var(--border); }
+/* ---- Aparência (Configurações) ---- */
+.temas { max-width: 720px; margin: 10px auto 14px; padding: 12px 14px; background: #fff; border: 1px solid var(--border); }
+.temas h2 { margin: 0; font-size: 15px; }
+.temas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+.tema { font: inherit; text-align: left; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
+.tema img { display: block; width: 100%; height: auto; border-radius: 6px; outline: 1px solid var(--border); margin-bottom: 6px; }
+.tema:hover img { outline-color: var(--accent); }
+.tema:focus-visible { outline: none; }
+.tema:focus-visible img, .tema[aria-checked="true"] img { outline: 3px solid var(--accent); }
+.tema b { display: block; font-size: 13px; }
+.tema[aria-checked="true"] b::after { content: " ✓"; color: var(--accent); }
+.tema small { color: var(--muted); font-size: 11.5px; }
 
 /* ---- Modal ---- */
 .modal-backdrop {
@@ -1041,7 +1015,6 @@ body { overflow: hidden; }
 }
 
 @media (max-width: 800px) {
-  .home-cards { grid-template-columns: 1fr; }
   .lote-head, .lote-row {
     grid-template-columns: minmax(100px, 1fr) 120px minmax(80px, 0.8fr) minmax(80px, 0.8fr) 36px;
   }
@@ -1107,10 +1080,7 @@ body.screen-rgp .app-watermark {
   display: none;
 }
 /* Rodapé igual aos outros módulos (status, usuário, conexão + crédito). */
-body.screen-rgp .footer-inner,
-body.screen-rgp .footer-legal {
-  max-width: none;
-}
+body.screen-rgp .footer-inner { max-width: none; }
 
 .rgp-form-section {
   font-size: 12px;

@@ -572,9 +572,9 @@ def test_api_gerar_editar_excluir() -> None:
 
 def test_ui_botao_e_tela() -> None:
     js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    home = js[js.index("function renderHome"):js.index("function renderLogin")]
-    assert home.index('id="go-reap"') < home.index('id="go-informe"')
-    assert ">Informe Mensal</button>" in home
+    inicio = (ROOT / "web" / "js" / "inicio.js").read_text(encoding="utf-8")
+    assert inicio.index('id: "reap"') < inicio.index('id: "informe"')
+    assert 'nome: "Informe Mensal"' in inicio
     assert "informe_mensal: renderInformeMensal" in js
     assert '"consulta_rgp", "informe_mensal"' in js
     assert 'dest === "informe_mensal"' in js
@@ -933,7 +933,7 @@ def test_api_salvar_informe_especies() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.9"' in theme
+    assert 'APP_VERSION = "2.1.0.10"' in theme
     assert "Pacu" in (ROOT / "controle" / "informe_mensal.py").read_text(encoding="utf-8")
     assert "defeso-pendentes" in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
 

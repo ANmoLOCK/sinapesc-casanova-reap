@@ -1,0 +1,30 @@
+/* Tema Em relevo: papel branco, com os cartões saltados e a busca afundada. */
+@import url(base.css);
+@font-face { font-family: "Hanken"; src: url(fontes/hanken.woff2) format("woff2"); font-weight: 100 900; }
+:root {
+  --letra: "Hanken", "Segoe UI", sans-serif;
+  --papel: #ECEFF2 url(img/papel-branco.webp);
+  --saltado: inset 1px 1px 1.5px #fff, inset -1px -1px 1.5px rgba(25, 45, 65, .10), 2px 5px 9px rgba(25, 45, 65, .17), 0 1px 1.5px rgba(25, 45, 65, .13);
+  --fundo: var(--papel);
+  --texto: #123A60;
+  --suave: #4A6177;
+  --icone: #123A60;
+  --cartao: #F5F7F9 url(img/papel-cartao.webp);
+  --cartao-sombra: var(--saltado);
+  --campo: rgba(20, 45, 70, .035);
+  --campo-sombra: inset 2px 3px 6px rgba(25, 45, 65, .22), inset 0 0 2px rgba(25, 45, 65, .12), 1px 1.5px 1px #fff;
+  --campo-dica: #4A6177;
+  --botao: #0F3558;
+  --bg: #ECEFF2;
+  --rodape: #ECEFF2;
+  --rodape-linha: transparent;
+  --rodape-texto: #4A6177;
+  --rodape-av: #0F3558;
+  --rodape-av-texto: #fff;
+}
+.in-org { font-weight: 500; font-size: 24.5px; letter-spacing: -.15px; }
+.in-item { font-size: 14.8px; letter-spacing: -.1px; }
+.in-org, .in-item, .in-titulo, .in-lembrete { text-shadow: 0 1px 0 rgba(255, 255, 255, .9); }
+.footer { padding: 0 20px 14px; background: var(--papel); }
+.footer-inner { padding: 9px 24px 9px 14px; border-radius: 32px; background: var(--cartao); box-shadow: var(--saltado); }
+.form-panel.login { background: var(--cartao); box-shadow: var(--saltado); }

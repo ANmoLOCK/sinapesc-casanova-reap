@@ -1,0 +1,25 @@
+/* Tema Lista: colunas com o ícone pequeno e o nome ao lado. */
+@import url(base.css);
+:root {
+  --fundo: #fff;
+  --cartao: none;
+  --cartao-sombra: none;
+  --campo: #F1F4F7;
+  --campo-sombra: none;
+  --botao: #0A2F52;
+  --icone: #1B6CA8;
+  --numero: #0A2F52;
+  --bg: #F7F9FB;
+  --rodape: #fff;
+  --rodape-linha: #E3EAF0;
+  --rodape-av: #E8EFF5;
+}
+.in-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(186px, 1fr)); gap: 20px clamp(20px, 4vw, 48px); max-width: 1100px; margin-inline: auto; }
+.in-grupo { grid-template-columns: 1fr; padding: 0; border-radius: 0; }
+.in-titulo { margin: 0 0 6px; padding-bottom: 10px; border-bottom: 1px solid #D5DFE7; font-size: 15px; text-align: left; color: var(--texto); }
+.in-item { flex-direction: row; gap: 13px; min-height: 42px; margin: 0 -10px; padding: 6px 10px; border-radius: 9px; font-weight: 500; font-size: 15.5px; text-align: left; }
+.in-ic { position: static; }
+.in-ic .ic { width: 23px; height: 23px; stroke-width: 1.5; }
+.in-item { position: relative; }
+.in-nome { max-width: none; min-height: 0; white-space: nowrap; }
+.in-n { top: 50%; right: 10px; margin-top: -10px; }

@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.9 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.9/SinapescREAP-Windows-v2.1.0.9.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.10 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.10/SinapescREAP-Windows-v2.1.0.10.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,11 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.10
+
+- **Temas**: em Configurações → Aparência, escolha entre 8 visuais. Os botões são os mesmos em todos.
+- **Números do dia** na tela inicial: recadastramento e pedidos da diretoria.
 
 ## Novidades da v2.1.0.9
 
@@ -76,6 +81,7 @@ https://anmolock.github.io/sinapesc-casanova-reap
 | Ligar com o Google | [`COMO_INTEGRAR_API`](./sinapesc-desktop/COMO_INTEGRAR_API.md) |
 | Defeso Fácil | [`DEFESO-FACIL`](./docs/DEFESO-FACIL.md) |
 | Documentos em Lote | [`DOCUMENTOS-EM-LOTE`](./docs/DOCUMENTOS-EM-LOTE.md) |
+| Temas | [`TEMAS`](./docs/TEMAS.md) |
 | Defeso em Massa | [`DEFESO-EM-MASSA`](./docs/DEFESO-EM-MASSA.md) |
 | Informe Mensal | [`INFORME-MENSAL`](./docs/INFORME-MENSAL.md) |
 | Publicar o site | [`COMO_PUBLICAR_SITE`](./COMO_PUBLICAR_SITE.md) |

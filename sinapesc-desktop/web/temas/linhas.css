@@ -1,0 +1,18 @@
+/* Tema Só linhas: branco, com um risco fino entre as áreas. */
+@import url(base.css);
+:root {
+  --fundo: #fff;
+  --cartao: none;
+  --cartao-sombra: none;
+  --campo-borda: #C3D1DC;
+  --campo-sombra: none;
+  --botao: #0A2F52;
+  --numero: #0A2F52;
+  --bg: #F7F9FB;
+  --rodape: #fff;
+  --rodape-linha: transparent;
+  --rodape-av: #E8EFF5;
+}
+.in-grupos { gap: 0; clip-path: inset(-12px -12px -12px 0); } /* esconde o risco do começo de cada fileira */
+.in-grupo { margin-left: -1px; padding: 2px 14px; border-left: 1px solid #DDE6ED; border-radius: 0; }
+@media (max-width: 1120px) { .in-grupos { row-gap: 18px; } }

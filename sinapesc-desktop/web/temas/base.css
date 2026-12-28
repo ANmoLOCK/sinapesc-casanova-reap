@@ -1,0 +1,139 @@
+/* Base dos temas novos: posição e tamanho de tudo. Cada tema importa este arquivo e troca as variáveis.
+   Imagem em --topo ou --rodape não carrega (quem usa é o css/app.css): ponha direto no .header ou no .footer do tema.
+   Mudou aqui, mudou em todos (menos no Padrão, que tem o desenho original). */
+@font-face { font-family: "Inter"; src: url(fontes/inter.woff2) format("woff2"); font-weight: 100 900; }
+
+:root {
+  --letra: "Inter", "Segoe UI", sans-serif;
+  --largura: 1172px; /* só da tela inicial; as outras ficam com a do app.css */
+  --logo: url(img/logo-azul.webp);
+  --logo-alt: 150px;
+  /* tela inicial e login */
+  --fundo: #F3F6F9;
+  --texto: #0A2F52;
+  --suave: #56697A;
+  --icone: #14507E;
+  --cartao: #fff;
+  --cartao-sombra: 0 8px 28px rgba(10, 47, 82, .06);
+  --cartao-raio: 24px;
+  --campo: #fff;
+  --campo-borda: transparent;
+  --campo-sombra: 0 8px 28px rgba(10, 47, 82, .07);
+  --campo-texto: #0A2F52;
+  --campo-dica: #5B6E7F;
+  --botao: #1B6CA8;
+  --botao-texto: #fff;
+  --realce: rgba(27, 108, 168, .09);
+  --numero: #C93F29;
+  --numero-texto: #fff;
+  /* outras telas: topo e rodapé */
+  --bg: #F3F6F9;
+  --topo: #0A2F52;
+  --topo-abas: #14507E;
+  --rodape: #F3F6F9;
+  --rodape-linha: #D9E2EA;
+  --rodape-texto: #56697A;
+  --rodape-forte: #173A5B;
+  --rodape-ligado: #1B6B47;
+}
+
+.app { background: var(--fundo); }
+[data-tela="home"] { --page-width: var(--largura); }
+.app-watermark, .in-relogio, .in-antes, .in-busca-texto, .in-parte > :is(h3, p), .login-org { display: none; }
+.in, .in-marca, .footer, .header { font-family: var(--letra); }
+
+/* ---- topo da tela inicial e do login: só os botões, sobre o fundo ---- */
+:is([data-tela="home"], [data-tela="login"]) :is(.header, .workspace) { background: none; }
+:is([data-tela="home"], [data-tela="login"]) :is(.brand, .header-email) { display: none; }
+:is([data-tela="home"], [data-tela="login"]) .header-top { max-width: none; justify-content: flex-end; padding: 14px 26px 0; }
+:is([data-tela="home"], [data-tela="login"]) .header .btn { border-color: transparent; color: var(--suave); font-family: inherit; font-size: 13.5px; }
+:is([data-tela="home"], [data-tela="login"]) .header .btn:hover { background: var(--realce); color: var(--texto); }
+
+/* ---- centro ---- */
+:is([data-tela="home"], [data-tela="login"]) .content { padding: 4px 24px 18px; display: flex; flex-direction: column; }
+:is([data-tela="home"], [data-tela="login"]) .page { margin: auto; }
+.in-marca { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+.in-logo { width: 100%; height: var(--logo-alt); background: var(--logo) center / contain no-repeat; }
+.in-org { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: -.45px; line-height: 1.25; color: var(--texto); }
+
+.in-busca { width: min(640px, 100%); margin: 24px auto 0; }
+.in-campo { display: flex; align-items: center; height: 58px; padding: 0 7px 0 21px; border: 1px solid var(--campo-borda); border-radius: 29px; background: var(--campo); box-shadow: var(--campo-sombra); color: var(--campo-dica); }
+.in-campo:focus-within { outline: 2px solid var(--botao); outline-offset: 2px; }
+.in-campo .ic { width: 20px; height: 20px; stroke-width: 1.8; flex: none; }
+.in-campo input { flex: 1; min-width: 0; padding: 0 13px; border: 0; outline: 0; background: none; font: 400 16.5px/1.4 var(--letra); letter-spacing: -.2px; color: var(--campo-texto); }
+.in-campo input::placeholder { color: var(--campo-dica); opacity: 1; }
+.in-campo .btn { height: 44px; padding: 0 23px; border: 0; border-radius: 22px; background: var(--botao); color: var(--botao-texto); font: 600 15px/1 var(--letra); }
+.in-campo .btn:hover { filter: brightness(1.08); }
+
+.in-lembretes { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 16px; }
+.in-lembrete { display: inline-flex; align-items: baseline; gap: 7px; padding: 6px 12px; border: 0; border-radius: 15px; background: none; font: 400 13.5px/1.3 var(--letra); color: var(--suave); cursor: pointer; }
+.in-lembrete b { font-size: 15px; font-weight: 650; color: var(--texto); font-variant-numeric: tabular-nums; }
+.in-lembrete.tem b { color: var(--lembrete, #B93620); }
+.in-lembrete:hover { background: var(--realce); color: var(--texto); }
+
+/* ---- áreas e botões ---- */
+.in-grupos { display: flex; gap: 14px; margin-top: 26px; }
+.in-grupo { flex: var(--n) 1 0; min-width: 0; display: grid; grid-template-columns: repeat(var(--n), 1fr); align-content: start; padding: 18px 10px 14px; border-radius: var(--cartao-raio); background: var(--cartao); box-shadow: var(--cartao-sombra); }
+.in-titulo { grid-column: 1 / -1; margin: 0 0 10px; font-size: 14px; font-weight: 600; letter-spacing: -.1px; text-align: center; color: var(--suave); }
+.in-parte, .in-itens { display: contents; }
+.in-item { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; padding: 10px 2px 8px; border: 0; border-radius: 16px; background: none; font: 550 14px/1.28 var(--letra); letter-spacing: -.15px; color: var(--texto); text-align: center; cursor: pointer; transition: background .15s; }
+.in-item:hover { background: var(--realce); }
+.in-item:focus-visible, .in-lembrete:focus-visible { outline: 2px solid var(--botao); outline-offset: 1px; }
+.in-ic { position: relative; color: var(--icone); }
+.in-ic .ic { display: block; width: 38px; height: 38px; stroke-width: 1.35; }
+.in-nome { max-width: 96px; min-height: 36px; }
+.in-n { position: absolute; top: -7px; right: -11px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--numero); color: var(--numero-texto); font: 650 12px/20px var(--letra); }
+.in-n[hidden] { display: none; }
+.in .tip-box { max-width: 760px; margin: 16px auto 0; border-radius: 12px; }
+
+/* ---- login ---- */
+[data-tela="login"] .in-marca { margin-top: 8px; }
+.form-panel.login { padding: 22px 24px 24px; border: 0; border-radius: 22px; box-shadow: 0 14px 40px rgba(6, 28, 52, .14); }
+.form-panel.login input:not([type="checkbox"]) { padding: 10px 12px; border-radius: 9px; font-size: 14px; }
+.form-panel.login .btn { padding: 11px; border: 0; border-radius: 20px; background: var(--botao); color: var(--botao-texto); font-weight: 600; font-size: 14.5px; }
+
+/* ---- rodapé, em todas as telas ---- */
+.footer-inner { padding: 11px 20px; }
+.footer-left { grid-row: span 2; }
+.footer-av { width: 34px; height: 34px; margin-right: -4px; border-radius: 50%; display: grid; place-items: center; background: var(--rodape-av, #DCE8F1); color: var(--rodape-av-texto, #14507E); font-weight: 650; font-size: 14.5px; }
+.footer-quem b, .footer-quem small { display: block; line-height: 1.3; }
+.footer-quem b { font-size: 13.5px; }
+.footer-quem small { font-size: 12.5px; }
+.footer-conexao, #status-text { font-size: 13px; }
+.footer-right { align-self: end; font: 600 13px/1.4 var(--letra); }
+.footer-legal { grid-column: 2; align-self: start; font-size: 12px; line-height: 1.4; text-align: right; }
+
+/* ---- telas estreitas e baixas ---- */
+@media (max-width: 1120px) {
+  .in-grupos { flex-wrap: wrap; justify-content: center; }
+  .in-grupo { flex: 1 1 calc(var(--n) * 118px); }
+  .footer-legal { font-size: 11px; }
+}
+@media (max-width: 980px) {
+  .footer-inner { grid-template-columns: 1fr; }
+  .footer-legal { grid-column: 1; text-align: left; margin-top: 4px; }
+  .footer-right { display: none; }
+}
+@media (max-height: 760px) {
+  :root { --logo-alt: 112px; }
+  .in-marca { gap: 12px; }
+  .in-busca { margin-top: 16px; }
+  .in-campo { height: 52px; border-radius: 26px; }
+  .in-campo .btn { height: 38px; }
+  .in-lembretes { margin-top: 10px; }
+  .in-grupos { margin-top: 14px; }
+  .footer-inner { padding: 7px 20px; }
+}
+@media (max-height: 690px) {
+  [data-tela="home"] .in-marca { flex-direction: row; justify-content: center; }
+  [data-tela="home"] .in-logo { width: 70px; height: 62px; flex: none; }
+  .in-org { font-size: 20px; }
+  .in-busca { margin-top: 10px; }
+  .in-campo { height: 46px; }
+  .in-lembretes { margin-top: 6px; }
+  .in-grupos { margin-top: 8px; gap: 10px; }
+  .in-grupo { padding: 10px 10px 4px; }
+  .in-titulo { margin-bottom: 4px; }
+  .in-item { gap: 6px; padding-block: 6px 4px; }
+  .in-ic .ic { width: 32px; height: 32px; }
+}

@@ -1,0 +1,51 @@
+/* Tema Área de trabalho: ícones à esquerda; relógio, busca e números à direita. */
+@import url(base.css);
+:root {
+  --largura: 1190px;
+  --logo: url(img/logo-branca.webp);
+  --fundo: #0D3C66 url(img/ondas.svg) center / 100% 100% no-repeat;
+  --texto: #fff;
+  --suave: #D5E6F2;
+  --icone: #14507E;
+  --campo: #fff;
+  --campo-sombra: 0 10px 30px rgba(4, 24, 44, .22);
+  --botao: #0A2F52;
+  --realce: rgba(255, 255, 255, .14);
+  --numero: #FFC65C;
+  --numero-texto: #2C1B00;
+  --lembrete: #FFD27D;
+  --bg: #E9F0F6;
+  --rodape: rgba(5, 30, 54, .84);
+  --rodape-linha: rgba(255, 255, 255, .16);
+  --rodape-texto: #C9DCEA;
+  --rodape-forte: #fff;
+  --rodape-ligado: #7BE3B0;
+  --rodape-fora: #FFB4A6;
+  --rodape-av: rgba(255, 255, 255, .92);
+}
+[data-tela="home"] .page { margin: 0 auto; }
+.in { display: grid; grid-template-columns: minmax(0, 1fr) 440px; grid-template-rows: auto auto auto auto 1fr; column-gap: 60px; }
+.in > * { grid-column: 2; margin: 0; }
+.in-grupos { grid-column: 1; grid-row: 1 / span 5; display: grid; grid-template-columns: repeat(3, 132px); gap: 18px 14px; align-content: start; }
+.in-grupo { display: contents; }
+.in-titulo { display: none; }
+.in-ic { width: 68px; height: 68px; border-radius: 17px; display: grid; place-items: center; background: #fff; box-shadow: 0 5px 14px rgba(4, 24, 44, .22); }
+.in-ic .ic { width: 34px; height: 34px; stroke-width: 1.5; }
+.in-nome { max-width: 112px; text-shadow: 0 1px 3px rgba(4, 24, 44, .55); }
+.in-relogio { display: block; text-align: right; }
+.in-relogio b { display: block; font-size: 64px; font-weight: 300; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
+.in-relogio span { display: block; margin-top: 6px; font-size: 16px; color: #D5E6F2; }
+.in .in-marca { flex-direction: row; justify-content: flex-end; gap: 14px; margin-top: 18px; text-align: right; }
+.in .in-logo { order: 2; width: 74px; height: 70px; flex: none; }
+.in .in-org { font-size: 15.5px; font-weight: 500; letter-spacing: -.1px; max-width: 260px; }
+.in-busca { width: 100%; margin-top: 20px; }
+.in-campo input { font-size: 15px; padding-right: 6px; }
+.in-campo .btn { padding: 0 18px; }
+.in-lembretes { display: grid; justify-content: stretch; gap: 0; margin-top: 16px; padding: 8px 6px; border-radius: 16px; background: rgba(5, 30, 54, .6); }
+.in-lembrete { flex-direction: row-reverse; justify-content: space-between; padding: 10px 14px; border-radius: 10px; font-size: 14.5px; color: #fff; text-align: left; }
+.in-lembrete b { color: #fff; font-size: 16px; }
+.in .tip-box { margin-top: 14px; }
+@media (max-width: 1040px) { .in { grid-template-columns: minmax(0, 1fr) 360px; column-gap: 28px; } }
+@media (max-height: 760px) { .in-relogio b { font-size: 46px; } .in .in-marca { margin-top: 10px; } .in-busca { margin-top: 12px; } .in-grupos { gap: 4px 10px; } }
+@media (max-height: 690px) { .in-ic { width: 60px; height: 60px; } .in .in-logo { width: 60px; height: 56px; } }
+@media (max-height: 640px) { .in-grupos { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } }

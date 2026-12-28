@@ -1,10 +1,4 @@
 /* Tarrafa (ficha única) e Termos técnicos */
-.home-tarrafa { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; background: var(--primary); border-color: var(--primary); }
-.home-tarrafa > div { flex: 1 1 260px; }
-.home-tarrafa h3 { color: #fff; font-size: 18px; margin-bottom: 3px; }
-.home-tarrafa p { color: #CFE3F1; margin: 0; }
-.home-tarrafa form { flex: 1 1 340px; display: flex; gap: 8px; }
-.home-tarrafa input { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid #fff; border-radius: 4px; font-size: 14px; }
 
 .tf-cab, .tf-topo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .tf-topo { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; justify-content: flex-start; }

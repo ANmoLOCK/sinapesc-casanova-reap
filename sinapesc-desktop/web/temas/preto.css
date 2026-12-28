@@ -1,0 +1,55 @@
+/* Tema Preto: fundo escuro com uma fita de luz; o botão apontado acende. */
+@import url(base.css);
+@font-face { font-family: "Albert"; src: url(fontes/albert.woff2) format("woff2"); font-weight: 100 900; }
+:root {
+  --letra: "Albert", "Segoe UI", sans-serif;
+  --largura: 1190px;
+  --logo: url(img/logo-branca.webp);
+  --fundo: #020304 url(img/fita-de-luz.webp) center bottom / 100% 82% no-repeat;
+  --texto: #fff;
+  --suave: rgba(255, 255, 255, .74);
+  --icone: rgba(255, 255, 255, .92);
+  --cartao: none;
+  --cartao-sombra: none;
+  --campo: none;
+  --campo-sombra: none;
+  --campo-texto: #fff;
+  --campo-dica: rgba(255, 255, 255, .74);
+  --botao: #fff;
+  --botao-texto: #05080C;
+  --realce: rgba(255, 255, 255, .10);
+  --numero: #4AA3F0;
+  --numero-texto: #02060B;
+  --lembrete: #8CC8FF;
+  --bg: #EDF0F3;
+  --topo: #05080C;
+  --topo-abas: #141B23;
+  --rodape: rgba(3, 7, 12, .82);
+  --rodape-linha: rgba(255, 255, 255, .14);
+  --rodape-texto: rgba(255, 255, 255, .74);
+  --rodape-forte: #fff;
+  --rodape-ligado: #6FDCA6;
+  --rodape-fora: #FFB4A6;
+  --rodape-av: rgba(255, 255, 255, .15);
+  --rodape-av-texto: #fff;
+}
+.in-org { font-weight: 300; font-size: 22.5px; letter-spacing: .1px; }
+.in-busca { width: min(570px, 100%); }
+.in-campo { height: 54px; padding: 0 2px; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .42); border-radius: 0; }
+.in-campo:focus-within { outline: 0; border-bottom-color: #fff; }
+.in-campo input { font-weight: 300; font-size: 18px; letter-spacing: 0; }
+.in-campo .btn { background: none; color: #fff; padding: 0 6px; font-weight: 500; font-size: 16px; }
+.form-panel.login .btn { background: #05080C; color: #fff; }
+.in-lembretes { margin-top: 20px; }
+/* uma fileira só, sem divisão por área */
+.in-grupos { gap: 0; margin-top: 34px; }
+.in-grupo { padding: 0; }
+.in-titulo { display: none; }
+.in-item, .in-item:hover { padding: 6px 2px; background: none; font-weight: 400; font-size: 14.5px; color: rgba(255, 255, 255, .84); }
+.in-ic { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; transition: background .15s, color .15s; }
+.in-ic .ic { width: 33px; height: 33px; stroke-width: 1.25; }
+.in-n { top: 6px; right: 4px; }
+.in-item:is(:hover, :focus-visible) { color: #fff; outline: 0; }
+.in-item:is(:hover, :focus-visible) .in-ic { background: #fff; color: #05080C; box-shadow: 0 0 0 6px rgba(255, 255, 255, .1), 0 0 46px rgba(110, 180, 240, .42); }
+@media (max-width: 1120px) { .in-grupos { flex-wrap: nowrap; } .in-grupo { flex: var(--n) 1 0; } .in-item { font-size: 13.5px; } }
+@media (max-height: 690px) { .in-ic { width: 58px; height: 58px; } .in-org { font-size: 20px; } .in-lembretes { margin-top: 12px; } .in-n { top: 0; right: -2px; } }

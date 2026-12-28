@@ -138,10 +138,10 @@ class EmitirDecTest(unittest.TestCase):
         js = (ROOT / "web" / "js" / "emitir_dec.js").read_text(encoding="utf-8")
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         api = (ROOT / "webapp" / "api.py").read_text(encoding="utf-8")
-        card = app.split('id="go-consulta-rgp"', 1)[1].split("</div>", 1)[0]
-        self.assertIn('id="go-emitirdec">EmitirDec</button>', card)
-        self.assertLess(app.index('id="go-consulta-rgp"'), app.index('id="go-emitirdec"'))
-        self.assertIn("goEmitirDec", app)
+        inicio = (ROOT / "web" / "js" / "inicio.js").read_text(encoding="utf-8")
+        cartao = inicio.split('id: "consulta-rgp"', 1)[1].split("] }", 1)[0]
+        self.assertIn('id: "emitirdec", icone: "declaracao", nome: "EmitirDec"', cartao)
+        self.assertIn("emitirdec: goEmitirDec", app)
         self.assertNotIn("rgp-emitirdec", app)
         self.assertIn("SinapescEmitirDec.open", app)
         self.assertIn("Gerar PDF", js)
@@ -151,10 +151,8 @@ class EmitirDecTest(unittest.TestCase):
         self.assertIn("quais: [tipo]", js)
         self.assertIn("Times New Roman", js)
         self.assertIn("emitir_dec.js", html)
-        home = app.split("function renderHome()", 1)[1].split("function goEmitirDec", 1)[0]
-        self.assertIn('${state.podeAdminUsuarios ? `', home)
-        self.assertIn('id="go-usuarios"', home)
-        self.assertIn('id="go-aprovacoes"', home)
+        for botao in ("usuarios", "aprovacoes"):  # na tela inicial, só para o admin
+            self.assertRegex(inicio, rf'id: "{botao}"[^\n]*pode: admin')
         self.assertIn("def emitir_declaracao", api)
 
 

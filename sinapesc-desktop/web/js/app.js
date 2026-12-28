@@ -85,6 +85,8 @@
     consultaRgpAlertas: [],
     podeSolicitar: false,
     pedidos: [],
+    pedidosCarregado: false,
+    pedidosEm: 0, // última vez que a tela inicial pediu os pedidos
     pedidosPodeDecidir: false,
     pedidosFiltro: { reap: "pendente", defeso: "pendente" },
     lotes: null,
@@ -214,14 +216,18 @@
     $("#status-text").textContent = msg || "Pronto.";
   }
 
+  const PAPEIS = { admin: "Administrador", operador: "Operador", diretoria: "Diretoria", leitura: "Leitura" };
+
   function setFooter() {
-    const label = state.loggedIn
-      ? `${state.adminNome || state.adminUser}${state.papel ? ` · ${state.papel}` : ""}`
-      : "";
-    $("#footer-user").textContent = label;
-    const sep = document.querySelector(".footer-conn-sep");
-    if (sep) sep.style.display = state.connLabel ? "" : "none";
-    $("#footer-conn").textContent = state.connLabel;
+    const email = state.loggedIn ? state.adminUser : "";
+    const nome = state.adminNome && state.adminNome !== email ? state.adminNome : "";
+    const semInternet = navigator.onLine === false;
+    $("#footer-av").textContent = (nome || email).charAt(0).toUpperCase();
+    $("#footer-user").textContent = email;
+    $("#footer-papel").textContent = email ? [nome, PAPEIS[state.papel] || state.papel].filter(Boolean).join(" · ") : "";
+    $("#footer-conn").textContent = semInternet ? "Sem internet" : state.connLabel;
+    document.querySelector(".footer").classList.toggle("sem-login", !email);
+    document.querySelector(".footer-conexao").classList.toggle("fora", semInternet);
   }
 
   function applySessao(data) {
@@ -245,7 +251,7 @@
   const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
 
   /** Escolhas de tela: o navegador interno esquece ao fechar, então ficam no arquivo local. */
-  const PREFS = /^(sinapesc_sort|sinapesc\.emitirdec\.tamanho|sinapesc_tarrafa_secoes|sinapesc_rel_[a-z_]+)$/;
+  const PREFS = /^(sinapesc_sort|sinapesc_tema|sinapesc\.emitirdec\.tamanho|sinapesc_tarrafa_secoes|sinapesc_rel_[a-z_]+)$/;
   function ligarPrefs(salvas) {
     if (window.sinapescPrefsLigadas) return;
     window.sinapescPrefsLigadas = true;
@@ -279,9 +285,9 @@
     document.querySelector("#app .header").before(el);
   }
 
-  function goTarrafa(busca) {
+  function goTarrafa(busca, filtro) {
     if (!requireLogin("home")) return;
-    window.SinapescTarrafa.entrar(typeof busca === "string" ? busca : "");
+    window.SinapescTarrafa.entrar(typeof busca === "string" ? busca : "", filtro);
     navigate("tarrafa");
   }
 
@@ -700,6 +706,7 @@
     if (screen !== "defeso_ficha" || state.screen !== "massa") state.fichaVoltaPara = "";
     else state.fichaVoltaPara = "massa";
     state.screen = screen;
+    document.body.dataset.tela = screen; // os temas mudam a tela inicial e o login por aqui
     if (["home", "login", "tarrafa"].includes(screen)) { state.tarrafaAlvo = null; tarrafaRetorno(null); }
     window.SinapescTermos?.fechar();
     document.body.classList.toggle("screen-rgp", screen === "consulta_rgp");
@@ -849,6 +856,7 @@
     state.podeExcluirDireto = false;
     state.podeSolicitar = false;
     window.SinapescTermos?.permitir(false);
+    window.SinapescInicio?.esquecer();
     window.SinapescTarrafa?.esquecer();
     window.SinapescSambura?.esquecer();
     window.SinapescMassa?.esquecer();
@@ -856,6 +864,7 @@
     state.homeBusca = "";
     state.pedidos = [];
     state.pedidosCarregado = false;
+    state.pedidosEm = 0;
     state.lotes = null;
     state.cruzamento = {};
     state.sincronizando = false;
@@ -949,99 +958,63 @@
     loadPessoas();
   }
 
+  // ---- Tela inicial: o desenho e os botões ficam em inicio.js; aqui, só o que cada um faz --------
+
+  /** Abre uma tela do módulo, se a pessoa tiver acesso a ele. */
+  const abrir = (modulo, tela) => () => {
+    if (!requireLogin("home")) return;
+    if (!podeModulo(modulo)) { toast("Seu usuário não tem acesso a este módulo."); return; }
+    navigate(tela);
+  };
+
+  function verPedidos() {
+    if (pedidosPendentes("defeso") && !pedidosPendentes("reap")) {
+      state.defesoAba = "notificacoes";
+      goDefeso();
+    } else if (!podeModulo("reap")) toast("Seu usuário não tem acesso ao REAP.");
+    else navigate("notificacoes", { tab: "notificacoes" });
+  }
+
+  const acoesInicio = () => ({
+    reap: goReap,
+    informe: goInformeMensal,
+    defeso: goDefeso,
+    sambura: abrir("defeso", "sambura"),
+    massa: abrir("defeso", "massa"),
+    "consulta-rgp": goConsultaRgp,
+    emitirdec: goEmitirDec,
+    lista: () => { if (requireLogin("lista")) navigate("lista"); },
+    usuarios: () => { if (state.podeAdminUsuarios) navigate("usuarios", { tab: "usuarios" }); },
+    aprovacoes: () => { if (state.podeAdminUsuarios) navigate("aprovacoes", { tab: "aprovacoes" }); },
+    digitou: (q) => { state.homeBusca = q; },
+    buscar: (q) => { state.homeBusca = ""; goTarrafa(q); },
+    lembrete: (id) => (id === "pedidos" ? verPedidos() : goTarrafa("", id === "feitos" ? "realizado" : "mes")),
+  });
+
+  const contaPedidos = () => ({ carregado: state.pedidosCarregado, reap: pedidosPendentes("reap"), defeso: pedidosPendentes("defeso") });
+
   function renderHome() {
     if (!state.loggedIn) {
       navigate("login", { push: false });
       return;
     }
-    setPage(`
-      <div class="home-cards">
-        <div class="home-card home-tarrafa">
-          <div><h3>Ficha</h3><p>Tudo do pescador em uma tela só: REAP, RGP, Defeso e documentos.</p></div>
-          <form id="go-tarrafa-form"><input type="search" id="go-tarrafa-q" placeholder="Nome, CPF ou telefone" value="${esc(state.homeBusca || "")}" aria-label="Buscar pescador" />
-            <button type="submit" class="btn btn-primary" id="go-tarrafa">Abrir ficha</button></form>
-        </div>
-        <div class="home-card">
-          <h3>Secretaria</h3>
-          <p>Cadastro de sócios, REAP do ano e REAP de cada mês.</p>
-          <div class="home-card-actions">
-            <button type="button" class="btn btn-primary" id="go-reap">Abrir REAP${pedidosPendentes("reap") ? ` <span class="notif-badge">${pedidosPendentes("reap")}</span>` : ""}</button>
-            <button type="button" class="btn btn-primary" id="go-informe">Informe Mensal</button>
-          </div>
-        </div>
-        <div class="home-card">
-          <h3>Defeso Fácil</h3>
-          <p>Ficha do seguro-defeso, declaração e documentos.</p>
-          <div class="home-card-actions">
-            <button type="button" class="btn btn-primary" id="go-defeso">Abrir Defeso Fácil${pedidosPendentes("defeso") ? ` <span class="notif-badge">${pedidosPendentes("defeso")}</span>` : ""}</button>
-            ${state.podeEditar ? '<button type="button" class="btn btn-primary" id="go-sambura" title="Guarda uma pilha de documentos escaneados, cada um na ficha certa">Documentos em Lote</button>' : ""}
-            <button type="button" class="btn btn-primary" id="go-massa" title="Gera a declaração e junta os documentos de muitos pescadores de uma vez">Defeso em Massa</button>
-          </div>
-        </div>
-        <div class="home-card">
-          <h3>Módulo Consulta</h3>
-          <p>Situação do RGP no MPA e emissão das declarações.</p>
-          <div class="home-card-actions">
-            <button type="button" class="btn btn-primary" id="go-consulta-rgp">Abrir Consulta RGP</button>
-            <button type="button" class="btn btn-primary" id="go-emitirdec">EmitirDec</button>
-          </div>
-        </div>
-        <div class="home-card">
-          <h3>Consulta &amp; QR</h3>
-          <p>Consulta pública pelo CPF e QR Codes para imprimir.</p>
-          <button type="button" class="btn btn-primary" id="go-lista">Abrir lista e QRs</button>
-        </div>
-        ${state.podeAdminUsuarios ? `
-        <div class="home-card">
-          <h3>Administração</h3>
-          <p>Quem pode entrar no programa e pedidos de exclusão.</p>
-          <div class="home-card-actions">
-            <button type="button" class="btn btn-primary" id="go-usuarios">Usuários</button>
-            <button type="button" class="btn btn-primary" id="go-aprovacoes">Aprovações</button>
-          </div>
-        </div>` : ""}
-      </div>
-      ${state.papel === "diretoria" ? `<div class="tip-box">Para pedir um REAP, use <strong>📨 Pedir REAP</strong> no sócio, em Abrir REAP. Para a entrada no seguro, use <strong>📨 Pedir entrada no seguro</strong> no Defeso Fácil.</div>` : ""}
-    `);
-    if (!state.pedidosCarregado) {
-      state.pedidosCarregado = true;
+    const inicio = window.SinapescInicio;
+    setPage(inicio.html({
+      org: state.bootstrap?.org_full || state.bootstrap?.org_short,
+      busca: state.homeBusca || "",
+      admin: state.podeAdminUsuarios,
+      editar: state.podeEditar,
+      diretoria: state.papel === "diretoria",
+      pedidos: contaPedidos(),
+    }));
+    inicio.ligar(acoesInicio());
+    inicio.numeros(contaPedidos());
+    api("load_inicio");
+    if (Date.now() - state.pedidosEm > 120000) {
+      state.pedidosEm = Date.now();
       api("list_pedidos", "");
     }
     if (window.SinapescAtualizacao) window.SinapescAtualizacao.aoAbrirHome();
-    $("#go-tarrafa-q").addEventListener("input", (e) => { state.homeBusca = e.target.value; });
-    $("#go-massa")?.addEventListener("click", () => {
-      if (!requireLogin("home")) return;
-      if (!podeModulo("defeso")) { toast("Seu usuário não tem acesso a este módulo."); return; }
-      navigate("massa");
-    });
-    $("#go-sambura")?.addEventListener("click", () => {
-      if (!requireLogin("home")) return;
-      if (!podeModulo("defeso")) { toast("Seu usuário não tem acesso a este módulo."); return; }
-      navigate("sambura");
-    });
-    $("#go-tarrafa-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = state.homeBusca || "";
-      state.homeBusca = "";
-      goTarrafa(q);
-    });
-    $("#go-reap").addEventListener("click", goReap);
-    $("#go-informe").addEventListener("click", goInformeMensal);
-    $("#go-defeso").addEventListener("click", goDefeso);
-    $("#go-lista").addEventListener("click", () => {
-      if (!requireLogin("lista")) return;
-      navigate("lista");
-    });
-    $("#go-consulta-rgp").addEventListener("click", goConsultaRgp);
-    $("#go-emitirdec").addEventListener("click", goEmitirDec);
-    $("#go-usuarios")?.addEventListener("click", () => {
-      if (!requireLogin("usuarios") || !state.podeAdminUsuarios) return;
-      navigate("usuarios", { tab: "usuarios" });
-    });
-    $("#go-aprovacoes")?.addEventListener("click", () => {
-      if (!requireLogin("home") || !state.podeAdminUsuarios) return;
-      navigate("aprovacoes", { tab: "aprovacoes" });
-    });
   }
 
   function goEmitirDec() {
@@ -1063,8 +1036,9 @@
     // vazio, a não ser que alguém tenha pedido para salvar o e-mail neste computador
     const email = state.bootstrap?.login_email_salvo || "";
     setPage(`
-      <div class="form-panel" style="max-width:400px;margin:28px auto">
-        <p class="page-sub" style="margin:0 0 12px">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</p>
+      ${window.SinapescInicio.marca(state.bootstrap?.org_full || state.bootstrap?.org_short)}
+      <div class="form-panel login" style="max-width:400px;margin:28px auto">
+        <p class="page-sub login-org" style="margin:0 0 12px">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</p>
         <label>E-mail</label>
         <input type="email" id="login-email" value="${esc(email)}" autocomplete="off" placeholder="Digite seu e-mail" />
         <label>Senha</label>
@@ -1135,6 +1109,7 @@
     const s = res.ok ? res.data : {};
     setPage(`
       <h1 class="page-title">Configurações ${ajuda("config")}</h1>
+      ${window.SinapescTemas.html()}
       <div class="form-panel" style="margin-top:10px">
         <label>ID da planilha Google (admin / API)</label>
         <input id="cfg-sheet" value="${esc(s.spreadsheet_id || "")}" />
@@ -1178,6 +1153,7 @@
       </div>
     `);
 
+    window.SinapescTemas.ligar(content, toast);
     const persist = () => api("save_settings", {
       spreadsheet_id: $("#cfg-sheet").value,
       defeso_spreadsheet_id: $("#cfg-defeso-sheet").value,
@@ -4049,7 +4025,7 @@
     }
     if (state.screen === "admin") renderAdminList();
     if (isSecretariaScreen(state.screen)) renderTabs();
-    if (state.screen === "home") renderHome();
+    if (state.screen === "home") window.SinapescInicio.numeros(contaPedidos());
   }
 
   function renderDefesoFicha() {
@@ -5705,6 +5681,14 @@
     AppEvents.on("qrs", (r) => {
       toast(r.ok ? `QRs → ${r.data?.base}` : r.error);
     });
+    AppEvents.on("inicio", (r) => {
+      if (!state.loggedIn) return; // saiu enquanto a planilha era lida
+      if (!r.ok) { sessionExpired(r.error); return; } // sem os números a tela inicial funciona igual
+      window.SinapescInicio.guardar(r.data);
+      if (state.screen === "home") window.SinapescInicio.numeros(contaPedidos());
+    });
+    window.addEventListener("online", setFooter);
+    window.addEventListener("offline", setFooter);
     AppEvents.on("pedidos", (r) => {
       if (r.ok) {
         state.pedidos = r.data?.itens || [];
@@ -6150,6 +6134,7 @@
       window.SinapescRgpFuncoes.wireFuncoesEvents();
     }
     await refreshBootstrap();
+    await window.SinapescTemas.aplicar();
     $("#app").classList.remove("hidden");
     // Login único primário: começa na tela de entrada; hub só após autenticar
     if (state.loggedIn) {

@@ -195,7 +195,7 @@ def _abrir_no_navegador(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(alvo)])
 
 
-PREFS_TELA = ("sinapesc_sort", "sinapesc.emitirdec.tamanho", "sinapesc_tarrafa_secoes")
+PREFS_TELA = ("sinapesc_sort", "sinapesc_tema", "sinapesc.emitirdec.tamanho", "sinapesc_tarrafa_secoes")
 
 
 def _prefs_validas(raw: Any) -> Dict[str, str]:
@@ -1102,6 +1102,17 @@ class SinapescApi:
 
     def _pode_decidir_pedidos(self) -> bool:
         return self._papel == usuarios_mod.PAPEL_ADMIN or bool(self._pode_editar)
+
+    def load_inicio(self) -> Dict[str, Any]:
+        """Números da tela inicial. Uma leitura, e nenhuma se foi lido há pouco."""
+        from controle.inicio import resumo_recadastramento
+
+        def work():
+            if not self._logged_in:
+                raise SheetsConfigError("Faça login.")
+            return resumo_recadastramento(self._recadastramento().por_cpf().values())
+
+        return self._run_async("inicio", _para_tela(work, False), "Conferindo os números…")
 
     def list_pedidos(self, tipo: str = "") -> Dict[str, Any]:
         from controle.pedidos import normalizar_tipo, resumo

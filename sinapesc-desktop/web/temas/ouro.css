@@ -1,0 +1,43 @@
+/* Tema Azul-noite e ouro: papel escuro, contornos e logo em dourado. */
+@import url(base.css);
+@font-face { font-family: "Hanken"; src: url(fontes/hanken.woff2) format("woff2"); font-weight: 100 900; }
+:root {
+  --letra: "Hanken", "Segoe UI", sans-serif;
+  --papel: #0E2A48 url(img/papel-noite.webp);
+  --ouro: linear-gradient(135deg, #8A6F3F, #E9D4A0 30%, #B4945A 52%, #F3E2B4 74%, #A4854C);
+  --logo: url(img/logo-ouro.webp);
+  --fundo: radial-gradient(1000px 560px at 45% 6%, rgba(46, 98, 150, .42), rgba(3, 14, 28, .34) 100%), var(--papel);
+  --texto: #F3F6F8;
+  --suave: #B9CAD8;
+  --icone: #F3F6F8;
+  --cartao: linear-gradient(rgba(4, 20, 38, .38), rgba(4, 20, 38, .24)) padding-box, linear-gradient(#0E2A48, #0E2A48) padding-box, var(--ouro) border-box;
+  --cartao-sombra: none;
+  --campo: rgba(3, 16, 32, .45);
+  --campo-sombra: inset 2px 3px 8px rgba(0, 6, 16, .55), 0 1px 0 rgba(150, 190, 225, .13);
+  --campo-texto: #F3F6F8;
+  --campo-dica: #B9CAD8;
+  --botao: linear-gradient(160deg, #EFDDB0, #CDB075);
+  --botao-texto: #1B1A12;
+  --realce: rgba(233, 212, 160, .11);
+  --numero: #E3CD9A;
+  --numero-texto: #1B1A12;
+  --lembrete: #F1D898;
+  --bg: #E9EEF3;
+  --topo: #0E2A48;
+  --topo-abas: #173A5E;
+  --rodape: #0B2039;
+  --rodape-linha: #A98C55;
+  --rodape-texto: #B9CAD8;
+  --rodape-forte: #F3F6F8;
+  --rodape-ligado: #6FDCA6;
+  --rodape-fora: #FFB4A6;
+  --rodape-av: linear-gradient(160deg, #EFDDB0, #CDB075);
+  --rodape-av-texto: #1B1A12;
+}
+@media (min-height: 761px) { :root { --logo-alt: 166px; } }
+.in-org { font-weight: 500; font-size: 24.5px; letter-spacing: -.15px; }
+.footer { background: linear-gradient(rgba(3, 14, 28, .45), rgba(3, 14, 28, .45)), var(--papel); }
+.in-grupo { border: 1px solid transparent; }
+.in-titulo { color: #F0E3C4; }
+.in-item { font-size: 14.8px; letter-spacing: -.1px; font-weight: 500; }
+.in-campo:focus-within, .in-item:focus-visible, .in-lembrete:focus-visible { outline-color: #E3CD9A; }

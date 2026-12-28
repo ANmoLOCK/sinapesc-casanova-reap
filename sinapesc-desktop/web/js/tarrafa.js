@@ -337,11 +337,11 @@
     if (S.cpf) telaFicha(); else telaBusca();
   }
 
-  function entrar(busca) {
+  function entrar(busca, filtro) {
     S.cpf = "";
     S.ficha = null;
     S.busca = busca || "";
-    S.filtro = "";
+    S.filtro = FILTROS[filtro] ? filtro : "";
     carregar();
   }
 

@@ -89,6 +89,7 @@
       ["Senha inicial", "Só cria o primeiro admin. Depois vale a aba <b>Usuarios</b>."],
       ["Só neste computador", "IDs, credenciais, pasta do Drive e e-mail salvo no login."],
       ["Para todos", "Site público e nome da presidente, na aba <b>Config</b>."],
+      ["Aparência", "Um arquivo de estilo por tema, na pasta <b>temas</b>. Troca só o visual: botões, números e permissões vêm da mesma tela."],
     ], "Arquivo <b>config.json</b>, na pasta pessoal do Windows."],
     usuarios: ["Usuários e aprovações", [
       ["Papel", "admin (tudo), operador, diretoria (faz pedidos) e leitura (só consulta)."],

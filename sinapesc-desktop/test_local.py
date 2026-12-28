@@ -1118,7 +1118,7 @@ def test_consulta_rgp_dominio_e_ui() -> None:
 
     js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     assert "renderConsultaRgp" in js
-    assert "go-consulta-rgp" in js
+    assert '"consulta-rgp": goConsultaRgp' in js
     assert "consultar_rgp_pessoa" in js
     assert "cadastrar_consulta_rgp" in js
     assert "Cadastrar sócio" in js

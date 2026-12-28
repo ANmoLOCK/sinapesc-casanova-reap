@@ -6,6 +6,29 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.10] — 2026-12-28 — Temas
+
+**Tag:** [`v2.1.0.10`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.10)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.10/SinapescREAP-Windows-v2.1.0.10.zip
+
+**Aparência (em Configurações)**
+
+- 8 temas: Padrão (a tela original), Grupos, Em relevo, Azul-noite e ouro, Só linhas, Lista, Preto e Área de trabalho
+- Muda só o visual. Botões, números, permissões e rodapé são os mesmos em todos
+- Cada computador guarda o seu. Qualquer usuário pode trocar
+
+**Tela inicial**
+
+- Números do dia: recadastramento feito, o que vence em 30 dias ou venceu, e pedidos da diretoria. Clicar abre a lista
+- Rodapé com e-mail, cargo e conexão. Sem internet, ele avisa
+
+**Corrigido**
+
+- Quem digitava na busca da tela inicial logo depois de entrar perdia o cursor quando os pedidos chegavam
+- O aviso de versão nova podia sumir da tela inicial nesse mesmo momento
+
+---
+
 ## [v2.1.0.9] — 2026-12-27 — Defeso em Massa
 
 **Tag:** [`v2.1.0.9`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.9)  

@@ -63,7 +63,7 @@ hiddenimports = [
     "controle.winrt",
     "controle.autoteste",
     "controle.sambura",
-    "controle.defeso_massa",
+    "controle.defeso_massa", "controle.inicio",
     "sheets.cache_leitura",
     "controle.foto_documento",
     "controle.foto_edicao",
