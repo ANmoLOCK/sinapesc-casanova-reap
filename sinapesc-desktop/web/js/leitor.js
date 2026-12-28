@@ -4,15 +4,27 @@
   const toast = (t, ms) => window.sinapescToast(t, ms);
   const SELO = { igual: ["ok", "confere"], falta: ["aviso", "falta no cadastro"], diferente: ["ruim", "diferente"] };
 
+  // o clique que atualiza não troca o .exe, e o leitor por inteligência artificial vem dentro dele
+  function leitorAntigo(pagina) {
+    const m = window.sinapescCreateModal(`<div class="modal-head">Não deu para ler este documento</div>
+      <div class="modal-body"><p>O documento ficou guardado. Este computador ainda está com o leitor antigo, que não lê letra muito junta, como a da identidade nova.</p>
+        <p class="page-sub">Baixe o programa completo uma vez, feche este e extraia o ZIP na mesma pasta. As configurações continuam.</p></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Agora não</button>
+        <button type="button" class="btn btn-primary" id="lt-baixar">Abrir página de download</button></div>`, "lt-modal");
+    m.querySelector("#lt-baixar").addEventListener("click", () => {
+      window.sinapescApi("open_url", pagina).catch(() => toast(pagina, 8000));
+      m._close(true);
+    });
+  }
+
   function mostrar(d) {
     if (!d) return;
     if (d.erro) { toast(d.erro, 8000); return; }
     const novos = d.campos.filter((c) => c.estado !== "igual");
     if (!d.outra_pessoa && !novos.length) {
-      const nada = d.leitor_antigo
-        ? "Documento guardado, mas não deu para ler. Este computador está com o leitor antigo: baixe o ZIP da última versão uma vez, em Configurações."
-        : "Documento guardado, mas não deu para ler. Tente uma foto reta e com luz, ou escaneie em 300 dpi.";
-      toast(d.campos.length || d.cpf_ok ? "Documento lido: confere com o cadastro." : nada, 8000);
+      if (d.campos.length || d.cpf_ok) toast("Documento lido: confere com o cadastro.", 6000);
+      else if (d.baixar_leitor) leitorAntigo(d.baixar_leitor);
+      else toast("Documento guardado, mas não deu para ler. Tente uma foto reta e com luz, ou escaneie em 300 dpi.", 8000);
       return;
     }
     const pode = (window.sinapescPode || {}).editar;

@@ -3301,10 +3301,11 @@ class SinapescApi:
         for c in saida["campos"]:
             if c["campo"] == "nome":
                 c["lido"] = display_nome(c["lido"])
+        from atualizacao import PAGINA_DOWNLOAD
         from controle import leitor_ia
 
         return {
-            **saida, "cpf_lido": format_cpf(saida["cpf_lido"]) if saida["cpf_lido"] else "", "leitor_antigo": not leitor_ia.disponivel(),
+            **saida, "cpf_lido": format_cpf(saida["cpf_lido"]) if saida["cpf_lido"] else "", "baixar_leitor": "" if leitor_ia.disponivel() else PAGINA_DOWNLOAD,
             "cpf": cpf, "nome": display_nome(ficha.nome), "ficha_id": ficha.id,
         }
 
