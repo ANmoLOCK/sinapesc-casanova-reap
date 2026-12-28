@@ -10,3 +10,4 @@ for nome,kw,a4 in casos:
         ok=(round(dd.semelhanca(dd._nome_chave(r["nome"]),dd._nome_chave(c.NOME)),2), r["cpfs"]==["11144477735"], r["nascimento"]==c.NASC)
         print("==",nome,"|",q,"|",ok,r,t,"s",flush=True)
         if q=="nova" and ok!=(1.0,True,True): print("     |"," / ".join(" ".join(p.texto for p in l) for l in li)[:900])
+# 2
