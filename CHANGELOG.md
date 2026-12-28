@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.14] — 2026-12-28 — Folha nova da Declaração de Filiação
+
+**Tag:** [`v2.1.0.14`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.14)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.14/SinapescREAP-Windows-v2.1.0.14.zip
+
+- EmitirDec: folha nova da Declaração de Filiação, com cada campo em cima do traço
+- A folha com a assinatura da presidente vem trancada no programa, porque ele é público. O admin libera uma vez, com um código, e vale para todos os computadores. Sem o código, sai a mesma folha sem a assinatura
+- Só a letra Arial no EmitirDec. Times e Calibri saíram, e a escolha de letra também
+
+---
+
 ## [v2.1.0.13] — 2026-12-28 — O clique que atualiza
 
 **Tag:** [`v2.1.0.13`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.13)  

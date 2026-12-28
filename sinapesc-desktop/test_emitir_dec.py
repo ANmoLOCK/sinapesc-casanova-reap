@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parent
@@ -85,9 +88,8 @@ class EmitirDecTest(unittest.TestCase):
             "data": "27/11/2026",
             "data_filiacao": "15 de março de 2019",
             "quais": ["endereco", "filiacao"],
-            "fonte": "times",
         }
-        path = gerar_pdf(payload, fonte_id="times")
+        path = gerar_pdf(payload)
         doc = fitz.open(path)
         self.assertEqual(doc.page_count, 2)
         self.assertIn(nome, doc[0].get_text("text"))
@@ -99,6 +101,57 @@ class EmitirDecTest(unittest.TestCase):
         self._cabe(doc[0], CAMPOS_ENDERECO)
         self._cabe(doc[1], CAMPOS_FILIACAO)
         doc.close()
+
+    def test_so_arial(self) -> None:
+        import pymupdf as fitz
+
+        from controle.emitir_dec import assets_dir, gerar_pdf
+
+        self.assertEqual([p.name for p in (assets_dir() / "fontes").glob("*.ttf")], ["LiberationSans-Regular.ttf"])
+        doc = fitz.open(gerar_pdf({"nome": "Ana Lima", "cpf": "10582575524", "quais": ["endereco", "filiacao"]}))
+        for pagina in doc:
+            usadas = {s["font"] for b in pagina.get_text("dict")["blocks"] for ln in b.get("lines", []) for s in ln["spans"] if "Ana Lima" in s["text"]}
+            self.assertEqual(usadas, {"LiberationSans"})
+
+    def test_letra_encosta_no_traco_da_folha_nova(self) -> None:
+        import pymupdf as fitz
+
+        from controle.emitir_dec import gerar_pdf
+
+        doc = fitz.open(gerar_pdf({"nome": "Ana Lima", "cpf": "10582575524", "rg": "1234567", "residente": "Rua Um",
+                                   "data_filiacao": "15/03/2019", "quais": ["filiacao"]}))
+        base = {s["text"]: s["origin"] for b in doc[0].get_text("dict")["blocks"] for ln in b.get("lines", []) for s in ln["spans"]}
+        for texto, x, traco in (("Ana Lima", 58, 175), ("105.825.755-24", 430, 175), ("1234567", 71, 200.6), ("Rua Um", 223, 200.6), ("15/03/2019", 116, 463.6)):
+            self.assertAlmostEqual(base[texto][0], x, delta=0.6, msg=texto)
+            self.assertTrue(2 < traco + 1 - base[texto][1] < 6, (texto, base[texto][1]))
+
+    def test_assinatura_so_com_o_codigo(self) -> None:
+        """A folha assinada de verdade fica trancada; aqui entra uma de brinquedo, com outro código."""
+        import pymupdf as fitz
+
+        from controle import emitir_dec as dec
+
+        real = dec.assets_dir() / "declaracao-filiacao-assinada.pdf"
+        doc = fitz.open(real)
+        self.assertTrue(doc.needs_pass)
+        self.assertFalse(doc.authenticate(""))
+        self.assertFalse(dec.codigo_abre("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"))
+        self.assertFalse(dec.codigo_abre(""))
+
+        pasta = Path(tempfile.mkdtemp())
+        shutil.copytree(dec.assets_dir(), pasta, dirs_exist_ok=True)
+        falsa = fitz.open()
+        falsa.new_page(width=595.28, height=841.89).insert_text((200, 580), "ASSINADO")
+        falsa.save(pasta / real.name, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="ABCDE-23456", owner_pw="x")
+        dados = {"nome": "Ana Lima", "cpf": "10582575524", "quais": ["endereco", "filiacao"]}
+        with mock.patch.object(dec, "assets_dir", lambda: pasta):
+            for codigo, assinada in (("", False), ("ERRADO", False), ("ABCDE-23456", True), (" abcde 23456 ", True)):
+                with mock.patch.object(dec, "load_config", lambda c=codigo: {dec.CHAVE_CODIGO: c}):
+                    saiu = fitz.open(dec.gerar_pdf(dados))
+                self.assertFalse(saiu.needs_pass)
+                self.assertEqual("ASSINADO" in saiu[1].get_text(), assinada, codigo)
+                self.assertNotIn("ASSINADO", saiu[0].get_text())
+                self.assertIn("Ana Lima", saiu[1].get_text())
 
     def _cabe(self, page, campos) -> None:
         linhas = []
@@ -149,7 +202,7 @@ class EmitirDecTest(unittest.TestCase):
         self.assertIn("Emitir Declaração de Filiação", js)
         self.assertNotIn("ed-checks", js)
         self.assertIn("quais: [tipo]", js)
-        self.assertIn("Times New Roman", js)
+        self.assertNotIn("ed-fonte", js)  # só Arial
         self.assertIn("emitir_dec.js", html)
         for botao in ("usuarios", "aprovacoes"):  # na tela inicial, só para o admin
             self.assertRegex(inicio, rf'id: "{botao}"[^\n]*pode: admin')

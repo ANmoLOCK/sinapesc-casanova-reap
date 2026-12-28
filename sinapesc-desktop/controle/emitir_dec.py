@@ -1,18 +1,18 @@
 """EmitirDec — declaração de endereço e declaração de filiação.
 
-Preenche os modelos oficiais (PDF) com Times, Arial ou Calibri e abre no
-navegador para imprimir. A letra maiúscula aperta na largura, sem encolher
-o corpo até sumir e sem invadir o texto impresso do formulário.
+Preenche os modelos oficiais (PDF) em Arial e abre no navegador para imprimir.
+A letra maiúscula aperta na largura, sem encolher o corpo até sumir e sem
+invadir o texto impresso do formulário.
 """
 
 from __future__ import annotations
 
 import re
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from config import load_config
 from controle.defeso import pasta_declaracoes
 from controle.defeso_declaracao import MIN_CORPO, PEN_BLUE, _encaixe
 from ui.formatters import format_cpf, only_digits
@@ -32,30 +32,10 @@ MESES = (
     "dezembro",
 )
 
-# Times New Roman, Arial e Calibri (arquivos OFL com a mesma medida).
-FONTES: Dict[str, Dict[str, str]] = {
-    "times": {
-        "id": "times",
-        "label": "Times New Roman",
-        "file": "LiberationSerif-Regular.ttf",
-        "size": "13",
-    },
-    "arial": {
-        "id": "arial",
-        "label": "Arial",
-        "file": "LiberationSans-Regular.ttf",
-        "size": "13",
-    },
-    "calibri": {
-        "id": "calibri",
-        "label": "Calibri",
-        "file": "Carlito-Regular.ttf",
-        "size": "13",
-    },
-}
-DEFAULT_FONTE = "times"
+FONTE = "LiberationSans-Regular.ttf"  # a Arial, em arquivo de mesma medida e licença livre
 TAMANHOS = (10, 11, 12, 13, 14, 15, 16)
 TAMANHO_PADRAO = 13
+CHAVE_CODIGO = "filiacao_codigo"  # na configuração que vale para todos (aba Config da planilha)
 
 # (x0, palpite da linha, x1). A base é ajustada no traço real.
 # Local, dia, mês e ano ficam em branco para preencher à mão.
@@ -82,40 +62,49 @@ ROTULOS_DEC = {
 }
 
 CAMPOS_FILIACAO: Dict[str, Tuple[float, float, float]] = {
-    "nome": (54.0, 140.5, 408.0),
-    "cpf": (452.0, 140.5, 568.0),
-    "rg": (76.0, 168.0, 174.0),
-    "residente": (230.0, 168.0, 560.0),
-    "data_filiacao": (118.0, 447.0, 545.0),
+    "nome": (57.0, 175.0, 394.0),
+    "cpf": (429.0, 175.0, 541.0),
+    "rg": (70.0, 200.6, 176.0),
+    "residente": (222.0, 200.6, 535.0),
+    "data_filiacao": (115.0, 463.6, 533.0),
 }
 
 
-def _app_root() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
-    return Path(__file__).resolve().parent.parent
-
-
 def assets_dir() -> Path:
-    return _app_root() / "assets" / "declaracoes"
+    # ao lado deste arquivo, e não no .exe: quem atualiza com um clique recebe os modelos junto com as posições
+    return Path(__file__).resolve().parent.parent / "assets" / "declaracoes"
 
 
-def fontes_dir() -> Path:
-    return assets_dir() / "fontes"
+def _abrir_assinada(fitz: Any, codigo: Any) -> Any:
+    """A folha com a assinatura da presidente, ou None se o código não abrir.
+
+    O programa é público, então ela vem trancada (AES-256). O código fica na planilha do sindicato.
+    """
+    caminho = assets_dir() / "declaracao-filiacao-assinada.pdf"
+    codigo = normalize_codigo(codigo)
+    if not codigo or not caminho.is_file():
+        return None
+    doc = fitz.open(caminho)
+    if doc.authenticate(codigo):
+        return doc
+    doc.close()
+    return None
 
 
-def listar_fontes() -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    for meta in FONTES.values():
-        path = fontes_dir() / meta["file"]
-        out.append(
-            {
-                "id": meta["id"],
-                "label": meta["label"],
-                "disponivel": path.is_file() and path.stat().st_size > 1000,
-            }
-        )
-    return out
+def normalize_codigo(codigo: Any) -> str:
+    """Aceita com ou sem traço, espaço e maiúscula."""
+    letras = re.sub(r"[^A-Z0-9]", "", str(codigo or "").upper())
+    return "-".join(letras[i:i + 5] for i in range(0, len(letras), 5))
+
+
+def codigo_abre(codigo: Any) -> bool:
+    import pymupdf as fitz
+
+    doc = _abrir_assinada(fitz, codigo)
+    if doc is None:
+        return False
+    doc.close()
+    return True
 
 
 def normalize_tamanho(valor: Any) -> int:
@@ -125,22 +114,6 @@ def normalize_tamanho(valor: Any) -> int:
     except (TypeError, ValueError):
         return TAMANHO_PADRAO
     return min(max(n, TAMANHOS[0]), TAMANHOS[-1])
-
-
-def normalize_fonte(fonte_id: str) -> str:
-    key = (fonte_id or "").strip().lower()
-    aliases = {
-        "times new roman": "times",
-        "times-roman": "times",
-        "times": "times",
-        "arial": "arial",
-        "calibri": "calibri",
-        "carlito": "calibri",
-    }
-    key = aliases.get(key, key)
-    if key in FONTES and (fontes_dir() / FONTES[key]["file"]).is_file():
-        return key
-    return DEFAULT_FONTE
 
 
 def _limpar(valor: Any) -> str:
@@ -216,16 +189,6 @@ def validar(valores: Dict[str, str], quais: Sequence[str]) -> Optional[str]:
     return None
 
 
-def _bind(page: Any, fitz: Any, fonte_id: str, tamanho: Optional[int] = None) -> Tuple[str, Any, float]:
-    meta = FONTES[normalize_fonte(fonte_id)]
-    path = fontes_dir() / meta["file"]
-    if not path.is_file():
-        raise ValueError(f"Fonte {meta['label']} não encontrada no programa.")
-    page.insert_font(fontname="dec", fontfile=str(path))
-    size = float(tamanho) if tamanho else float(meta["size"])
-    return "dec", fitz.Font(fontfile=str(path)), size
-
-
 def _baseline(page: Any, fitz: Any, x0: float, x1: float, guess: float) -> float:
     """Encosta a letra no traço de verdade, numa faixa estreita em volta do palpite."""
     if x1 - x0 < 8:
@@ -282,17 +245,18 @@ def _draw(page: Any, fitz: Any, fontname: str, font: Any, text: str, box: Tuple[
 def _preencher(
     page: Any,
     fitz: Any,
-    fonte_id: str,
     campos: Dict[str, Tuple[float, float, float]],
     valores: Dict[str, str],
-    tamanho: Optional[int] = None,
+    size: float,
 ) -> None:
-    fontname, font, size = _bind(page, fitz, fonte_id, tamanho)
+    arquivo = str(assets_dir() / "fontes" / FONTE)
+    page.insert_font(fontname="dec", fontfile=arquivo)
+    font = fitz.Font(fontfile=arquivo)
     # g, p, q, j e y descem abaixo da base: a letra fica acima do traço para não ser cortada
     folga = max(2.5, -float(font.descender) * size + 0.6)
     for chave, (x0, palpite, x1) in campos.items():
         y = _baseline(page, fitz, x0, x1, palpite) - folga
-        _draw(page, fitz, fontname, font, valores.get(chave) or "", (x0, y, x1), size)
+        _draw(page, fitz, "dec", font, valores.get(chave) or "", (x0, y, x1), size)
 
 
 def quais_de(raw: Any) -> List[str]:
@@ -309,7 +273,6 @@ def quais_de(raw: Any) -> List[str]:
 def gerar_pdf(
     payload: Dict[str, Any],
     *,
-    fonte_id: str = DEFAULT_FONTE,
     quais: Optional[Iterable[str]] = None,
     tamanho: Any = None,
 ) -> Path:
@@ -319,7 +282,6 @@ def gerar_pdf(
     except ImportError as exc:  # pragma: no cover
         raise ValueError("Biblioteca pymupdf não instalada. Atualize o EXE.") from exc
 
-    fonte_id = normalize_fonte(fonte_id)
     tam = normalize_tamanho(tamanho if tamanho is not None else payload.get("tamanho"))
     valores = valores_de_payload(payload)
     escolhidos = quais_de(list(quais) if quais is not None else payload.get("quais"))
@@ -336,15 +298,16 @@ def gerar_pdf(
         caminho, campos = modelos[chave]
         if not caminho.is_file():
             raise ValueError(f"Modelo da declaração não encontrado: {caminho.name}")
-        doc = fitz.open(caminho)
-        _preencher(doc[0], fitz, fonte_id, campos, valores, tam)
+        doc = _abrir_assinada(fitz, load_config().get(CHAVE_CODIGO)) if chave == "filiacao" else None
+        doc = doc or fitz.open(caminho)
+        _preencher(doc[0], fitz, campos, valores, float(tam))
         saida.insert_pdf(doc)
         doc.close()
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", valores["nome"])[:40].strip("-") or "pescador"
     cpf_d = only_digits(valores["cpf"]) or "semcpf"
-    dest = pasta_declaracoes() / f"emitirdec-{cpf_d}-{slug}-{fonte_id}-{stamp}.pdf"
+    dest = pasta_declaracoes() / f"emitirdec-{cpf_d}-{slug}-{stamp}.pdf"
     dest.parent.mkdir(parents=True, exist_ok=True)
     for antigo in dest.parent.glob(f"emitirdec-{cpf_d}-*.pdf"):
         if antigo != dest:

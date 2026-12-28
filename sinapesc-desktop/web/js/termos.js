@@ -61,7 +61,8 @@
     ], "Fica registrado na Auditoria que a conversa foi aberta."],
     emitirdec: ["EmitirDec", [
       ["Cadastro automático", "Quem recebe declaração entra na Consulta RGP com nome e CPF, se ainda não estiver lá."],
-      ["Fonte e tamanho", "Nome comprido aperta só na largura, para não passar do traço."],
+      ["Letra e tamanho", "Sai em Arial. Nome comprido aperta só na largura, para não passar do traço."],
+      ["Assinatura da presidente", "A folha de filiação assinada vem trancada no programa. O admin libera com um código, que fica na aba <b>Config</b> da planilha e vale para todos."],
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
     tarrafa: ["Ficha", [
       ["Só leitura", "Mostra o que está nos módulos. Só o recadastramento é gravado por ela."],

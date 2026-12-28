@@ -112,6 +112,21 @@ def _leitor_ia() -> str:
     return f"{len(palavras)} palavras"
 
 
+def _declaracoes() -> str:
+    """Os dois modelos, a letra e a folha assinada (trancada) vieram junto."""
+    import pymupdf
+
+    from controle.emitir_dec import assets_dir, gerar_pdf
+
+    caminho = gerar_pdf({"nome": "Pessoa de Exemplo", "cpf": "11144477735", "quais": ["endereco", "filiacao"]})
+    with pymupdf.open(caminho) as doc:
+        paginas = [("Pessoa de Exemplo" in p.get_text()) for p in doc]
+    caminho.unlink()
+    if paginas != [True, True] or not pymupdf.open(assets_dir() / "declaracao-filiacao-assinada.pdf").needs_pass:
+        raise AssertionError(f"declarações: {paginas}")
+    return "residência e filiação"
+
+
 def _planilhas() -> str:
     import openpyxl
     import qrcode
@@ -174,7 +189,7 @@ def _janela() -> str:
 
 TESTES: Dict[str, Callable[[], str]] = {
     "google": _google, "pdf": _pdf_ler, "pdf_montar": _pdf_tabelas_e_historia, "imagens": _imagens, "foto": _foto,
-    "planilhas": _planilhas, "telas": _telas, "leitor_ia": _leitor_ia, "modulos": _modulos, "versao": _versao,
+    "planilhas": _planilhas, "telas": _telas, "leitor_ia": _leitor_ia, "modulos": _modulos, "declaracoes": _declaracoes, "versao": _versao,
 }
 
 

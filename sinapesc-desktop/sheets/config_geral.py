@@ -2,7 +2,8 @@
 
 A planilha é a verdade; o config.json de cada computador é só uma cópia, renovada
 no login e ao abrir os módulos. Senhas, credenciais, IDs de planilha e pastas do
-computador nunca passam por aqui.
+computador nunca passam por aqui. O ``filiacao_codigo`` abre a folha assinada que vem
+trancada no programa: o programa é público, a planilha não.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ CHAVES = (
     "public_site_url",
     "public_base_url",
     "presidente_nome",
+    "filiacao_codigo",
 )
 PREFIXO = "geral_"
 TAB = "Config"

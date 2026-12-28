@@ -1,10 +1,5 @@
 /* EmitirDec — escolha: declaração de residência ou declaração de filiação. */
 (function () {
-  const FONTES = [
-    { id: "times", label: "Times New Roman", css: '"Times New Roman", Times, serif' },
-    { id: "arial", label: "Arial", css: "Arial, Helvetica, sans-serif" },
-    { id: "calibri", label: "Calibri", css: 'Calibri, Carlito, "Segoe UI", sans-serif' },
-  ];
   const TAMANHOS = [10, 11, 12, 13, 14, 15, 16];
   const TAMANHO_PADRAO = 13;
   const TAMANHO_KEY = "sinapesc.emitirdec.tamanho";
@@ -21,7 +16,7 @@
     },
     filiacao: {
       titulo: "Declaração de Filiação",
-      dica: "Preenche nome, CPF, RG, residência e data de filiação. Local, data e assinaturas ficam em branco para a caneta.",
+      dica: "Preenche nome, CPF, RG, residência e data de filiação. Local, data e a assinatura do pescador ficam em branco para a caneta.",
     },
   };
 
@@ -143,20 +138,13 @@
       telefone: reg.telefone || "",
       municipio: reg.municipio || "Casa Nova",
     };
-    const fontes = FONTES.map((f, i) => `
-      <label class="ed-fonte">
-        <input type="radio" name="ed-fonte" value="${f.id}" ${i === 0 ? "checked" : ""} />
-        <span class="ed-fonte-nome" style="font-family:${f.css}">${esc(f.label)}</span>
-        <small>Aa Bb Cc 123</small>
-      </label>`).join("");
     const backdrop = modal(`
       <div class="modal modal-wide">
         <div class="modal-head">${esc(meta.titulo)}</div>
         <div class="modal-body">
           <p class="ed-hint">${esc(meta.dica)}</p>
+          ${tipo === "filiacao" ? '<p class="ed-hint" id="ed-assinatura"></p>' : ""}
           <div class="ed-grid">${tipo === "endereco" ? camposResidencia(r) : camposFiliacao(r)}</div>
-          <label>Letra</label>
-          <div class="ed-fontes">${fontes}</div>
           <label for="ed-tamanho">Tamanho da letra</label>
           <div class="ed-tamanho">
             <select id="ed-tamanho">
@@ -188,20 +176,59 @@
     const amostra = () => {
       const el = backdrop.querySelector("#ed-tamanho-amostra");
       const n = Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO);
-      const f = FONTES.find((x) => x.id === backdrop.querySelector('input[name="ed-fonte"]:checked')?.value) || FONTES[0];
-      if (el) {
-        el.style.fontSize = `${Math.round(n * 1.33)}px`;
-        el.style.fontFamily = f.css;
-      }
+      if (el) el.style.fontSize = `${Math.round(n * 1.33)}px`;
     };
     backdrop.querySelector("#ed-tamanho")?.addEventListener("change", (e) => {
       localStorage.setItem(TAMANHO_KEY, String(e.target.value));
       amostra();
     });
-    backdrop.querySelectorAll('input[name="ed-fonte"]').forEach((r) => r.addEventListener("change", amostra));
     amostra();
+    if (tipo === "filiacao") mostrarAssinatura(backdrop);
     backdrop.querySelector("#ed-gerar")?.addEventListener("click", () => gerar(backdrop, tipo));
     backdrop.querySelector("#ed-nome")?.focus();
+  }
+
+  /** A folha assinada pela presidente vem trancada no programa; o admin libera uma vez, para todos. */
+  async function mostrarAssinatura(backdrop) {
+    const el = backdrop.querySelector("#ed-assinatura");
+    const r = await window.sinapescApi("assinatura_filiacao").catch(() => null);
+    if (!el || !r || r.ok === false) return;
+    if (r.assinada) {
+      el.textContent = "✓ Já sai com a assinatura da presidente.";
+      return;
+    }
+    el.textContent = "Sai sem a assinatura da presidente. ";
+    if (!onAuditoria) return;
+    el.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-outline-dark btn-sm" id="ed-liberar">Liberar assinatura</button>');
+    el.querySelector("#ed-liberar").addEventListener("click", () => liberarAssinatura(() => mostrarAssinatura(backdrop)));
+  }
+
+  function liberarAssinatura(depois) {
+    const m = modal(`
+      <div class="modal">
+        <div class="modal-head">Assinatura da presidente</div>
+        <div class="modal-body">
+          <p class="ed-hint">Cole o código uma vez. Vale para todos os computadores.</p>
+          ${campo("ed-codigo", "Código", "", 'autocomplete="off" spellcheck="false" maxlength="40"')}
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="ed-codigo-ok">Liberar para todos</button>
+        </div>
+      </div>`);
+    const bt = m.querySelector("#ed-codigo-ok");
+    bt.addEventListener("click", async () => {
+      const codigo = val(m, "ed-codigo");
+      if (!codigo) { toast("Cole o código."); return; }
+      bt.disabled = true;
+      const r = await window.sinapescApi("assinatura_filiacao", codigo).catch((e) => ({ ok: false, error: String(e) }));
+      bt.disabled = false;
+      if (r.ok === false) { toast(r.error); return; }
+      m.remove();
+      toast("Assinatura liberada para todos os computadores.");
+      depois();
+    });
+    m.querySelector("#ed-codigo").focus();
   }
 
   let aguardando = null;
@@ -216,13 +243,11 @@
       toast("Informe o nome completo.");
       return;
     }
-    const fonte = backdrop.querySelector('input[name="ed-fonte"]:checked')?.value || "times";
     const payload = {
       nome,
       cpf: val(backdrop, "ed-cpf"),
       rg: val(backdrop, "ed-rg"),
       quais: [tipo],
-      fonte,
       tamanho: Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO),
     };
     if (tipo === "endereco") {
@@ -253,7 +278,7 @@
         if (btn) btn.disabled = false;
         return;
       }
-      const r = await window.pywebview.api.emitir_declaracao(payload, fonte);
+      const r = await window.pywebview.api.emitir_declaracao(payload);
       if (r && r.ok === false) {
         toast(r.error || "Não foi possível gerar o PDF.");
         if (btn) btn.disabled = false;

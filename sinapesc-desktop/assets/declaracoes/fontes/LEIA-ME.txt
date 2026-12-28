@@ -1,9 +1,2 @@
-Times New Roman, Arial e Calibri neste programa usam arquivos de métrica
-equivalente, sob a SIL Open Font License:
-
-- Liberation Serif (Times New Roman)
-- Liberation Sans (Arial)
-- Carlito (Calibri) — https://github.com/google/fonts/tree/main/ofl/carlito
-
-A licença permite usar e redistribuir as fontes. O nome comercial
-(Times, Arial, Calibri) é só o rótulo na tela.
+A Arial do EmitirDec é a Liberation Sans, de mesma medida, sob a SIL Open Font License.
+A licença permite usar e redistribuir a fonte. O nome Arial é só o rótulo na tela.

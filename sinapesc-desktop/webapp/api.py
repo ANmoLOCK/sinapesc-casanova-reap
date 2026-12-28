@@ -5217,35 +5217,35 @@ class SinapescApi:
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
 
-    def get_emitir_dec_fontes(self) -> Dict[str, Any]:
-        """Times, Arial e Calibri do EmitirDec. Exige login; não grava planilha."""
+    def assinatura_filiacao(self, codigo: str = "") -> Dict[str, Any]:
+        """A Declaração de Filiação sai assinada pela presidente? Com o código, o admin libera para todos."""
+        from controle import emitir_dec as dec
+
         try:
             self._revalidar_sessao()
         except Exception as exc:  # noqa: BLE001
             return err(str(exc))
-        from controle.emitir_dec import DEFAULT_FONTE as fonte_padrao
-        from controle.emitir_dec import listar_fontes as fontes_dec
+        if not str(codigo or "").strip():
+            return ok(assinada=dec.codigo_abre(load_config().get(dec.CHAVE_CODIGO)))
+        if not self._pode_admin_usuarios:
+            return err("Só o admin libera a assinatura da presidente.")
+        if not dec.codigo_abre(codigo):
+            return err("Código errado. Copie de novo, inteiro.")
+        falha = self._mudar_config_geral(
+            {dec.CHAVE_CODIGO: dec.normalize_codigo(codigo)}, "Liberou a assinatura da presidente na Declaração de Filiação."
+        )
+        return falha or ok(assinada=True)
 
-        return ok(fontes=fontes_dec(), fonte=fonte_padrao)
-
-    def emitir_declaracao(self, payload: Any = None, fonte_id: str = "") -> Dict[str, Any]:
+    def emitir_declaracao(self, payload: Any = None) -> Dict[str, Any]:
         """Preenche endereço e/ou filiação e abre o PDF no navegador."""
         data = _informe_args(payload)
-        fonte_arg = str(fonte_id or data.get("fonte") or "").strip()
 
         def work():
             self._revalidar_sessao()
-            from controle.emitir_dec import (
-                ROTULOS_DEC,
-                gerar_pdf,
-                normalize_fonte as fonte_dec,
-                normalize_tamanho,
-                quais_de,
-            )
+            from controle.emitir_dec import ROTULOS_DEC, gerar_pdf, normalize_tamanho, quais_de
 
-            fonte = fonte_dec(fonte_arg)
             tamanho = normalize_tamanho(data.get("tamanho"))
-            path = gerar_pdf(data, fonte_id=fonte, tamanho=tamanho)
+            path = gerar_pdf(data, tamanho=tamanho)
             try:
                 _abrir_no_navegador(path)
             except OSError as exc:
@@ -5261,7 +5261,6 @@ class SinapescApi:
                 )
             return {
                 "path": str(path),
-                "fonte": fonte,
                 "tamanho": tamanho,
                 "rgp": self._cadastrar_rgp_da_declaracao(data),
             }
