@@ -24,7 +24,11 @@ Write-Host "extraidos: $n arquivos; marcado pelo Explorer: $(& $marcado)"
 if (-not (& $marcado)) { Get-ChildItem $dest -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value $marca } }
 if ($SoLeitura) { Get-ChildItem $dest -Recurse -File | ForEach-Object { $_.IsReadOnly = $true } }  # pasta em que o programa nao pode mexer
 
-$p = Start-Process $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru
+# direto, sem a pergunta «Deseja executar este arquivo?», que aqui ninguém responde
+$como = New-Object System.Diagnostics.ProcessStartInfo $exe.FullName
+$como.UseShellExecute = $false
+$como.WorkingDirectory = $exe.DirectoryName
+$p = [System.Diagnostics.Process]::Start($como)
 $titulo = ""
 for ($i = 0; $i -lt 60 -and -not $titulo; $i++) {
   Start-Sleep 1
