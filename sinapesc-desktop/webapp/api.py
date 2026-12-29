@@ -3114,12 +3114,17 @@ class SinapescApi:
         ficha_id: str = "",
         payload: Any = None,
         fonte_id: str = "",
+        assinada: Any = None,
     ) -> Dict[str, Any]:
+        """``assinada``: {procuracao} — com a assinatura colhida do pescador e o aviso da procuração na folha."""
         data = _prepare_defeso_payload(payload) if payload not in (None, "", {}) else {}
         fid = str(ficha_id or data.get("id") or "").strip()
         fonte_arg = str(fonte_id or "").strip()
+        pedido = self._payload_dict(assinada) if assinada else None
 
         def work():
+            if pedido is not None:
+                self._revalidar_sessao()
             defeso = self._ensure_defeso()
             if data and self._pode_escrever:
                 local = dict(data)
@@ -3134,7 +3139,17 @@ class SinapescApi:
             cfg = load_config()
             raw = fonte_arg or str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)
             fonte = normalize_fonte(raw)
-            path = preencher_pdf(ficha, fonte_id=fonte, size=0.0)
+            colhida, permissao = None, None
+            if pedido is not None:
+                png, procuracao, permissao = self._autorizar_do_pescador(ficha.cpf, pedido.get("procuracao"))
+                colhida = (png, procuracao)
+            path = preencher_pdf(ficha, fonte_id=fonte, size=0.0, assinatura=colhida)
+            if permissao:
+                try:
+                    self._liberacao().usar(permissao)
+                except Exception:
+                    path.unlink(missing_ok=True)  # sem anotar o uso, a folha assinada não sai
+                    raise
             try:
                 _abrir_no_navegador(path)
             except OSError as exc:
@@ -3143,7 +3158,9 @@ class SinapescApi:
                 self._auditar_modulo(
                     "defeso",
                     "defeso_imprimir",
-                    f"Gerou a declaração de {ficha.nome}",
+                    f"Gerou a declaração de {ficha.nome}" + (
+                        f" com a assinatura colhida dele(a), por procuração de {colhida[1]}"
+                        + (f", liberada por {permissao.por}" if permissao else "") if colhida else ""),
                     person_id=ficha.person_id or ficha.id,
                     nome=ficha.nome,
                 )
@@ -3845,14 +3862,18 @@ class SinapescApi:
             return None
 
     @staticmethod
-    def _assinatura_salva(cpf: str) -> str:
+    def _png_do_pescador(cpf: str) -> bytes:
         from controle.assinatura import caminho, limpar_png
 
         try:
             arq = caminho(cpf, load_config())
-            return _png_url(limpar_png(arq.read_bytes())) if arq.is_file() else ""
+            return limpar_png(arq.read_bytes()) if arq.is_file() else b""
         except (OSError, ValueError):
-            return ""
+            return b""
+
+    def _assinatura_salva(self, cpf: str) -> str:
+        png = self._png_do_pescador(cpf)
+        return _png_url(png) if png else ""
 
     def assinaturas_painel(self) -> Dict[str, Any]:
         """Quem já tem assinatura guardada e quem falta."""
@@ -3970,7 +3991,11 @@ class SinapescApi:
         data = self._payload_dict(payload)
         try:
             a = self._assinatura_folha(data.get("pilha"), data.get("folha"))
-            png = assin.recortar_a_mao(assin.abrir_folha(a.folha, a.giro), tuple(data.get("caixa") or ()))
+            folha, caixa = assin.abrir_folha(a.folha, a.giro), tuple(float(v) for v in data.get("caixa") or ())
+            png = assin.recortar_a_mao(folha, caixa)
+            if png and not a.origem and assin.fundo_de_documento(folha.crop(tuple(
+                    round(v * (folha.height if i % 2 else folha.width)) for i, v in enumerate(caixa)))):
+                a.origem = "identidade"
         except Exception as exc:  # noqa: BLE001
             return err(str(exc)[:160])
         if not png:
@@ -4004,6 +4029,9 @@ class SinapescApi:
             escolhidos[cpf] = a
         if not escolhidos:
             return err("Marque pelo menos uma assinatura.")
+        da_identidade = [c for c, a in escolhidos.items() if a.origem]
+        if da_identidade and not data.get("autorizado"):
+            return err("Confirme que o pescador autorizou usar a assinatura da identidade dele.")
 
         def work():
             feitos, falhas = [], []
@@ -4017,8 +4045,10 @@ class SinapescApi:
             if not feitos:
                 raise ValueError("Nada foi guardado. " + "; ".join(falhas[:3]))
             nomes = [pilha["nomes"][c] for c in feitos]
+            n_id = sum(c in da_identidade for c in feitos)
+            de_id = f". {'Tirada' if n_id == len(feitos) == 1 else f'{n_id} tirada(s)'} da identidade, com a autorização do pescador confirmada" if n_id else ""
             quem = f"{nomes[0]} (CPF {format_cpf(feitos[0])})" if len(feitos) == 1 else f"{len(feitos)} pescadores: {', '.join(nomes)}"[:900]
-            self._auditar_modulo("defeso", "assinatura_pescador", f"Guardou a assinatura de {quem}", nome=nomes[0] if len(nomes) == 1 else "")
+            self._auditar_modulo("defeso", "assinatura_pescador", f"Guardou a assinatura de {quem}{de_id}", nome=nomes[0] if len(nomes) == 1 else "")
             return {**self._assinaturas_itens(pilha), "guardados": feitos, "falhas": falhas}
 
         return self._run_async("assinaturas_guardadas", work, "Guardando as assinaturas…")
@@ -5530,6 +5560,43 @@ class SinapescApi:
             raise ValueError("O admin ainda não liberou a assinatura da presidente para esta impressão.")
         return codigo, permissao
 
+    @staticmethod
+    def _data_procuracao(valor: Any) -> str:
+        from controle.consulta_rgp import normalizar_data_rgp
+
+        try:
+            data = normalizar_data_rgp(valor)
+        except ValueError:
+            data = ""
+        if not data:
+            raise ValueError("Informe a data da procuração: dia/mês/ano, por exemplo 10/03/2026.")
+        return data
+
+    def _autorizar_do_pescador(self, cpf: str, procuracao: Any) -> tuple:
+        """(assinatura, data da procuração, o que autorizou). A data do operador é a do pedido que o admin viu."""
+        self._exigir_assinatura()
+        cpf = only_digits(cpf)
+        png = self._png_do_pescador(cpf)
+        if not png:
+            raise ValueError("Este pescador não tem assinatura colhida.")
+        if self._pode_admin_usuarios:
+            return png, self._data_procuracao(procuracao), None
+        svc = self._liberacao()
+        permissao = svc.autorizacao(svc.linhas(), self._admin_user, "residencia", cpf)
+        if permissao is None:
+            raise ValueError("O admin ainda não liberou esta declaração com a assinatura do pescador.")
+        return png, self._data_procuracao(permissao.codigo), permissao
+
+    def assinatura_do_pescador(self, cpf: str = "") -> Dict[str, Any]:
+        """Para a hora de imprimir: tem assinatura colhida? Este usuário precisa pedir?"""
+        def fazer():
+            if not self._ve_assinatura() or not self._pode_escrever:
+                return {"imagem": "", "admin": False}
+            alvo = only_digits(str(cpf or ""))
+            return {"imagem": self._assinatura_salva(alvo) if len(alvo) == 11 else "", "admin": bool(self._pode_admin_usuarios)}
+
+        return self._tentar(fazer)
+
     def _liberacao_dict(self, x: Any) -> Dict[str, Any]:
         from sheets.liberacao_service import USOS, hora_local
 
@@ -5537,6 +5604,7 @@ class SinapescApi:
             "id": x.id, "tipo": x.tipo, "usuario": x.usuario, "uso": USOS.get(x.uso, ""), "nome": x.nome,
             "cpf": format_cpf(x.cpf) if x.cpf else "", "estado": x.estado, "por": x.por,
             "pedido_em": hora_local(x.criado_em), "vale_ate": hora_local(x.vale_ate),
+            "procuracao": x.codigo if x.tipo == "pedido" and x.uso == "residencia" else "",
         }
 
     def _tentar(self, fazer: Any) -> Dict[str, Any]:
@@ -5586,9 +5654,14 @@ class SinapescApi:
             uso, cpf, nome = str(data.get("uso") or ""), only_digits(str(data.get("cpf") or "")), display_nome(str(data.get("nome") or ""))
             if uso not in USOS or len(cpf) != 11 or not nome:
                 raise ValueError("Informe o nome e o CPF do pescador.")
-            x = self._liberacao().pedir(self._admin_user, uso, cpf, nome)
+            do_pescador = uso == "residencia"
+            procuracao = self._data_procuracao(data.get("procuracao")) if do_pescador else ""
+            if do_pescador and not self._png_do_pescador(cpf):
+                raise ValueError("Este pescador não tem assinatura colhida.")
+            x = self._liberacao().pedir(self._admin_user, uso, cpf, nome, procuracao)
             if x.estado == "pendente":
-                self._auditar_modulo("defeso", "assinatura_presidente", f"Pediu {USOS[uso]} assinada pela presidente para {nome} (CPF {format_cpf(cpf)})", nome=nome)
+                de_quem = f"com a assinatura do pescador (procuração de {procuracao})" if do_pescador else "assinada pela presidente"
+                self._auditar_modulo("defeso", "assinatura_pescador" if do_pescador else "assinatura_presidente", f"Pediu {USOS[uso]} {de_quem} para {nome} (CPF {format_cpf(cpf)})", nome=nome)
             return {"id": x.id, "estado": x.estado}
 
         return self._tentar(fazer)
@@ -5617,7 +5690,7 @@ class SinapescApi:
                 return {"ativa": False, "pendentes": []}
             svc = self._liberacao()
             linhas = svc.linhas()
-            return {"ativa": bool(svc.codigo(linhas)), "pendentes": [self._liberacao_dict(x) for x in svc.pendentes(linhas)]}
+            return {"ativa": True, "pendentes": [self._liberacao_dict(x) for x in svc.pendentes(linhas)]}
 
         return self._tentar(fazer)
 
@@ -5652,6 +5725,7 @@ class SinapescApi:
 
             self._require_admin_usuarios()
             svc, acao, id_, eu = self._liberacao(), str(data.get("acao") or ""), str(data.get("id") or ""), self._admin_user
+            registro = "assinatura_presidente"
             if acao == "prazo":
                 usuario, minutos = usuarios_mod.normalizar_email(data.get("usuario")), int(data.get("minutos") or 0)
                 if self._ensure_service().obter_usuario_email(usuario) is None:
@@ -5664,10 +5738,13 @@ class SinapescApi:
                 feito = f"Encerrou a liberação da assinatura da presidente de {svc.encerrar(id_, eu).usuario}"
             elif acao in ("liberar", "recusar"):
                 x = getattr(svc, acao)(id_, eu)
-                feito = f"{'Liberou' if acao == 'liberar' else 'Recusou'} {USOS.get(x.uso, '')} assinada pela presidente para {x.nome} (CPF {format_cpf(x.cpf)}), pedido de {x.usuario}"
+                do_pescador = x.uso == "residencia"
+                de_quem = f"com a assinatura do pescador (procuração de {x.codigo})" if do_pescador else "assinada pela presidente"
+                registro = "assinatura_pescador" if do_pescador else registro
+                feito = f"{'Liberou' if acao == 'liberar' else 'Recusou'} {USOS.get(x.uso, '')} {de_quem} para {x.nome} (CPF {format_cpf(x.cpf)}), pedido de {x.usuario}"
             else:
                 raise ValueError("Ação desconhecida.")
-            self._auditar_modulo("defeso", "assinatura_presidente", feito)
+            self._auditar_modulo("defeso", registro, feito)
             return {}
 
         return self._tentar(fazer)

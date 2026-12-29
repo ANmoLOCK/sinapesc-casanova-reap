@@ -26,6 +26,13 @@
     return r.data.estado === "liberado" || esperar(r.data.id, nome);
   }
 
+  /** Declaração do Defeso com a assinatura colhida do pescador: uma por vez, sempre com a data da procuração. */
+  async function pedirDoPescador(cpf, nome, procuracao) {
+    const r = await api("liberacao_pedir", JSON.stringify({ uso: "residencia", cpf, nome, procuracao }));
+    if (r.ok === false) { toast(r.error, 7000); return false; }
+    return r.data.estado === "liberado" || esperar(r.data.id, nome);
+  }
+
   function esperar(id, nome) {
     return new Promise((fim) => {
       const m = window.sinapescCreateModal(`<div class="modal-head">Aguardando o admin</div>
@@ -70,9 +77,9 @@
   }
 
   function pedidoHtml(x) {
-    return `<div class="lb-pedido" data-lb="${esc(x.id)}" data-lb-de="${esc(x.usuario)}"><b>${esc(x.usuario)}</b> pede ${esc(x.uso)} <b>assinada pela presidente</b>
-      <small>${esc(x.nome)} · ${esc(x.cpf)} · ${esc(x.pedido_em)}</small>
-      <div class="lb-bts"><button type="button" class="btn btn-primary btn-sm" data-lb-acao="liberar">Liberar</button><button type="button" class="btn btn-outline-dark btn-sm" data-lb-acao="prazo">Liberar por 1 hora</button><button type="button" class="btn btn-ghost btn-sm" data-lb-acao="recusar">Recusar</button></div></div>`;
+    return `<div class="lb-pedido" data-lb="${esc(x.id)}" data-lb-de="${esc(x.usuario)}"><b>${esc(x.usuario)}</b> pede ${esc(x.uso)} <b>${x.procuracao ? "com a assinatura do pescador" : "assinada pela presidente"}</b>
+      <small>${esc(x.nome)} · ${esc(x.cpf)} · ${esc(x.pedido_em)}${x.procuracao ? `<br>Procuração de ${esc(x.procuracao)}` : ""}</small>
+      <div class="lb-bts"><button type="button" class="btn btn-primary btn-sm" data-lb-acao="liberar">Liberar</button>${x.procuracao ? "" : '<button type="button" class="btn btn-outline-dark btn-sm" data-lb-acao="prazo">Liberar por 1 hora</button>'}<button type="button" class="btn btn-ghost btn-sm" data-lb-acao="recusar">Recusar</button></div></div>`;
   }
 
   async function clicouPedido(e, depois) {
@@ -99,7 +106,6 @@
     if (!decidindo) {
       const r = await api("liberacao_pendentes");
       if (r.ok && !decidindo && window.sinapescIsAdmin()) pintarAvisos(r.data.pendentes);
-      if (r.ok && !r.data.ativa) depois = 300000; // sem o código ninguém pede
     }
     clearTimeout(ligado);
     ligado = setTimeout(vigiar, depois);
@@ -108,7 +114,7 @@
   // ---------------------------------------------------------------- admin: painel
 
   async function painel() {
-    const m = window.sinapescCreateModal('<div class="modal-head">Controle da assinatura da presidente</div><div class="modal-body" id="lb-corpo">Abrindo…</div><div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Fechar</button></div>', "lb-painel");
+    const m = window.sinapescCreateModal('<div class="modal-head">Controle das assinaturas</div><div class="modal-body" id="lb-corpo">Abrindo…</div><div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Fechar</button></div>', "lb-painel");
     const corpo = m.querySelector("#lb-corpo");
     const abrir = async () => {
       const r = await api("liberacao_painel");
@@ -116,9 +122,9 @@
       if (r.ok === false) { corpo.innerHTML = `<div class="tf-alerta">${esc(r.error)}</div>`; return; }
       const d = r.data;
       const linha = (x, extra) => `<li><span><b>${esc(x.usuario)}</b>${x.nome ? ` · ${esc(x.nome)}` : ""}<small>${esc(extra)}</small></span></li>`;
-      corpo.innerHTML = `${d.ativa ? "" : `<div class="tf-alerta">A assinatura não está ativada nesta versão. Cole o código para ativar.</div><div class="lb-linha"><input type="text" id="lb-codigo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Código da assinatura" aria-label="Código da assinatura" /><button type="button" class="btn btn-primary btn-sm" id="lb-ativar">Ativar</button></div>`}
+      corpo.innerHTML = `${d.ativa ? "" : `<div class="tf-alerta">A assinatura da presidente não está ativada nesta versão. Cole o código para ativar.</div><div class="lb-linha"><input type="text" id="lb-codigo" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Código da assinatura" aria-label="Código da assinatura" /><button type="button" class="btn btn-primary btn-sm" id="lb-ativar">Ativar</button></div>`}
         <h4>Pedidos esperando</h4><div id="lb-pend">${d.pendentes.map(pedidoHtml).join("") || '<p class="page-sub">Nenhum.</p>'}</div>
-        <h4>Liberar por tempo</h4>
+        <h4>Presidente: liberar por tempo</h4>
         ${d.usuarios.length ? `<div class="lb-linha"><select id="lb-quem" aria-label="Operador">${d.usuarios.map((u) => `<option value="${esc(u.email)}">${esc(u.nome)}</option>`).join("")}</select>${tempos("lb-tempo")}<button type="button" class="btn btn-primary btn-sm" id="lb-abrir" ${d.ativa ? "" : "disabled"}>Liberar</button></div>` : '<p class="page-sub">Não há operador cadastrado.</p>'}
         <ul class="lb-lista">${d.prazos.map((x) => `<li><span><b>${esc(x.usuario)}</b><small>até ${esc(x.vale_ate)}</small></span><button type="button" class="btn btn-outline-dark btn-sm" data-lb-encerrar="${esc(x.id)}">Encerrar agora</button></li>`).join("")}</ul>
         ${d.historico.length ? `<h4>Últimos</h4><ul class="lb-lista">${d.historico.map((x) => linha(x, `${x.uso || "Por tempo"} · ${{ liberado: "liberado", usado: "impresso", recusado: "recusado", cancelado: "cancelado", encerrado: "encerrado", pendente: "não respondido" }[x.estado] || x.estado}${x.por ? ` por ${x.por}` : ""} · ${x.pedido_em}`)).join("")}</ul>` : ""}`;
@@ -148,5 +154,5 @@
 
   document.addEventListener("click", (e) => { if (e.target.closest("#lb-avisos")) clicouPedido(e, vigiar); });
   ligado = setTimeout(vigiar, 3000);
-  window.SinapescLiberacao = { estado, garantir, painel };
+  window.SinapescLiberacao = { estado, garantir, painel, pedirDoPescador };
 })();

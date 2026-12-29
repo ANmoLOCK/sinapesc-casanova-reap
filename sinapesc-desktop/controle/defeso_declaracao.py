@@ -394,16 +394,45 @@ def montar_pdf(ficha: FichaDefeso, *, fonte_id: str = "allura", size: float = 0.
     return doc
 
 
+TRACO_ASSINATURA = (298.0, 589.0, 200.0)  # centro, altura e largura da linha de assinar
+
+
+def aviso_procuracao(data: str) -> str:
+    return f"A assinatura do(a) pescador(a) nesta declaração foi reproduzida com autorização dele(a), por procuração de {data}."
+
+
+def assinar_por_procuracao(doc: Any, png: bytes, procuracao: str) -> None:
+    """A assinatura colhida em cima da linha. Vai sempre com o aviso: quem recebe sabe que não foi assinada naquela folha."""
+    import io
+
+    import pymupdf as fitz
+    from PIL import Image
+
+    page = doc[0]
+    cx, y, larg = TRACO_ASSINATURA
+    w, h = Image.open(io.BytesIO(png)).size
+    lw = min(larg, 32.0 * w / h)
+    lh = lw * h / w
+    page.insert_image(fitz.Rect(cx - lw / 2, y - lh * 0.86, cx + lw / 2, y + lh * 0.14), stream=png)
+    page.insert_text((86, 804), aviso_procuracao(procuracao), fontname="helv", fontsize=8.5)
+
+
 def preencher_pdf(
     ficha: FichaDefeso,
     *,
     fonte_id: str = "allura",
     size: float = 0.0,
     destino: Optional[Path] = None,
+    assinatura: Optional[Tuple[bytes, str]] = None,
 ) -> Path:
-    """Grava a folha preenchida. ``destino``: grava ali e não mexe nas declarações já geradas do pescador."""
+    """Grava a folha preenchida. ``destino``: grava ali e não mexe nas declarações já geradas do pescador.
+
+    ``assinatura``: (imagem colhida, data da procuração).
+    """
     fonte_id = normalize_fonte(fonte_id)
     doc = montar_pdf(ficha, fonte_id=fonte_id, size=size)
+    if assinatura:
+        assinar_por_procuracao(doc, *assinatura)
     if destino is not None:
         doc.save(destino)
         doc.close()

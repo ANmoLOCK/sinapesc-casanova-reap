@@ -14,7 +14,8 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Callable, List, Optional
 
 ABA = "AssinaturaLiberacao"
-USOS = {"filiacao": "Declaração de Filiação", "ficha": "Ficha do pescador"}
+USOS = {"filiacao": "Declaração de Filiação", "ficha": "Ficha do pescador", "residencia": "Declaração de Residência"}
+UMA_A_UMA = ("residencia",)  # assinatura do pescador: cada folha tem a sua liberação, nunca por prazo
 PEDIDO_VALE = 12 * 60  # minutos para usar o que foi liberado
 PEDIDO_ESPERA = 12 * 60  # pedido esquecido some da tela do admin
 MINUTOS = (30, 60, 240, 720)
@@ -34,7 +35,7 @@ class Linha:
     por: str = ""
     decidido_em: str = ""
     vale_ate: str = ""
-    codigo: str = ""
+    codigo: str = ""  # tipo codigo: abre a folha da presidente. Uso residencia: data da procuração
 
 
 CABECALHO = [f.name for f in fields(Linha)]
@@ -146,7 +147,8 @@ class LiberacaoService:
 
     def autorizacao(self, linhas: List[Linha], usuario: str, uso: str, cpf: str) -> Optional[Linha]:
         """O que deixa este usuário imprimir agora: um prazo aberto, ou o pedido liberado deste pescador."""
-        return self.prazo_de(linhas, usuario) or next(
+        prazo = None if uso in UMA_A_UMA else self.prazo_de(linhas, usuario)
+        return prazo or next(
             (x for x in linhas if (x.tipo, x.usuario, x.uso, x.cpf) == ("pedido", usuario, uso, cpf) and self.valendo(x)), None)
 
     def pendentes(self, linhas: List[Linha]) -> List[Linha]:
@@ -155,20 +157,20 @@ class LiberacaoService:
 
     # -------------------------------------------------------------- ações
 
-    def pedir(self, usuario: str, uso: str, cpf: str, nome: str) -> Linha:
+    def pedir(self, usuario: str, uso: str, cpf: str, nome: str, procuracao: str = "") -> Linha:
         linhas = self.linhas()
         pronto = self.autorizacao(linhas, usuario, uso, cpf)
-        if pronto:
+        if pronto and pronto.codigo == procuracao:
             return pronto
-        igual = next((x for x in self.pendentes(linhas) if (x.usuario, x.uso, x.cpf) == (usuario, uso, cpf)), None)
-        return igual or self._incluir(Linha(tipo="pedido", usuario=usuario, uso=uso, cpf=cpf, nome=nome, estado="pendente"))
+        igual = next((x for x in self.pendentes(linhas) if (x.usuario, x.uso, x.cpf, x.codigo) == (usuario, uso, cpf, procuracao)), None)
+        return igual or self._incluir(Linha(tipo="pedido", usuario=usuario, uso=uso, cpf=cpf, nome=nome, estado="pendente", codigo=procuracao))
 
     def ver(self, id_: str, usuario: str) -> str:
         linhas = self.linhas()
         x = next((x for x in linhas if x.id == id_ and x.usuario == usuario), None)
         if x is None:
             return "cancelado"
-        if x.estado in ("pendente", "encerrado") and self.prazo_de(linhas, usuario):
+        if x.uso not in UMA_A_UMA and x.estado in ("pendente", "encerrado") and self.prazo_de(linhas, usuario):
             return "liberado"  # em vez do pedido, o admin abriu um prazo
         return "vencido" if x.estado == "liberado" and not self.valendo(x) else x.estado
 
@@ -194,6 +196,8 @@ class LiberacaoService:
 
     def trocar_por_prazo(self, id_: str, por: str) -> Linha:
         """O pedido não fica valendo junto: encerrado o prazo, não sobra nada liberado."""
+        if any(x.id == id_ and x.uso in UMA_A_UMA for x in self.linhas()):
+            raise ValueError("A assinatura do pescador é liberada uma declaração por vez.")
         return self._mudar(id_, ("pendente",), "encerrado", por)
 
     def encerrar(self, id_: str, por: str) -> Linha:

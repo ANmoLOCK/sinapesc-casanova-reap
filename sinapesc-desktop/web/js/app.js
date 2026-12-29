@@ -4212,7 +4212,7 @@
       const fonte =
         state.bootstrap?.defeso_declaracao_fonte ||
         "allura";
-      api("print_defeso_declaracao", payload.id || "", JSON.stringify(payload), fonte);
+      gerarDeclaracao(payload, fonte);
     });
     $("#df-pacote")?.addEventListener("click", () => {
       const payload = collectDefesoPayload();
@@ -4242,6 +4242,38 @@
       pedir: () => ({ ...collectDefesoPayload(), folha: "defeso", fonte: state.bootstrap?.defeso_declaracao_fonte || "allura" }),
     });
     api("load_defeso_ficha", ref.person_id || "", ref.cpf || "", ref.ficha_id || "");
+  }
+
+  /** Tem assinatura colhida? Oferece a folha já assinada; sem ela, sai como sempre, para assinar à mão. */
+  async function gerarDeclaracao(payload, fonte) {
+    const gerar = (assinada) => api("print_defeso_declaracao", payload.id || "", JSON.stringify(payload), fonte, assinada || null);
+    const r = await api("assinatura_do_pescador", payload.cpf).catch(() => null);
+    if (!r?.ok || !r.data.imagem) { gerar(); return; }
+    const m = createModal(`<div class="modal-head">Gerar declaração</div>
+      <div class="modal-body">
+        <p><b>${esc(formatNome(payload.nome || ""))}</b> tem assinatura colhida.</p>
+        <div class="as-papel"><img src="${esc(r.data.imagem)}" alt="Assinatura colhida" /></div>
+        <label for="da-data">Data da procuração</label>
+        <input id="da-data" inputmode="numeric" maxlength="10" placeholder="dia/mês/ano" />
+        <label style="display:flex;align-items:center;gap:9px;margin:12px 0;font-size:14px;cursor:pointer"><input type="checkbox" id="da-ok" style="width:auto;margin:0;flex:none" /> <span>A procuração autoriza usar a assinatura dele nesta declaração.</span></label>
+        <p class="page-sub">No fim da folha sai: «A assinatura do(a) pescador(a) nesta declaração foi reproduzida com autorização dele(a), por procuração de…». Quem não sabe assinar usa a parte «a rogo».</p>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline-dark" id="da-mao">Para assinar à mão</button>
+        <button type="button" class="btn btn-primary" id="da-sim" disabled>${r.data.admin ? "Gerar assinada" : "Pedir ao admin"}</button></div>`);
+    const data = m.querySelector("#da-data");
+    const marca = m.querySelector("#da-ok");
+    const sim = m.querySelector("#da-sim");
+    mascaraData(data);
+    const ver = () => { sim.disabled = !(marca.checked && data.value.trim().length === 10 && dataRgpOk(data.value.trim())); };
+    data.addEventListener("input", ver);
+    marca.addEventListener("change", ver);
+    m.querySelector("#da-mao").addEventListener("click", () => { m._close(true); gerar(); });
+    sim.addEventListener("click", async () => {
+      const procuracao = data.value.trim();
+      m._close(true);
+      if (r.data.admin || (await window.SinapescLiberacao.pedirDoPescador(payload.cpf, payload.nome, procuracao))) gerar({ procuracao });
+    });
+    data.focus();
   }
 
   /** Dados, Seguro-defeso ou Documentos. As três ficam na tela; só uma aparece. */

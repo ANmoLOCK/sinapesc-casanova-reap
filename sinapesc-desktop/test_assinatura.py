@@ -24,7 +24,7 @@ from controle import leitor_ia
 from controle import tarrafa as tf
 from controle.defeso import FichaDefeso
 from controle.defeso_declaracao import preencher_pdf
-from test_tarrafa import CPF, OUTRO, Base
+from test_tarrafa import CPF, OUTRO, Base, G
 
 
 def png(larg: int = 400) -> bytes:
@@ -197,6 +197,60 @@ class CanetaAzulNaLinhaPreta(unittest.TestCase):
             self.assertIsNone(a.recortar(self.folha(torto=torto, assinada=False), self.TITULO))
 
 
+class ScannerDeMesa(CanetaAzulNaLinhaPreta):
+    """Poucos pontos e as três cores desencontradas: a borda da linha preta fica azulada."""
+
+    def test_letra_inteira_sem_pedaco_da_linha(self) -> None:
+        k = 0.6
+        img = self.folha()
+        img = img.resize((round(img.width * k), round(img.height * k)), Image.BOX)
+        for desvio in (0.5, 1.0):
+            with self.subTest(desvio=desvio):
+                r, g, b = img.split()
+                mover = lambda c, d: c.transform(c.size, Image.AFFINE, (1, 0, 0, 0, 1, d), Image.BICUBIC)  # noqa: E731
+                saida = io.BytesIO()
+                Image.merge("RGB", (mover(r, desvio), g, mover(b, -desvio))).save(saida, "JPEG", quality=70)
+                tinta = a.recortar(Image.open(saida).convert("RGB"), tuple(v * k for v in self.TITULO))
+                feita = Image.open(io.BytesIO(tinta))
+                xs, ys = zip(*self.risco)
+                self.assertAlmostEqual(feita.width / feita.height, (max(xs) - min(xs) + 6) / (max(ys) - min(ys) + 6), delta=1.6)
+                esc = (feita.width - 12) / (max(xs) - min(xs) + 6)
+                alfa = np.asarray(feita.getchannel("A"))
+                dx, dy = min(xs) - 3 - 6 / esc, min(ys) - 3 - 6 / esc
+                tem = [alfa[max(0, int((y - dy) * esc) - 6):int((y - dy) * esc) + 7, max(0, int((x - dx) * esc) - 6):int((x - dx) * esc) + 7].max() > 150 for x, y in self.risco]
+                self.assertGreater(sum(tem) / len(tem), 0.95)
+
+    test_sai_inteira_sem_linha_nem_data = test_escaneada_pequena = test_sem_assinatura = None
+
+
+class Identidade(unittest.TestCase):
+    """RG inventado: fundo verde, linha verde, digital e foto em cima."""
+
+    def rg(self) -> Image.Image:
+        img = Image.new("RGB", (1500, 900), (205, 212, 165))
+        d = ImageDraw.Draw(img)
+        for y in range(120, 470, 9):
+            d.line((230, y, 520, y + 4), fill=(45, 45, 45), width=4)  # digital
+        d.rectangle((820, 90, 1250, 480), fill=(70, 72, 84))  # foto
+        self.risco = [(330 + t * 1.9 + 20 * math.sin(t * .19), 600 + 26 * math.sin(t * .13 + math.sin(t * .05))) for t in range(420)]
+        d.line((200, 650, 1300, 650), fill=(150, 185, 110), width=6)
+        d.line(self.risco, fill=(50, 50, 48), width=6, joint="curve")
+        return img.filter(ImageFilter.GaussianBlur(1))
+
+    def test_so_a_caneta(self) -> None:
+        linhas_ = [[ld.Palavra(t, x, 740, x + w, 772) for t, x, w in (("CARTEIRA", 450, 190), ("DE", 660, 50), ("IDENTIDADE", 730, 230))]]
+        caixa = a.achar_na_identidade(linhas_)
+        self.assertIsNotNone(caixa)
+        self.assertIsNone(a.achar_na_identidade(linhas("DECLARACAO DE RESIDENCIA", "Assinatura do Pescador Profissional")))
+        xs, ys = zip(*self.risco) if hasattr(self, "risco") else zip(*(self.rg() and self.risco))
+        img = self.rg()
+        for tinta in (a.recortar_da_identidade(img, caixa), a.recortar_a_mao(img, (0.19, 0.6, 0.8, 0.76))):
+            w, h = Image.open(io.BytesIO(tinta)).size
+            self.assertAlmostEqual(w / h, (max(xs) - min(xs) + 6) / (max(ys) - min(ys) + 6), delta=3.2)
+        self.assertTrue(a.fundo_de_documento(img))
+        self.assertFalse(a.fundo_de_documento(Image.new("RGB", (50, 50), (206, 208, 200))))
+
+
 @unittest.skipUnless(leitor_ia.disponivel(), "falta: pip install --no-deps rapidocr==3.10.1")
 class Captura(unittest.TestCase):
     @classmethod
@@ -309,6 +363,18 @@ class NoPrograma(Base):
         self.api.assinatura_excluir(CPF, "José")
         self.espera("assinatura_excluida")
         self.assertEqual(self.api._ficha_tarrafa(CPF)["assinatura"], "")
+
+    def test_da_identidade_so_com_autorizacao(self) -> None:
+        self.achada = {"png": png(), "origem": "identidade"}
+        d = self.ler(CPF, "José")
+        i = d["itens"][0]
+        self.assertEqual((i["estado"], i["identidade"]), ("conferir", True))
+        guardar = {"pilha": d["pilha"], "itens": [{"id": 0}]}
+        self.assertIn("autorizou", self.api.assinaturas_guardar(guardar)["error"])
+        self.assertFalse(any(self.raiz.rglob("assinatura.png")))
+        self.api.assinaturas_guardar({**guardar, "autorizado": True})
+        self.espera("assinaturas_guardadas")
+        self.assertTrue(any("Tirada da identidade, com a autorização" in " ".join(x) for x in G.aba("DEFESO", "DefesoAuditoria")))
 
     def test_folha_de_outra_pilha_nao_vale(self) -> None:
         velha = self.ler()["pilha"]

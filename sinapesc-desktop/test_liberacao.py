@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,8 @@ import pymupdf
 from controle import emitir_dec as dec
 from sheets import liberacao_service as ls
 from sheets.config_geral import ConfigGeral
-from test_tarrafa import CPF, OUTRO, Base
+from test_assinatura import png
+from test_tarrafa import CPF, OUTRO, Base, G
 
 COD = "ABCDE-23456"
 OP = "op@x.org"
@@ -130,6 +132,57 @@ class Liberacao(Base):
         self.sou(OP)
         self.api.imprimir_tarrafa({"cpf": CPF, "secoes": ["dados", "rubrica"], "formato": "pdf"})
         self.assertIn("ainda não liberou", self.eventos[-1][1]["error"])
+
+    # ---- declaração do Defeso com a assinatura colhida do pescador
+
+    def colher(self, cpf: str = CPF) -> str:
+        raiz = Path(tempfile.mkdtemp())
+        self.sou(self.admin)
+        self.ok(self.api.save_settings({"defeso_anexos_dir": str(raiz)}))
+        (raiz / cpf).mkdir()
+        (raiz / cpf / "assinatura.png").write_bytes(png())
+        return self.api._ensure_defeso().por_cpf(cpf).id
+
+    def residencia(self, ficha: str, **kw):
+        """Texto e quantas imagens a folha tem, ou o erro."""
+        self.api.print_defeso_declaracao(ficha, None, "allura", **kw)
+        r = self.eventos[-1][1]
+        if not r["ok"]:
+            return r["error"]
+        pag = pymupdf.open(r["data"]["path"])[0]
+        return " ".join(pag.get_text().split()), len(pag.get_images())
+
+    def test_declaracao_com_a_assinatura_do_pescador(self) -> None:
+        f = self.colher()
+        limpa, imagens = self.residencia(f)
+        self.assertNotIn("procuração", limpa)
+        assinada, mais = self.residencia(f, assinada={"procuracao": "10/03/2026"})
+        self.assertEqual(mais, imagens + 1)
+        self.assertIn("reproduzida com autorização dele(a), por procuração de 10/03/2026.", assinada)  # nunca sai sem o aviso
+        for ruim in ("", "99/99/2026", "01/01/2999"):
+            self.assertIn("data da procuração", self.residencia(f, assinada={"procuracao": ruim}))
+        aud = [linha for linha in G.aba("DEFESO", "DefesoAuditoria") if "assinatura colhida" in " ".join(linha)]
+        self.assertEqual(len(aud), 1)
+        self.assertIn("procuração de 10/03/2026", " ".join(aud[0]))
+
+    def test_operador_pede_uma_por_vez_e_vale_a_data_que_o_admin_viu(self) -> None:
+        f = self.colher()
+        self.sou(OP)
+        self.assertIn("ainda não liberou", self.residencia(f, assinada={"procuracao": "10/03/2026"}))
+        pedir = lambda **kw: self.api.liberacao_pedir({"uso": "residencia", "cpf": CPF, "nome": "José", **kw})  # noqa: E731
+        self.assertIn("data da procuração", pedir()["error"])
+        self.assertIn("não tem assinatura", self.api.liberacao_pedir({"uso": "residencia", "cpf": OUTRO, "nome": "Ana", "procuracao": "10/03/2026"})["error"])
+        p = self.dado(pedir(procuracao="10/03/2026"))
+        self.sou(self.admin)
+        self.assertEqual(self.dado(self.api.liberacao_pendentes())["pendentes"][0]["procuracao"], "10/03/2026")
+        self.sou(OP)
+        self.assertIn("uma declaração por vez", self.decidir(acao="prazo", usuario=OP, minutos=60, id=p["id"])["error"])
+        self.decidir(acao="prazo", usuario=OP, minutos=60)  # o prazo da presidente não abre a do pescador
+        self.assertIn("ainda não liberou", self.residencia(f, assinada={"procuracao": "10/03/2026"}))
+        self.assertTrue(self.decidir(acao="liberar", id=p["id"])["ok"])
+        texto, _ = self.residencia(f, assinada={"procuracao": "01/01/2020"})
+        self.assertIn("procuração de 10/03/2026", texto)
+        self.assertIn("ainda não liberou", self.residencia(f, assinada={"procuracao": "10/03/2026"}))  # uma impressão só
 
     def test_codigo_fora_da_planilha_publica(self) -> None:
         reap = self.api._ensure_service().client

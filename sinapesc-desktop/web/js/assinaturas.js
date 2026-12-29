@@ -20,6 +20,8 @@
     return r;
   }
   const papel = (img, alt) => `<div class="as-papel">${img ? `<img src="${esc(img)}" alt="${esc(alt)}" />` : "<span>nada achado</span>"}</div>`;
+  /** Assinatura que veio do RG ou da CNH só entra com a autorização dele, e isso fica na Auditoria. */
+  const autorizou = (n) => window.sinapescConfirm("Assinatura da identidade", `${n > 1 ? `${n} assinaturas foram tiradas da identidade.` : "Esta assinatura foi tirada da identidade."}\n\nO pescador autorizou guardar e usar? A sua confirmação fica registrada na Auditoria.`);
   const motivos = (i) => i.motivos.map((m) => `<small class="sb-motivo">${esc(m)}</small>`).join("");
 
   // ---------------------------------------------------------------- marcar com o mouse
@@ -68,7 +70,7 @@
     const i = u.item;
     const corpo = u.fase === "lendo" ? "<p>Lendo a folha…</p>"
       : i ? `${papel(i.imagem, "Assinatura achada")}${motivos(i)}`
-        : `<ol class="as-passos"><li>${u.emitiu ? "Imprima a declaração que abriu" : "Imprima a declaração do Defeso Fácil ou do EmitirDec"} e peça para assinar.</li><li>Escaneie a folha assinada.</li><li>Escolha o arquivo aqui.</li></ol>`;
+        : `<ol class="as-passos"><li>${u.emitiu ? "Imprima a declaração que abriu" : "Imprima a declaração do Defeso Fácil ou do EmitirDec"} e peça para assinar.</li><li>Escaneie a folha assinada.</li><li>Escolha o arquivo aqui.</li></ol><p class="page-sub">Também serve o RG ou a CNH, se o pescador autorizou.</p>`;
     u.m.querySelector("#as-corpo").innerHTML = `<p><b>${esc(u.nome)}</b> · ${esc(cpfBr(u.cpf))}</p>${corpo}`;
     const dis = u.fase === "lendo" || u.fase === "guardando" ? "disabled" : "";
     u.m.querySelector("#as-pe").innerHTML = `<button type="button" class="btn btn-outline-dark" id="as-depois">${u.emitiu ? "Depois" : "Cancelar"}</button>
@@ -83,9 +85,10 @@
       if (r && r.ok && r.pending && uma === u) { esquecerPilha(); Object.assign(u, { fase: "lendo", item: null }); pintarUma(); }
     });
     liga("#as-guardar", async () => {
+      if (i.identidade && !(await autorizou(1))) return;
       u.fase = "guardando";
       pintarUma();
-      const r = await chamar("assinaturas_guardar", JSON.stringify({ pilha: u.pilha, itens: [{ id: i.id }] }));
+      const r = await chamar("assinaturas_guardar", JSON.stringify({ pilha: u.pilha, itens: [{ id: i.id }], autorizado: Boolean(i.identidade) }));
       if (!r || r.ok === false) { u.fase = "vista"; pintarUma(); }
     });
   }
@@ -203,9 +206,11 @@
     const itens = marcados().map((i) => ({ id: i.id, cpf: atual(i).cpf }));
     const forcadas = marcados().filter((i) => i.estado !== "pronta").length;
     if (!(await window.sinapescConfirm(`Guardar ${itens.length} assinatura(s)?`, `Cada uma vai para a pasta do pescador e aparece na Ficha dele.${forcadas ? `\n\n${forcadas} delas você conferiu e marcou à mão.` : ""}`))) return;
+    const deId = marcados().filter((i) => i.identidade).length;
+    if (deId && !(await autorizou(deId))) return;
     S.fase = "guardando";
     pintar();
-    const r = await chamar("assinaturas_guardar", JSON.stringify({ pilha: S.pilha, itens }));
+    const r = await chamar("assinaturas_guardar", JSON.stringify({ pilha: S.pilha, itens, autorizado: deId > 0 }));
     if (!r || r.ok === false) { S.fase = "revisao"; pintar(); }
   }
 
