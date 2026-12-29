@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import folha_assinada_ficticia as fa
 from controle import assinatura as a
+from controle import caneta_ia
 from controle import emitir_dec as dec
 from controle import leitor_documento as ld
 from controle import leitor_ia
@@ -249,6 +250,61 @@ class Identidade(unittest.TestCase):
             self.assertAlmostEqual(w / h, (max(xs) - min(xs) + 6) / (max(ys) - min(ys) + 6), delta=3.2)
         self.assertTrue(a.fundo_de_documento(img))
         self.assertFalse(a.fundo_de_documento(Image.new("RGB", (50, 50), (206, 208, 200))))
+
+
+@unittest.skipUnless(caneta_ia.disponivel(), "falta o onnxruntime")
+class RedeDaCaneta(unittest.TestCase):
+    """O traço sai com a grossura da caneta, inteiro, sem a linha e sem o título."""
+
+    def rg(self, grossura: int, dpi: int) -> tuple:
+        """Frente de RG com 97 mm de largura. Devolve a imagem e o risco, em 400 dpi."""
+        img = Image.new("RGB", (1528, 1050), (222, 226, 170))
+        d = ImageDraw.Draw(img)
+        for y in range(0, 1050, 11):
+            d.line((0, y, 1528, y + 9), fill=(208, 216, 156), width=2)
+        for y in range(290, 640, 9):
+            d.line((130, y, 480, y + 4), fill=(45, 45, 45), width=4)
+        d.rectangle((700, 250, 1210, 640), fill=(70, 72, 84))
+        d.line((130, 768, 1190, 768), fill=(140, 190, 95), width=6)
+        risco = [(190 + t * 1.65 + 22 * math.sin(t * .19), 718 + 30 * math.sin(t * .13 + math.sin(t * .05))) for t in range(580)]
+        d.line(risco, fill=(52, 52, 54), width=grossura, joint="curve")
+        f = dpi / 400
+        img = img.filter(ImageFilter.GaussianBlur(0.4 / f)).resize((round(1528 * f), round(1050 * f)), Image.BOX)
+        return img, risco, f
+
+    def test_grossura_e_largura_da_identidade(self) -> None:
+        for grossura, dpi in ((6, 300), (6, 200), (6, 150), (9, 200)):
+            with self.subTest(grossura=grossura, dpi=dpi):
+                img, risco, f = self.rg(grossura, dpi)
+                linhas_ = [[ld.Palavra(t, x * f, 850 * f, (x + w) * f, 880 * f) for t, x, w in (("CARTEIRA", 470, 170), ("DE", 655, 45), ("IDENTIDADE", 715, 205))]]
+                saida = Image.open(io.BytesIO(a.recortar_da_identidade(img, a.achar_na_identidade(linhas_))))
+                largo = max(x for x, _ in risco) - min(x for x, _ in risco) + grossura
+                k = largo / (saida.width - 12)  # pontos de 400 dpi por ponto da saída
+                comprido = sum(math.dist(p, q) for p, q in zip(risco, risco[1:]))
+                tinta = (np.asarray(saida)[..., 3] / 255).sum() * k * k
+                self.assertAlmostEqual(tinta / comprido / grossura, 1.0, delta=0.4)  # antes saía com quase o dobro
+                alto = max(y for _, y in risco) - min(y for _, y in risco) + grossura
+                self.assertAlmostEqual((saida.height - 12) * k / alto, 1.0, delta=0.15)  # sem corte e sem sujeira embaixo
+
+    def test_papel_sem_caneta(self) -> None:
+        for cor in ((255, 255, 255), (222, 226, 170), (190, 205, 190)):
+            self.assertLess(float(caneta_ia.caneta(Image.new("RGB", (801, 203), cor)).max()), 0.5)
+
+    def test_sem_a_rede_continua_funcionando(self) -> None:
+        img, _, f = self.rg(6, 300)
+        caixa = (130 * f, 660 * f, 1210 * f, 840 * f)
+        with mock.patch.object(caneta_ia, "disponivel", return_value=False):
+            self.assertTrue(a.recortar_da_identidade(img, caixa))
+        with mock.patch.object(caneta_ia, "caneta", side_effect=MemoryError):
+            self.assertTrue(a.recortar_da_identidade(img, caixa))
+
+    def test_digital_marcada_com_o_mouse(self) -> None:
+        img = Image.new("RGB", (1200, 800), "white")
+        d = ImageDraw.Draw(img)
+        for r in range(6, 110, 8):
+            d.ellipse((600 - r, 400 - r * 1.2, 600 + r, 400 + r * 1.2), outline=(40, 40, 60), width=3)
+        saida = Image.open(io.BytesIO(a.recortar_a_mao(img, (0.38, 0.3, 0.62, 0.7))))
+        self.assertGreater((np.asarray(saida)[..., 3] > 128).mean(), 0.2)
 
 
 @unittest.skipUnless(leitor_ia.disponivel(), "falta: pip install --no-deps rapidocr==3.10.1")

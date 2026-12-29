@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
+from controle import caneta_ia
 from controle import dados_documento as dd
 from controle import leitor_documento as ld
 from controle import leitor_ia
@@ -22,7 +23,8 @@ from controle.sambura import Folha, guardar_arquivo
 ARQUIVO = "assinatura.png"
 TITULO = "ASSINATURA DO PESCADOR PROFISSIONAL"
 _IMPRESSO = {"LOCAL", "DATA", "DE", "ASSINATURA", "DO", "PESCADOR", "PROFISSIONAL", "PRESIDENTE", "OU", "RESPONSAVEL", "PELA", "ENTIDADE", "LOCALDATA"}
-MARCA = "a-limpo-2"  # dentro do PNG: esta já saiu sem a linha e com o traço firme
+MARCA = "a-limpo-3"  # dentro do PNG: esta já saiu sem a linha e com o traço da caneta
+_PRONTAS = (MARCA, "a-limpo-2")
 _LETRA = 40.0  # altura do título, em pontos, com que o recorte trabalha
 _LADO = 3300  # A4 em 280 dpi: letra de caneta não precisa de mais
 Caixa = Tuple[float, float, float, float]
@@ -162,7 +164,7 @@ def achar_na_identidade(linhas: Sequence[Sequence[Any]]) -> Optional[Caixa]:
             if nota >= 0.8 and nota > melhor.get(nome, (0.0, None))[0]:
                 melhor[nome] = (nota, t)
     for nome, (esq, cima, dir_, baixo) in (
-        ("CARTEIRA DE IDENTIDADE", (0.72, 0.52, 1.0, 0.10)), ("ASSINATURA DO PORTADOR", (0.12, 0.28, 0.14, 0.0)), ("ASSINATURA DO TITULAR", (0.8, 0.42, 0.75, 0.0)),
+        ("CARTEIRA DE IDENTIDADE", (1.02, 0.52, 1.05, 0.10)), ("ASSINATURA DO PORTADOR", (0.12, 0.28, 0.14, 0.0)), ("ASSINATURA DO TITULAR", (1.05, 0.42, 1.05, 0.0)),
     ):
         if nome in melhor:
             t = melhor[nome][1]
@@ -393,11 +395,13 @@ def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> O
     # em cima de palavra impressa só fica o que é bem azul; com caneta preta, nada
     so_azul = _suave(t.azul, 0.4, 0.65) if t.colorida else np.zeros(forca.shape)
     palavras: List[Caixa] = []
+    livre = np.ones(forca.shape, np.float32)  # 0 em cima de palavra impressa
     for p in [ld.Palavra("ASSINATURA", *titulo), *(p for li in linhas for p in li)]:
         if dd.sem_acento(re.sub(r"[^\w]", "", p.texto)) in _IMPRESSO:
             a, b, d, e = girar((p.x0, p.y0, p.x1, p.y1))
             onde = np.s_[max(0, int(b - 3)):max(0, int(e + 3)), max(0, int(a - 3)):max(0, int(d + 3))]
             forca[onde] *= so_azul[onde]
+            livre[onde] = np.minimum(livre[onde], so_azul[onde])
             palavras.append((a - 3, b - 3, d + 3, e + 3))
     if t.colorida and perto:
         forca = _emendar_na_linha(forca, t, linha, alt)
@@ -421,7 +425,53 @@ def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> O
     # rabisco de scanner não é assinatura: precisa de largura e de tinta
     if len(ys) < 0.8 * alt * alt or np.ptp(xs) < 0.16 * larg:
         return None
-    return _png(np.where(fica, forca, 0), t.cor)
+    antiga = np.where(fica, forca, 0)
+    return _pela_ia(cor, antiga, t, escala=720 / larg, alt=alt, livre=livre, linha=linha) or _png(antiga, t.cor)
+
+
+def _pela_ia(cor: Any, antiga: Any, t: Tinta, *, escala: float, alt: float, livre: Any = None, linha: Optional[int] = None) -> Optional[bytes]:
+    """O traço como a caneta fez, visto pela rede, só onde a conta antiga já disse que há assinatura.
+
+    A conta sabe o que é título, linha e data; a rede sabe a grossura e a forma da letra. None: fica a antiga.
+    """
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    if not caneta_ia.disponivel():
+        return None
+    ys, xs = np.nonzero(antiga > 0.3)
+    f = round(1.6 * alt)
+    x0, y0, x1, y1 = max(0, xs.min() - f), max(0, ys.min() - f), min(cor.width, xs.max() + f), min(cor.height, ys.max() + f)
+    tam = (round((x1 - x0) * escala), round((y1 - y0) * escala))
+    try:
+        vista = caneta_ia.caneta(cor.crop((x0, y0, x1, y1)).resize(tam, Image.LANCZOS))
+    except Exception:  # noqa: BLE001 — computador sem memória: a conta antiga resolve
+        return None
+
+    def levar(m: Any) -> Any:
+        return Image.fromarray(np.round(m[y0:y1, x0:x1] * 255).astype(np.uint8)).resize(tam, Image.BILINEAR)
+
+    achada = levar(antiga > 0.22)
+    miolo = np.asarray(achada.filter(ImageFilter.MinFilter(3))) > 200
+    # a rede tem de reconhecer quase tudo o que a conta achou; se não, ela não entendeu esta folha
+    if not miolo.any() or (vista[miolo] > 0.4).mean() < 0.55:
+        return None
+    # em volta do que a conta achou a rede completa a letra que falhou no papel fraco; longe dali é outra coisa
+    k = 2 * round(0.14 * alt * escala) + 1
+    perto = np.asarray(achada.filter(ImageFilter.MaxFilter(max(3, k))), np.float32) / 255
+    dentro = vista * (perto > 0.3)
+    if linha is not None:
+        # em cima da linha impressa a rede às vezes solta a barriga do «a»; a conta antiga liga os dois lados
+        faixa = np.abs(np.arange(tam[1]) - (linha - y0) * escala) < 0.3 * alt * escala
+        fina = np.asarray(levar(antiga).filter(ImageFilter.MinFilter(3)), np.float32) / 255
+        dentro = np.where(faixa[:, None], np.maximum(dentro, _suave(fina, 0.35, 0.75)), dentro)
+    if livre is not None:
+        dentro = dentro * np.asarray(levar(livre), np.float32) / 255
+    certa = np.asarray(achada) > 100
+    for y, x in _pedacos(dentro > 0.35):
+        if certa[y, x].mean() < 0.25 or (max(np.ptp(y), np.ptp(x)) < 0.2 * alt * escala and len(y) < 60):
+            dentro[y, x] = 0
+    return _png(dentro, t.cor, pronta=True)
 
 
 def _emendar_na_linha(forca: Any, t: Tinta, linha: int, alt: float) -> Any:
@@ -505,6 +555,11 @@ def recortar_da_identidade(img: Any, caixa: Caixa) -> Optional[bytes]:
     cor = img.crop((x0, y0, min(img.width, x1), min(img.height, y1)))
     if cor.width < 80 or cor.height < 20:
         return None
+    if caneta_ia.disponivel():
+        try:
+            return _identidade_pela_ia(cor)
+        except Exception:  # noqa: BLE001 — computador sem memória: vale a conta de cores
+            pass
     pequena = cor.width < 1000  # CNH: letra miúda, o grão do papel pesa mais
     k = 1600 / cor.width
     cor = cor.resize((1600, round(cor.height * k)), Image.LANCZOS).filter(ImageFilter.GaussianBlur(2.6 if pequena else 1.8))
@@ -537,6 +592,43 @@ def recortar_da_identidade(img: Any, caixa: Caixa) -> Optional[bytes]:
     if len(ys) < 1500 or np.ptp(xs) < 0.2 * larg:
         return None
     return _png(np.where(fica, forca, 0), (25, 25, 32))
+
+
+def _identidade_pela_ia(cor: Any) -> Optional[bytes]:
+    """A rede acha a caneta; a digital, a foto e o que está longe da faixa da assinatura saem."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    reta = cor.resize((1600, round(cor.height * 1600 / cor.width)), Image.LANCZOS)
+    vista = _sem_linha(caneta_ia.caneta(reta))
+    alt, larg = vista.shape
+    pedacos = [(y, x) for y, x in _pedacos(vista > 0.4) if vista[y, x].max() > 0.6]
+    # até onde descem a digital e a foto, que encostam na borda de cima
+    teto = max((int(y.max()) for y, _x in pedacos if y.min() <= 3 and y.max() < 0.55 * alt), default=0)
+    letras = []
+    for y, x in pedacos:
+        altura, largura = np.ptp(y) + 1, np.ptp(x) + 1
+        borda = y.min() <= 3 or x.min() <= 3 or x.max() >= larg - 4
+        pinta = max(altura, largura) < 0.05 * alt
+        risco = (largura > 0.6 * larg and altura < 0.15 * alt) or (altura < 0.07 * alt and largura > 4 * altura)
+        if not (borda or pinta or risco or y.mean() < teto + 4):
+            letras.append((y, x))
+    if not letras:
+        return None
+    # a assinatura é uma faixa: pelo ou título longe dela, em cima ou embaixo, fica de fora
+    peso = np.bincount(np.concatenate([y for y, _ in letras]), minlength=alt)
+    meio = float((peso * np.arange(alt)).sum() / peso.sum())
+    maior = max(np.ptp(y) + 1 for y, _ in letras)
+    fica = np.zeros(vista.shape, bool)
+    for y, x in letras:
+        grande = np.ptp(y) + 1 > 0.45 * maior
+        if y.min() - meio < (0.9 if grande else 0.55) * maior and meio - y.max() < 0.8 * maior:
+            fica[y, x] = True
+    ys, xs = np.nonzero(fica)
+    if len(ys) < 900 or np.ptp(xs) < 0.2 * larg:
+        return None
+    solta = np.asarray(Image.fromarray((fica * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 0
+    return _png(np.where(solta, vista, 0), (25, 25, 32), pronta=True)
 
 
 def fundo_de_documento(pedaco: Any) -> bool:
@@ -576,7 +668,11 @@ def recortar_a_mao(img: Any, caixa: Caixa) -> Optional[bytes]:
             continue
         if forca[y, x].max() >= 0.45 and len(y) >= 6 and (np.ptp(x) < 0.9 * forca.shape[1] or np.ptp(y) > 0.08 * forca.shape[0]):
             fica[y, x] = True
-    return _png(np.where(fica, forca, 0), t.cor) if (fica & (forca > 0.35)).sum() >= 60 else None
+    if (fica & (forca > 0.35)).sum() < 60:
+        return None
+    antiga = np.where(fica, forca, 0)
+    # quem marca com o mouse marca a assinatura inteira: 1500 pontos de largura. Digital a rede não vê, e fica a conta
+    return _pela_ia(cor, antiga, t, escala=min(1.6, 1500 / cor.width), alt=0.02 * cor.width) or _png(antiga, t.cor)
 
 
 def so_caneta_azul(img: Any) -> Optional[bytes]:
@@ -712,7 +808,7 @@ def limpar_png(png: bytes) -> bytes:
 
     try:
         img = Image.open(io.BytesIO(png))
-        if img.info.get("sinapesc") == MARCA:
+        if img.info.get("sinapesc") in _PRONTAS:
             return png
         a = np.array(img.convert("RGBA"))
         forca = tirar_linha(a[..., 3]).astype(np.float32) / 255
@@ -754,14 +850,15 @@ def _a_limpo(forca: Any) -> Any:
     return _suave(y, 0.38, 0.66)
 
 
-def _png(forca: Any, tom: Tuple[int, int, int]) -> bytes:
-    """Fundo transparente, na cor da caneta."""
+def _png(forca: Any, tom: Tuple[int, int, int], pronta: bool = False) -> bytes:
+    """Fundo transparente, na cor da caneta. ``pronta``: o traço já veio da rede, e não se engrossa."""
     import numpy as np
     from PIL import Image
 
     m = 6
     ys, xs = np.nonzero(forca > 0.22)
-    alfa = _a_limpo(np.pad(forca[ys.min():ys.max() + 1, xs.min():xs.max() + 1], m))
+    alfa = np.pad(forca[ys.min():ys.max() + 1, xs.min():xs.max() + 1], m)
+    alfa = _suave(alfa, 0.12, 0.8) if pronta else _a_limpo(alfa)
     saida = np.empty((*alfa.shape, 4), np.uint8)
     saida[..., :3] = tom
     saida[..., 3] = np.round(alfa * 255)

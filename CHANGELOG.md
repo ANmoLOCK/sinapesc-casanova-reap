@@ -6,11 +6,12 @@ Formato: mais recente primeiro.
 
 ---
 
-## [v2.1.0.26] — 2026-12-29 — Prazo do recadastramento corrigido
+## [v2.1.0.26] — 2026-12-29 — Prazo do recadastramento corrigido e assinatura fiel
 
 **Tag:** [`v2.1.0.26`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.26)  
 **Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.26/SinapescREAP-Windows-v2.1.0.26.zip
 
+- Assinatura do pescador: uma inteligência artificial treinada para isto separa a caneta do papel, dentro do computador. O traço sai com a grossura da caneta, com as letras abertas, inclusive em 150 dpi. No RG, o nome não perde mais o começo
 - Recadastramento: prazo corrigido. O primeiro é o primeiro aniversário depois da data do RGP, e daí em diante um por ano. RGP de 24/04/2025 e aniversário em 15/11: vence em 15/11/2025, 15/11/2026 e assim por diante. A v2.1.0.25 dava dois anos a mais
 - Recadastramento: o admin marca o ano que quiser, em «Outro ano»
 - Recadastramento: só marca quem o admin autorizar, em Usuários. Trocar uma data de nascimento já informada segue a mesma regra. Desmarcar continua só com o admin: os outros pedem
