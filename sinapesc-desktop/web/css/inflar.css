@@ -1,0 +1,20 @@
+/* Ao passar o mouse, tudo que é de CLICAR infla de leve. Campo de preencher, lista de escolher e caixinha de marcar não.
+   Usa «scale», que não empurra nada em volta. Botão que é uma linha inteira cresce menos, para não sair do lugar dele. */
+:root { --infla: 1.065; }
+:is(.rgp-lista button, .ed-escolha .btn, .form-panel.login .btn, .tema, .in-lembrete) { --infla: 1.02; }
+.tf-res { --infla: 1; } /* linha de ponta a ponta: já muda de cor */
+.l-del { transform-origin: 100% 50%; } /* encostado na borda da lista que rola: cresce para dentro */
+
+:is(button, .btn, .tab-cell) {
+  transition-property: scale, background-color, border-color, color, box-shadow, opacity, filter;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(.2, 0, 0, 1);
+}
+@media (hover: hover) {
+  :is(button, .btn, .tab-cell):hover:not(:disabled, .pill:not(.editable)) { scale: var(--infla); }
+}
+:is(button, .btn, .tab-cell):active:not(:disabled, .pill:not(.editable)) { scale: .98; }
+@media (prefers-reduced-motion: reduce) {
+  :is(button, .btn, .tab-cell) { transition: none; }
+  :is(button, .btn, .tab-cell):is(:hover, :active) { scale: none !important; }
+}

@@ -78,6 +78,10 @@
 .in-parte, .in-itens { display: contents; }
 .in-item { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; padding: 10px 2px 8px; border: 0; border-radius: 16px; background: none; font: 550 14px/1.28 var(--letra); letter-spacing: -.15px; color: var(--texto); text-align: center; cursor: pointer; transition: background .15s; }
 .in-item:hover { background: var(--realce); }
+/* aqui quem infla é o desenho, não o quadro (ver css/inflar.css) */
+.in-item { --infla: 1; }
+.in-ic .ic { transform-origin: 50% 100%; transition: scale 160ms cubic-bezier(.2, 0, 0, 1); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .in-item:hover .ic { scale: 1.24; } }
 .in-item:focus-visible, .in-lembrete:focus-visible { outline: 2px solid var(--botao); outline-offset: 1px; }
 .in-ic { position: relative; color: var(--icone); }
 .in-ic .ic { display: block; width: 38px; height: 38px; stroke-width: 1.35; }

@@ -107,7 +107,7 @@ body.screen-rgp .page { max-width: 1338px; margin: 0 auto; padding: 24px 12px 0;
 body.screen-rgp .rgp-shell { background: none; font-size: 14px; }
 .rgp-shell .ic { width: 17px; height: 17px; stroke-width: 1.9; flex: none; }
 .rgp-body-scroll { display: flex; flex-direction: column; padding: 2px 12px 20px; background: none; }
-.rgp-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 12px 16px; }
+.rgp-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 12px 16px; padding-top: 3px; }
 .rgp-topo .tt-q { margin: 0; }
 .rgp-topo .rgp-mod-tabs { align-self: center; margin: 0; }
 .rgp-topo .rgp-action-buttons { flex-wrap: wrap; width: auto; margin-left: auto; gap: 10px; }
