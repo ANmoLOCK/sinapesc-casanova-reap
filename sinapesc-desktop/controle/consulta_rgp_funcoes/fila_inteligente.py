@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -83,6 +84,14 @@ def rodar_fila_inteligente(
 
     max_falhas = max(1, int(max_falhas_seguidas or MAX_FALHAS_SEGUIDAS_PADRAO))
     falhas_seguidas = 0
+    inicio = time.monotonic()
+
+    def falta(feitos: int) -> str:
+        """Quanto falta, pelo ritmo de verdade desta fila (a primeira consulta é mais lenta e não conta sozinha)."""
+        if feitos < 3:
+            return ""
+        minutos = (time.monotonic() - inicio) / feitos * (total - feitos) / 60
+        return " · falta menos de 1 min" if minutos < 1 else f" · faltam uns {round(minutos)} min"
 
     on_progress(
         {
@@ -116,7 +125,7 @@ def rodar_fila_inteligente(
                 "id": rid,
                 "nome": nome,
                 "cpf": cpf,
-                "mensagem": f"Consultando {i} de {total}: {nome or cpf}",
+                "mensagem": f"Consultando {i} de {total}: {nome or cpf}{falta(i - 1)}",
             }
         )
 

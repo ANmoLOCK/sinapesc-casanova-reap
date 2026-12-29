@@ -49,6 +49,7 @@ from controle.consulta_rgp_mpa import (
     MPA_CONSULTA_URL,
     abrir_site_mpa_no_navegador,
     consultar_cpf_isolado,
+    janela as janela_mpa,
 )
 from controle.defeso_relatorio import (
     itens_defeso_para_relatorio,
@@ -1078,6 +1079,7 @@ class SinapescApi:
                     self._window.destroy()
             except Exception:  # noqa: BLE001
                 pass
+            janela_mpa.fechar_ja()
             os._exit(0)
 
         threading.Thread(target=_sair, daemon=True).start()
@@ -1474,6 +1476,7 @@ class SinapescApi:
     def on_closing(self) -> None:
         # primeiro para de falar com a tela: ela está ocupada fechando e travaria a gravação
         self._fechando = True
+        janela_mpa.fechar_ja()
         self._terminar_meses()
 
     def _dispatch(self, event: str, payload: Any) -> None:
@@ -4473,7 +4476,7 @@ class SinapescApi:
                     pass
 
             try:
-                result = consultar_cpf_isolado(alvo)
+                result = consultar_cpf_isolado(alvo, guardar=True)
             except Exception as exc:  # noqa: BLE001
                 raise ValueError(
                     f"Consulta automática falhou ({exc}). "

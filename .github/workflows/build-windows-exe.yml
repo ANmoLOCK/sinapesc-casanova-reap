@@ -124,6 +124,12 @@ jobs:
             if (-not $achou) { Write-Error "faltou $d no pacote"; exit 1 }
           }
 
+      # a janela da Consulta RGP, no Edge de verdade e num site de mentira
+      - name: Janela de consulta do EXE
+        shell: pwsh
+        run: python ..\.github\scripts\janela-mpa.py dist\SinapescREAP\SinapescREAP.exe
+        timeout-minutes: 5
+
       - name: Prepare release folder
         shell: pwsh
         run: |

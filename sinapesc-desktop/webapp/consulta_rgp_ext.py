@@ -22,7 +22,7 @@ from controle.consulta_rgp_funcoes import (
     listar_vencidos,
     rodar_fila_inteligente,
 )
-from controle.consulta_rgp_mpa import consultar_cpf_isolado
+from controle.consulta_rgp_mpa import consultar_cpf_isolado, janela
 from ui.formatters import cpf_digitos_validos, normalize_cpf
 from ui.theme import ORG_FULL, ORG_SHORT
 from webapp.serialize import ok
@@ -167,14 +167,17 @@ def executar_lote(
         row = int(id_to_row.get(str(getattr(reg, "id", "") or ""), 0) or 0)
         return consultar_um_registro(svc, reg, row_idx=row, auditar=False)
 
-    resultado = rodar_fila_inteligente(
-        alvos,
-        consultar_um=_consultar,
-        cancel_check=cancel_check,
-        on_progress=on_progress,
-        max_falhas_seguidas=max_falhas_seguidas,
-        exportar_erros=True,
-    )
+    try:
+        resultado = rodar_fila_inteligente(
+            alvos,
+            consultar_um=_consultar,
+            cancel_check=cancel_check,
+            on_progress=on_progress,
+            max_falhas_seguidas=max_falhas_seguidas,
+            exportar_erros=True,
+        )
+    finally:
+        janela.fechar()
 
     try:
         svc.registrar_auditoria("consulta_rgp_lote_fim", resultado.mensagem)

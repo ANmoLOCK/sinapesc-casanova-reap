@@ -2,10 +2,10 @@
 Consulta pública MPA em processo/janela isolada (não derruba o EXE principal).
 
 Fluxo confiável:
-1. Abre o site oficial em janela pywebview (subprocesso do EXE).
+1. Abre o site oficial em janela pywebview (subprocesso do EXE), que fica aberta de uma consulta para a outra.
 2. Injeta script SÍNCRONO que inicia a consulta async e grava em window.__sinapescRgp.
 3. Python faz POLLING até done=true (evaluate_js NÃO espera Promise async).
-4. Grava JSON de resultado e encerra.
+4. Grava o resultado em JSON e espera o próximo CPF: só o primeiro paga a abertura do site.
 
 URL oficial:
 https://pesqbrasil-pescadorprofissional.mpa.gov.br/acesso-externo
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -263,210 +264,170 @@ def drive_consulta_on_window(
     return {"ok": False, "error": f"Tempo esgotado na consulta MPA. ({last_err})", "cpf": digits}
 
 
-def run_consulta_in_webview(cpf: str, *, timeout_s: float = 120.0) -> Dict[str, Any]:
-    """Abre janela isolada no site MPA, consulta e fecha (bloqueante)."""
-    digits = normalize_cpf(cpf)
-    if len(digits) != 11:
-        return {"ok": False, "error": "CPF inválido (11 dígitos)."}
+OCIOSA_S = 180.0  # sem pedido por este tempo, a janela se fecha sozinha
 
-    try:
-        import webview
-    except ImportError:
-        return {"ok": False, "error": "pywebview indisponível para consulta MPA."}
 
-    holder: Dict[str, Any] = {"done": False, "result": None}
-    window_ref: Dict[str, Any] = {"w": None}
+def _gravar(caminho: Path, dados: Dict[str, Any]) -> None:
+    """Escreve inteiro ou não escreve: o outro processo nunca lê pela metade."""
+    parcial = caminho.with_suffix(".parcial")
+    parcial.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    os.replace(parcial, caminho)
 
-    def finish(payload: Dict[str, Any]) -> None:
-        if holder["done"]:
-            return
-        holder["done"] = True
-        holder["result"] = payload
-        w = window_ref.get("w")
-        try:
-            if w is not None:
-                w.destroy()
-        except Exception:  # noqa: BLE001
-            pass
 
-    def on_loaded() -> None:
-        def work() -> None:
-            w = window_ref.get("w")
-            if w is None:
-                finish({"ok": False, "error": "Janela MPA não disponível."})
-                return
-            try:
-                finish(drive_consulta_on_window(w, digits, timeout_s=timeout_s - 5))
-            except Exception as exc:  # noqa: BLE001
-                finish({"ok": False, "error": str(exc), "cpf": digits})
-
-        threading.Thread(target=work, daemon=True).start()
-
-    windows = []
-    try:
-        windows = list(getattr(webview, "windows", []) or [])
-    except Exception:  # noqa: BLE001
-        windows = []
-    already = len(windows) > 0
-
-    try:
-        w = webview.create_window(
-            "Sinapesc — Consulta RGP (MPA)",
-            MPA_CONSULTA_URL,
-            width=980,
-            height=760,
-            background_color="#E7F1F7",
+def atender_fila(
+    window: Any, pasta: Path, *, recarregar: Any, ociosa_s: float = OCIOSA_S, settle_s: float = 3.0, poll_s: float = 0.1
+) -> None:
+    """Responde ``p<n>.json`` com ``r<n>.json``, um por vez, na mesma página, até aparecer ``fim``."""
+    n = 0
+    pagina_nova = True
+    minimizada = False
+    ultimo = time.time()
+    while not (pasta / "fim").exists() and time.time() - ultimo < ociosa_s:
+        pedido = pasta / f"p{n}.json"
+        if not pedido.exists():
+            time.sleep(0.05)
+            continue
+        dados = json.loads(pedido.read_text(encoding="utf-8"))
+        if minimizada:
+            window.restore()
+            minimizada = False
+        res = drive_consulta_on_window(
+            window, dados["cpf"], timeout_s=float(dados["timeout_s"]), poll_s=poll_s, settle_s=settle_s if pagina_nova else 0
         )
-        window_ref["w"] = w
-        w.events.loaded += on_loaded
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"Não foi possível abrir janela MPA: {exc}"}
+        _gravar(pasta / f"r{n}.json", res)
+        pagina_nova = not res.get("ok")
+        if pagina_nova:
+            recarregar()  # deu erro: o próximo começa com o site aberto de novo
+        elif dados.get("guardar"):
+            window.minimize()
+            minimizada = True
+        n += 1
+        ultimo = time.time()
 
-    if already:
-        deadline = time.time() + timeout_s
-        while not holder["done"] and time.time() < deadline:
-            time.sleep(0.25)
-        if not holder["done"]:
-            finish({"ok": False, "error": "Tempo esgotado na consulta MPA.", "cpf": digits})
-        return holder["result"] or {"ok": False, "error": "Sem resultado."}
 
-    def watchdog() -> None:
-        time.sleep(timeout_s)
-        if not holder["done"]:
-            finish({"ok": False, "error": "Tempo esgotado na consulta MPA.", "cpf": digits})
+def run_fila_in_webview(pasta: Path, url: str) -> int:
+    """Processo da janela que fica aberta: uma página do MPA para todos os pedidos."""
+    import webview
 
-    threading.Thread(target=watchdog, daemon=True).start()
-    try:
-        # Edge no Windows (mesmo motor do EXE principal)
-        gui = "edgechromium" if sys.platform == "win32" else None
-        if gui:
-            webview.start(gui=gui)
-        else:
-            webview.start()
-    except Exception as exc:  # noqa: BLE001
-        if not holder["done"]:
-            return {"ok": False, "error": f"Falha no motor da janela: {exc}"}
-    return holder["result"] or {"ok": False, "error": "Consulta encerrada sem resultado."}
+    w = webview.create_window("Sinapesc — Consulta RGP (MPA)", url, width=980, height=760, background_color="#E7F1F7")
+    carregou = threading.Event()
+    w.events.loaded += carregou.set
+
+    def recarregar() -> None:
+        carregou.clear()
+        w.load_url(url)
+        carregou.wait(60)
+
+    def atender() -> None:
+        carregou.wait(60)
+        try:
+            atender_fila(w, pasta, recarregar=recarregar)
+        finally:
+            w.destroy()
+
+    webview.start(atender, gui="edgechromium" if sys.platform == "win32" else None)
+    return 0
+
+
+def _comando(*args: str) -> Dict[str, Any]:
+    """Como abrir o processo da janela: o próprio .exe ou, no código, o main.py."""
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    if getattr(sys, "frozen", False):
+        return {"args": [sys.executable, WORKER_FLAG, *args], "cwd": None, "creationflags": flags}
+    main_py = Path(__file__).resolve().parents[1] / "main.py"
+    return {"args": [sys.executable, str(main_py), WORKER_FLAG, *args], "cwd": str(main_py.parent), "creationflags": flags}
+
+
+class JanelaMPA:
+    """A janela do MPA que fica aberta entre uma consulta e outra. Uma consulta por vez."""
+
+    def __init__(self, url: str = MPA_CONSULTA_URL) -> None:
+        self._url = url
+        self._trava = threading.Lock()
+        self._proc: Any = None
+        self._pasta: Optional[Path] = None
+        self._n = 0
+
+    def _abrir(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        self._encerrar()
+        self._pasta = Path(tempfile.mkdtemp(prefix="sinapesc-rgp-"))
+        self._n = 0
+        self._proc = subprocess.Popen(
+            **_comando(f"--fila={self._pasta}", f"--url={self._url}"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+
+    def consultar(self, cpf: str, *, guardar: bool = False, timeout_s: float = 130.0) -> Dict[str, Any]:
+        """``guardar``: minimiza a janela depois de responder, para a próxima consulta avulsa sair rápido."""
+        digits = normalize_cpf(cpf)
+        if len(digits) != 11:
+            return {"ok": False, "error": "CPF inválido (11 dígitos)."}
+        with self._trava:
+            for _ in range(2):  # a janela pode ter acabado de se fechar por falta de uso: abre outra
+                try:
+                    self._abrir()
+                    resposta = self._pasta / f"r{self._n}.json"
+                    _gravar(self._pasta / f"p{self._n}.json", {"cpf": digits, "guardar": guardar, "timeout_s": timeout_s - 30})
+                except OSError as exc:
+                    return {"ok": False, "error": f"Não abriu a janela do MPA: {exc}", "cpf": digits}
+                nova = self._n == 0
+                limite = time.time() + timeout_s
+                while time.time() < limite and not resposta.exists() and self._proc.poll() is None:
+                    time.sleep(0.05)
+                if resposta.exists():
+                    res = json.loads(resposta.read_text(encoding="utf-8"))
+                    self._n += 1
+                    return res
+                fechou = self._proc.poll() is not None
+                self._encerrar()
+                if not fechou:
+                    return {"ok": False, "error": "Consulta MPA excedeu o tempo.", "cpf": digits}
+                if nova:
+                    break
+            return {"ok": False, "error": "A janela do MPA foi fechada antes da resposta.", "cpf": digits}
+
+    def _encerrar(self) -> None:
+        proc, pasta, self._proc, self._pasta = self._proc, self._pasta, None, None
+        if proc is not None and proc.poll() is None:
+            try:
+                (pasta / "fim").touch()
+                proc.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired):
+                proc.kill()
+        if pasta is not None:
+            shutil.rmtree(pasta, ignore_errors=True)
+
+    def fechar(self) -> None:
+        with self._trava:
+            self._encerrar()
+
+    def fechar_ja(self) -> None:
+        """O programa está saindo: não espera a consulta em andamento."""
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
+
+janela = JanelaMPA()
 
 
 def run_worker_cli(argv: Optional[list[str]] = None) -> int:
-    """CLI: python main.py --consulta-rgp-worker --cpf=... --out=arquivo.json"""
+    """CLI: python main.py --consulta-rgp-worker --fila=pasta --url=site"""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(WORKER_FLAG, action="store_true")
-    parser.add_argument("--cpf", required=True)
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--fila", required=True)
+    parser.add_argument("--url", default=MPA_CONSULTA_URL)
     args, _ = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
-    out_path = Path(args.out)
-    try:
-        result = run_consulta_in_webview(args.cpf)
-    except Exception as exc:  # noqa: BLE001
-        result = {"ok": False, "error": str(exc)}
-    try:
-        out_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    except OSError as exc:
-        sys.stderr.write(f"Falha ao gravar resultado: {exc}\n")
-        return 2
-    return 0 if result.get("ok") else 1
+    return run_fila_in_webview(Path(args.fila), args.url)
 
 
-def consultar_cpf_isolado(cpf: str, *, timeout_s: float = 130.0) -> Dict[str, Any]:
-    """
-    Dispara consulta em subprocesso separado para não derrubar o app principal.
-    """
+def consultar_cpf_isolado(cpf: str, *, guardar: bool = False, timeout_s: float = 130.0) -> Dict[str, Any]:
+    """Consulta na janela do MPA, em outro processo: se ela cair, o programa continua. ``guardar``: ver ``JanelaMPA``."""
+    data = janela.consultar(cpf, guardar=guardar, timeout_s=timeout_s)
     digits = normalize_cpf(cpf)
     if len(digits) != 11:
-        return {"ok": False, "error": "CPF inválido (11 dígitos)."}
-
-    fd, tmp_name = tempfile.mkstemp(prefix="sinapesc-rgp-", suffix=".json")
-    os.close(fd)
-    out_path = Path(tmp_name)
-    err_path = out_path.with_suffix(".log")
-
-    if getattr(sys, "frozen", False):
-        cmd = [sys.executable, WORKER_FLAG, f"--cpf={digits}", f"--out={out_path}"]
-        cwd = None
-    else:
-        main_py = Path(__file__).resolve().parents[1] / "main.py"
-        cmd = [
-            sys.executable,
-            str(main_py),
-            WORKER_FLAG,
-            f"--cpf={digits}",
-            f"--out={out_path}",
-        ]
-        cwd = str(main_py.parent)
-
-    flags = 0
-    if os.name == "nt" and hasattr(subprocess, "CREATE_NEW_PROCESS_GROUP"):
-        flags |= subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-
-    try:
-        err_f = open(err_path, "w", encoding="utf-8")  # noqa: SIM115
-        proc = subprocess.Popen(
-            cmd,
-            cwd=cwd,
-            stdout=err_f,
-            stderr=subprocess.STDOUT,
-            creationflags=flags,
-        )
-    except OSError as exc:
-        try:
-            out_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        try:
-            err_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return {"ok": False, "error": f"Não iniciou worker MPA: {exc}"}
-
-    try:
-        proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        try:
-            proc.kill()
-        except OSError:
-            pass
-        try:
-            err_f.close()
-        except Exception:  # noqa: BLE001
-            pass
-        for p in (out_path, err_path):
-            try:
-                p.unlink(missing_ok=True)
-            except OSError:
-                pass
-        return {"ok": False, "error": "Consulta MPA excedeu o tempo (subprocesso)."}
-
-    try:
-        err_f.close()
-    except Exception:  # noqa: BLE001
-        pass
-
-    log_tail = ""
-    try:
-        log_tail = err_path.read_text(encoding="utf-8", errors="ignore")[-600:]
-    except OSError:
-        log_tail = ""
-
-    try:
-        text = out_path.read_text(encoding="utf-8")
-        data = json.loads(text) if text.strip() else {"ok": False, "error": "Arquivo vazio do worker."}
-    except (OSError, json.JSONDecodeError) as exc:
-        data = {
-            "ok": False,
-            "error": f"Não foi possível ler resultado do worker: {exc}"
-            + (f" | log: {log_tail}" if log_tail else ""),
-        }
-    finally:
-        for p in (out_path, err_path):
-            try:
-                p.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    if not isinstance(data, dict):
-        return {"ok": False, "error": "Resultado inválido do worker."}
+        return data
 
     if data.get("ok"):
         raw = data.get("data") if isinstance(data.get("data"), dict) else {}
@@ -490,8 +451,6 @@ def consultar_cpf_isolado(cpf: str, *, timeout_s: float = 130.0) -> Dict[str, An
             "situacao": "Não encontrado",
             "cpf": digits,
         }
-    if log_tail and "log:" not in err:
-        err = f"{err} | log: {log_tail}"
     return {"ok": False, "error": err, "cpf": digits}
 
 
