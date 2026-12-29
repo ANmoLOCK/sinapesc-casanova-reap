@@ -329,13 +329,23 @@
       if (p) openPessoaModal(p);
     } else if (modulo === "consulta_rgp") {
       const reg = state.consultaRgpItens.find((x) => chaveCpf(x.cpf) === alvo.cpf);
-      if (!reg) toast("Este pescador ainda não está na Consulta RGP. Use «Cadastrar sócio».", 5200);
+      if (!reg) cadastrarDaFicha();
       else if (alvo.editar) openConsultaSocioModal(reg);
       else openConsultaDetalheModal(reg, { tab: "resumo" });
     } else if (modulo === "documentos") {
       abaDaFicha("documentos");
       document.querySelector("#df-drive-hint")?.scrollIntoView({ block: "center" });
     }
+  }
+
+  /** Pescador que veio da Ficha e não está na Consulta RGP: abre o cadastro com o que os outros módulos já têm. */
+  function cadastrarDaFicha() {
+    if (!state.podeEscrever) { toast("Este pescador ainda não está na Consulta RGP.", 5200); return; }
+    const f = state.tarrafaFicha;
+    openConsultaSocioModal(null, {
+      nome: f.nome, cpf: f.cpf, cpf_formatado: f.cpf_formatado, telefone: f.telefone, municipio: f.municipio,
+      email: f.clone_rgp?.email, uf: f.clone_rgp?.uf, de: f.clone_rgp?.de || [],
+    });
   }
 
   function podeModulo(mod) {
@@ -4856,8 +4866,10 @@
     return false;
   }
 
-  function openConsultaSocioModal(reg) {
-    const edit = !!reg;
+  /** ``clone``: dados que já estão em outros módulos, para um cadastro novo. */
+  function openConsultaSocioModal(registro, clone) {
+    const edit = !!registro;
+    const reg = registro || clone;
     const senhaAtual = String(reg?.govbr_senha || "");
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop rgp-modal-backdrop";
@@ -4872,7 +4884,7 @@
         </div>
         <div class="rgp-cadastro-body">
           <div class="rgp-cadastro-grid">
-            <div class="rgp-form-section rgp-span-2">Dados do sócio</div>
+            <div class="rgp-form-section rgp-span-2">Dados do sócio${clone?.de?.length ? ` <span class="rgp-form-hint">puxados do ${esc(clone.de.join(" e do "))}</span>` : ""}</div>
             <label class="rgp-field-block rgp-span-2">
               <span>Nome completo <em>*</em></span>
               <input id="rgp-ed-nome" type="text" autocomplete="name" value="${esc(reg?.nome || "")}" placeholder="Ex.: Maria Aparecida da Silva" />
@@ -4931,7 +4943,7 @@
       govbrInput.type = show ? "text" : "password";
       $("#rgp-ed-govbr-toggle").textContent = show ? "Ocultar" : "Mostrar";
     });
-    $("#rgp-ed-nome")?.focus();
+    (clone ? $("#rgp-ed-data") : $("#rgp-ed-nome"))?.focus(); // com os dados puxados, falta da data em diante
     $("#rgp-ed-ok").addEventListener("click", () => {
       const nome = ($("#rgp-ed-nome")?.value || "").trim();
       const cpf = ($("#rgp-ed-cpf")?.value || "").trim();
@@ -5458,7 +5470,11 @@
     if (window.SinapescRgpFuncoes && window.SinapescRgpFuncoes.bindToolbar) {
       window.SinapescRgpFuncoes.bindToolbar();
     }
-    $("#rgp-cadastrar")?.addEventListener("click", () => openConsultaSocioModal());
+    $("#rgp-cadastrar")?.addEventListener("click", () => {
+      const f = state.tarrafaFicha;
+      if (f && !state.consultaRgpItens.some((x) => chaveCpf(x.cpf) === f.cpf)) cadastrarDaFicha();
+      else openConsultaSocioModal();
+    });
     $("#rgp-excluir-sel")?.addEventListener("click", () => excluirConsultaRgpSelecionados());
     // Busca: atualiza só o tbody (não recria o input — bug «1 letra por vez»).
     $("#rgp-search")?.addEventListener("input", (e) => {

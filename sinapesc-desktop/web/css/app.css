@@ -954,7 +954,7 @@ body.screen-rgp .footer-inner { max-width: none; }
   padding-top: 0;
   margin-top: 0;
 }
-.rgp-form-hint {
+.rgp-form-hint { white-space: nowrap;
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;

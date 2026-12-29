@@ -123,7 +123,7 @@
     const pode = window.sinapescPode || {};
     if (editar) abrir = "Abrir no módulo";
     if (f.modulos[modulo === "emitirdec" ? "consulta_rgp" : modulo === "documentos" ? "defeso" : modulo] === false) return "";
-    if (falhou) { tag = etiqueta("ruim", "sem resposta"); corpo = "<p>A planilha não respondeu. Tente de novo em um minuto.</p>"; }
+    if (falhou) { abrir = ""; tag = etiqueta("ruim", "sem resposta"); corpo = "<p>A planilha não respondeu. Tente de novo em um minuto.</p>"; }
     return `<div class="tf-card"><h3>${titulo} ${tag}</h3><div class="tf-corpo">${corpo}</div>
       <div class="tf-acoes"><button type="button" class="btn btn-primary btn-sm" data-tf-abrir="${modulo}">${abrir || (pode.escrever ? "Abrir e alterar" : "Abrir no módulo")}</button>${editar ? `<button type="button" class="btn btn-outline-dark btn-sm" data-tf-editar="${modulo}">✎ ${editar}</button>` : ""}</div></div>`;
   }
@@ -231,7 +231,7 @@
         titulo: "Consulta RGP", modulo: "consulta_rgp", falhou: falhou("Consulta RGP"),
         tag: rgp ? etiqueta(clsRgp(rgp.situacao), rgp.situacao) : etiqueta("neutro", "não cadastrado"),
         corpo: rgp ? kv("Data do RGP", rgp.data_rgp) + kv("Última consulta", dataBr(rgp.ultima_consulta)) + kv("Histórico", `${rgp.historico} linha(s)`) + kv("Senha Gov.br", rgp.tem_senha ? "cadastrada" : "não cadastrada") : "<p>Ainda não está na Consulta RGP.</p>",
-        editar: rgp && pode.escrever ? "Editar RGP" : "",
+        editar: rgp && pode.escrever ? "Editar RGP" : "", abrir: !rgp && pode.escrever ? "+ Cadastrar na Consulta RGP" : "",
       }),
       cartao({
         titulo: "Defeso Fácil", modulo: "defeso", falhou: falhou("Defeso Fácil"),

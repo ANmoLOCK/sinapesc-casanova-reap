@@ -6,6 +6,16 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.22] — 2026-12-29 — Cadastro na Consulta RGP já preenchido
+
+**Tag:** [`v2.1.0.22`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.22)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.22/SinapescREAP-Windows-v2.1.0.22.zip
+
+- Ficha: pescador que não está na Consulta RGP ganha o botão «Cadastrar na Consulta RGP». O formulário abre com nome, CPF, telefone e município que já estão no REAP e no Defeso Fácil. Nada é salvo até confirmar
+- Consulta RGP: cadastrar quem já estava cadastrado não apaga mais a senha Gov.br, a observação nem a data do RGP quando esses campos ficam em branco
+
+---
+
 ## [v2.1.0.21] — 2026-12-29 — Data da última alteração na planilha
 
 **Tag:** [`v2.1.0.21`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.21)  

@@ -820,6 +820,11 @@ class SinapescApi:
             "falhas": sorted(set(falhas)),
             "reap": tf.situacao_reap(pessoa, ano, partes.get("calendario") or []) if pessoa is not None else None,
             "rgp": tf.resumo_rgp(rgp) if rgp is not None else None,
+            # para cadastrar na Consulta RGP sem digitar de novo
+            "clone_rgp": None if rgp is not None else {
+                "email": primeiro("email"), "uf": primeiro("uf"),
+                "de": [n for n, x in (("REAP", pessoa), ("Defeso Fácil", defeso)) if x is not None],
+            },
             "defeso": tf.resumo_defeso(defeso) if defeso is not None else None,
             "informe": informe,
             "foto": self._foto_salva(alvo) if self._pode_modulo("defeso") else "",
@@ -4400,6 +4405,11 @@ class SinapescApi:
             if "govbr_senha" in local:
                 senha = str(local.get("govbr_senha") or "")
             antes = svc.por_cpf(cpf)
+            if antes:  # outro computador já cadastrou: campo em branco aqui não apaga o que está lá
+                for campo in ("telefone", "municipio", "uf", "email", "observacao", "data_rgp"):
+                    if not str(local.get(campo) or "").strip():
+                        local[campo] = getattr(antes, campo)
+                senha = senha or antes.govbr_senha
             reg = svc.upsert_manual(
                 nome=nome,
                 cpf=cpf,

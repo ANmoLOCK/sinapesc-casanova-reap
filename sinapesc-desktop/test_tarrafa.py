@@ -146,6 +146,23 @@ class Ficha(Base):
         self.api.load_tarrafa_ficha("39053344705")
         self.assertIn("não encontrado", self.eventos[-1][1]["error"])
 
+    def test_clonar_para_a_consulta_rgp(self) -> None:
+        self.assertIsNone(self.ficha()["clone_rgp"])  # já está lá
+        self.ok(self.api.save_pessoa({"nome": "Josefa Lima Costa", "cpf": OUTRO, "municipio": "Remanso", "telefone": "74911112222"}))
+        ficha = self.api._ensure_defeso().por_cpf(OUTRO)
+        self.ok(self.api.save_defeso_ficha(json.dumps({**ficha.to_dict(), "email": "josefa@x.org", "uf": "BA"})))
+        self.api.load_tarrafa_ficha(OUTRO)
+        f = self.ok()
+        self.assertIsNone(f["rgp"])
+        self.assertEqual(f["clone_rgp"], {"email": "josefa@x.org", "uf": "BA", "de": ["REAP", "Defeso Fácil"]})
+        self.assertEqual((f["nome"], f["municipio"], "".join(c for c in f["telefone"] if c.isdigit())[-11:]), ("Josefa Lima Costa", "Remanso", "74911112222"))
+
+    def test_cadastrar_quem_outro_ja_cadastrou_nao_apaga(self) -> None:
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({**self.reg(), "observacao": "ligar cedo"})))
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "José Araújo da Silva", "cpf": CPF, "telefone": "74911112222", "data_rgp": "", "govbr_senha": "", "observacao": ""}))
+        r = self.reg()
+        self.assertEqual((r["telefone"], r["data_rgp"], r["govbr_senha"], r["observacao"]), ("74911112222", "14/03/2019", "senhaGov1", "ligar cedo"))
+
     def test_declaracoes_emitidas(self) -> None:
         self.api._auditar_modulo("emitir_dec", "emitir_dec", "Emitiu Declaração de Residência de José (CPF 111.444.777-35)", nome="José")
         d = self.ficha()["declaracoes"]
