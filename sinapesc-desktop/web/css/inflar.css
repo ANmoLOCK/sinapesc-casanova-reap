@@ -1,20 +1,22 @@
-/* Ao passar o mouse, tudo que é de CLICAR infla de leve. Campo de preencher, lista de escolher e caixinha de marcar não.
-   Usa «scale», que não empurra nada em volta. Botão que é uma linha inteira cresce menos, para não sair do lugar dele. */
+/* Mouse em cima = infla. Sem sombra e sem mudar de cor: é o tamanho que mostra onde o mouse está.
+   Vale para tudo que é de clicar e para a linha do sócio. Campo de preencher, lista de escolher e caixinha de marcar não.
+   «scale» não empurra nada em volta. */
 :root { --infla: 1.065; }
-:is(.rgp-lista button, .ed-escolha .btn, .form-panel.login .btn, .tema, .in-lembrete) { --infla: 1.02; }
-.tf-res { --infla: 1; } /* linha de ponta a ponta: já muda de cor */
+:is(.rgp-lista button, .ed-escolha .btn, .form-panel.login .btn, .tema, .in-lembrete, .tf-res) { --infla: 1.02; }
 .l-del { transform-origin: 100% 50%; } /* encostado na borda da lista que rola: cresce para dentro */
 
-:is(button, .btn, .tab-cell) {
-  transition-property: scale, background-color, border-color, color, box-shadow, opacity, filter;
-  transition-duration: 160ms;
-  transition-timing-function: cubic-bezier(.2, 0, 0, 1);
+:is(button, .btn, .tab-cell, .card, .tf-res, .sb-item, .ms-li, .rgp-table tbody tr, .im-table tbody tr) {
+  transition: scale 160ms cubic-bezier(.2, 0, 0, 1);
 }
 @media (hover: hover) {
   :is(button, .btn, .tab-cell):hover:not(:disabled, .pill:not(.editable)) { scale: var(--infla); }
+  /* a linha do sócio, inteira; fica por cima das vizinhas */
+  :is(.card, .tf-res, .sb-item, .ms-li, .rgp-table tbody tr[data-id], .im-table tbody tr):hover { scale: 1.02; }
+  .card:has(.card-detail):hover { scale: 1.01; }
+  .card:hover, .tf-res:hover { border-radius: 14px; }
 }
 :is(button, .btn, .tab-cell):active:not(:disabled, .pill:not(.editable)) { scale: .98; }
 @media (prefers-reduced-motion: reduce) {
-  :is(button, .btn, .tab-cell) { transition: none; }
-  :is(button, .btn, .tab-cell):is(:hover, :active) { scale: none !important; }
+  :is(button, .btn, .tab-cell, .card, .tf-res, .sb-item, .ms-li, tr) { transition: none; }
+  :is(button, .btn, .tab-cell, .card, .tf-res, .sb-item, .ms-li, tr):is(:hover, :active) { scale: none !important; }
 }

@@ -323,7 +323,6 @@ body { overflow: hidden; }
   color: var(--primary-fg);
 }
 
-.btn-outline:hover { background: rgba(255,255,255,0.08); }
 
 .btn-outline-dark {
   background: transparent;
@@ -331,7 +330,6 @@ body { overflow: hidden; }
   color: var(--primary);
 }
 
-.btn-outline-dark:hover { background: var(--border-soft); }
 
 .btn-primary {
   background: var(--accent);
@@ -339,7 +337,6 @@ body { overflow: hidden; }
   border-color: var(--accent);
 }
 
-.btn-primary:hover { background: var(--accent-hover); }
 
 .btn-danger {
   color: var(--danger);
@@ -447,7 +444,6 @@ body { overflow: hidden; }
   border-radius: 3px;
 }
 
-.icon-btn:hover { background: var(--border-soft); }
 
 .icon-btn.danger { color: var(--danger); }
 
@@ -504,7 +500,6 @@ body { overflow: hidden; }
 
 .pill.editable { cursor: pointer; }
 
-.pill.editable:hover { filter: brightness(0.96); }
 
 .empty-msg {
   color: var(--muted);
@@ -1163,7 +1158,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   border-color: #1B6CA8;
   color: #fff;
 }
-.rgp-btn-primary:hover { background: #155A8C; }
 .ed-escolha {
   display: grid;
   gap: 10px;
@@ -1185,13 +1179,11 @@ body.screen-rgp .footer-inner { max-width: none; }
   border: 1.5px solid #1B6CA8;
   color: #1B6CA8;
 }
-.rgp-btn-sync:hover { background: #E8F0FE; }
 .rgp-btn-ghost {
   background: #fff;
   border: 1px solid #C9D6E3;
   color: #0A2F52;
 }
-.rgp-btn-ghost:hover { background: #F3F8FC; }
 .rgp-link {
   background: none;
   border: 0;
@@ -1201,15 +1193,9 @@ body.screen-rgp .footer-inner { max-width: none; }
   cursor: pointer;
   padding: 6px 8px;
 }
-.rgp-link:hover { text-decoration: underline; }
 .rgp-link-danger,
 .rgp-btn-danger {
   color: #b91c1c;
-}
-.rgp-link-danger:hover,
-.rgp-btn-danger:hover {
-  color: #991b1b;
-  text-decoration: underline;
 }
 
 .rgp-kpis {
@@ -1352,7 +1338,6 @@ body.screen-rgp .footer-inner { max-width: none; }
 .rgp-table tr.alt { background: #FAFCFE; }
 .rgp-table tr.selected { background: #EAF4FB; }
 .rgp-table tbody tr { cursor: pointer; }
-.rgp-table tbody tr:hover { background: #F3F8FC; }
 .rgp-actions { white-space: nowrap; }
 .rgp-empty {
   text-align: center;
@@ -1544,7 +1529,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
-.rgp-tab:hover { color: #1B6CA8; }
 .rgp-tab.active {
   color: #1B6CA8;
   border-bottom-color: #1B6CA8;
@@ -1667,7 +1651,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   cursor: pointer;
   flex: 0 0 auto;
 }
-.rgp-cadastro-close:hover { background: #E0E7EE; }
 .rgp-cadastro-body {
   padding: 26px 28px;
   background: #ffffff;

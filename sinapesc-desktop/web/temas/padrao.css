@@ -14,7 +14,6 @@
 .in-lembrete { display: flex; align-items: center; gap: 9px; padding: 8px 16px; background: #fff; border: 1px solid var(--border); font: inherit; font-size: 13px; color: var(--muted); text-align: left; cursor: pointer; }
 .in-lembrete b { font-size: 18px; color: var(--primary); }
 .in-lembrete.tem b { color: var(--danger); }
-.in-lembrete:hover { background: #F3F8FC; }
 
 .in-grupos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .in-grupo { display: contents; }
@@ -23,7 +22,6 @@
 .in-parte p { margin: 0 0 12px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .in-itens { display: flex; flex-wrap: wrap; gap: 8px; }
 .in-item { display: inline-flex; align-items: center; flex-direction: row-reverse; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: var(--primary-fg); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
-.in-item:hover { background: var(--accent-hover); }
 .in-n { margin-left: 7px; min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--danger); font: 700 11px/16px var(--font); color: #fff; text-align: center; }
 .in-n[hidden] { display: none; }
 @media (max-width: 800px) { .in-grupos { grid-template-columns: 1fr; } }

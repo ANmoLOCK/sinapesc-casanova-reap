@@ -30,6 +30,8 @@
 .in-grupo { display: contents; }
 .in-titulo { display: none; }
 .in-ic { width: 68px; height: 68px; border-radius: 17px; display: grid; place-items: center; background: #fff; box-shadow: 0 5px 14px rgba(4, 24, 44, .22); }
+.in-ic { transition: scale 160ms cubic-bezier(.2, 0, 0, 1); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .in-item:hover .in-ic { scale: 1.1; } .in-item:hover .ic { scale: 1; } } /* aqui cresce o quadradinho */
 .in-ic .ic { width: 34px; height: 34px; stroke-width: 1.5; }
 .in-nome { max-width: 112px; text-shadow: 0 1px 3px rgba(4, 24, 44, .55); }
 .in-relogio { display: block; text-align: right; }
