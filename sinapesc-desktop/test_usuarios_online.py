@@ -255,7 +255,7 @@ def test_proxy_consulta_sem_senha() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.17"' in theme
+    assert 'APP_VERSION = "2.1.0.18"' in theme
 
 
 if __name__ == "__main__":

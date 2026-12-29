@@ -144,7 +144,8 @@ def test_ui_hooks():
     js = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     fun = (ROOT / "web" / "js" / "consulta_rgp_funcoes.js").read_text(encoding="utf-8")
     api = (ROOT / "webapp" / "api.py").read_text(encoding="utf-8")
-    assert "rgp-editar-lote" in js
+    assert "data-rgp-corrigir" in js  # na faixa dos selecionados e na linha dos filtros
+    assert "window.SinapescMasks.formatCpfInput(" in fun  # sem isso a janela abria vazia
     assert "openEditarLoteModal" in fun
     assert "editar_lote_consulta_rgp" in api
     assert "editar_lote_batch" in (ROOT / "sheets" / "consulta_rgp_service.py").read_text(encoding="utf-8")

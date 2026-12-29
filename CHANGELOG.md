@@ -6,6 +6,21 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.18] — 2026-12-29 — Consulta RGP mais rápida e com tela nova
+
+**Tag:** [`v2.1.0.18`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.18)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.18/SinapescREAP-Windows-v2.1.0.18.zip
+
+- Consulta no MPA: a janela abre uma vez e atende um CPF depois do outro. Antes, abria e fechava a cada pescador
+- Cada consulta é guardada na hora num arquivo do computador e vai em grupos para a planilha. Sem internet ou com o programa fechado, o que já foi consultado não se perde
+- Antes de gravar, a fila lê a planilha de novo: não escreve na linha errada nem apaga o que outra pessoa mudou durante a consulta
+- A fila mostra quanto tempo falta
+- Tela da Consulta RGP: todos os filtros em um botão, ações dos selecionados em uma faixa que só aparece quando há alguém marcado, e só a lista rola
+- Corrigido: «Corrigir em lote» da Consulta RGP abria sem nenhuma linha
+- Ficha do pescador impressa: nome da presidente embaixo da assinatura, sem precisar preencher em Configurações
+
+---
+
 ## [v2.1.0.17] — 2026-12-29 — Declaração ao vivo e visual novo
 
 **Tag:** [`v2.1.0.17`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.17)  

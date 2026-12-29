@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.17 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.17/SinapescREAP-Windows-v2.1.0.17.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.18 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.18/SinapescREAP-Windows-v2.1.0.18.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,12 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.18
+
+- **Consulta RGP mais rápida**: a janela do MPA abre uma vez e atende todos os pescadores. Cada consulta é guardada na hora no computador e vai em grupos para a planilha, sem parar a fila.
+- **Consulta RGP com tela nova**: os filtros ficam em um botão só, e os números continuam no alto.
+- **Ficha impressa** com o nome da presidente embaixo da assinatura.
 
 ## Novidades da v2.1.0.17
 

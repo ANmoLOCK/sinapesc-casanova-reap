@@ -707,6 +707,7 @@
     if (screen !== "defeso_ficha" || state.screen !== "massa") state.fichaVoltaPara = "";
     else state.fichaVoltaPara = "massa";
     state.screen = screen;
+    state.consultaRgpMenu = "";
     document.body.dataset.tela = screen; // os temas mudam a tela inicial e o login por aqui
     $("#css-modulos").media = ["home", "login"].includes(screen) ? "not all" : "all"; // Rio e areia: só dentro das ferramentas
     if (["home", "login", "tarrafa"].includes(screen)) { state.tarrafaAlvo = null; tarrafaRetorno(null); }
@@ -4596,27 +4597,22 @@
     return tags.length ? `<div class="cruz-tags">${tags.join("")}</div>` : "";
   }
 
-  function rgpCruzOptionsHtml() {
-    return `<option value="">▾ REAP / Defeso</option>${RGP_CRUZ_FILTROS.map((f) =>
-      `<option value="${f.id}" ${state.consultaRgpCruz === f.id ? "selected" : ""} ${state.cruzamento[f.parte] ? "" : "disabled"}>${f.label}</option>`).join("")}`;
-  }
-
   function consultaRgpRowHtml(r, absIndex) {
+    const icone = window.SinapescIcone;
     return `
       <tr class="${r.id === state.consultaRgpSelectedId ? "selected" : ""} ${absIndex % 2 ? "alt" : ""}" data-id="${esc(r.id)}">
         <td class="rgp-check-col" data-stop="1">
           <input type="checkbox" class="rgp-row-check" data-id="${esc(r.id)}" ${state.consultaRgpSelectedIds[r.id] ? "checked" : ""} />
         </td>
-        <td class="rgp-td-nome">${cruzamentoTagsHtml(r)}${esc(r.nome_display || r.nome || "")}</td>
+        <td class="rgp-td-nome">${cruzamentoTagsHtml(r)}${esc(r.nome_display || r.nome || "")}${r.observacao ? `<small title="${esc(r.observacao)}">${esc(r.observacao)}</small>` : ""}</td>
         <td>${esc(r.cpf_formatado || r.cpf || "")}</td>
         <td>${esc(r.telefone || "—")}</td>
         <td><span class="rgp-badge ${esc(r.badge_class || "")}">${esc(r.situacao_rgp || "Não consultado")}</span></td>
         <td>${esc(r.ultima_consulta_em || "—")}</td>
-        <td class="rgp-obs">${esc(r.observacao || "—")}</td>
         <td class="rgp-actions" data-stop="1">
-          <button type="button" class="rgp-link" data-act="consultar" data-id="${esc(r.id)}">👁 Consultar</button>
-          <button type="button" class="rgp-link" data-act="editar" data-id="${esc(r.id)}">✎ Editar</button>
-          ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-link rgp-link-danger" data-act="excluir" data-id="${esc(r.id)}">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
+          <button type="button" class="rgp-link" data-act="consultar" data-id="${esc(r.id)}">Consultar</button>
+          <button type="button" class="rgp-link" data-act="editar" data-id="${esc(r.id)}">${icone("editar")}Editar</button>
+          ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-link rgp-link-danger" data-act="excluir" data-id="${esc(r.id)}">${icone("lixeira")}${window.SinapescExclusao.rotulo()}</button>` : ""}
         </td>
       </tr>`;
   }
@@ -4631,6 +4627,7 @@
       ck.addEventListener("click", (e) => e.stopPropagation());
       ck.addEventListener("change", () => {
         toggleSel(ck.dataset.id || "", !!ck.checked);
+        paintRgpSelecao();
       });
     });
     document.querySelectorAll(".rgp-table tbody tr[data-id]").forEach((tr) => {
@@ -4694,15 +4691,15 @@
     const start = (page - 1) * pageSize;
     const slice = filtered.slice(start, start + pageSize);
     const loadingHint = state.consultaRgpLoading && !state.consultaRgpLoaded
-      ? `<tr><td colspan="8" class="rgp-empty">Carregando planilha Consulta RGP…</td></tr>`
-      : `<tr><td colspan="8" class="rgp-empty">Nenhum registro. Use <strong>Cadastrar sócio</strong> ou <strong>Cadastro em lote</strong>.</td></tr>`;
+      ? `<tr><td colspan="7" class="rgp-empty">Carregando planilha Consulta RGP…</td></tr>`
+      : `<tr><td colspan="7" class="rgp-empty">Nenhum registro. Use <strong>Cadastrar sócio</strong> ou <strong>Cadastro em lote</strong>.</td></tr>`;
     tbody.innerHTML = slice.length
       ? slice.map((r, i) => consultaRgpRowHtml(r, start + i)).join("")
       : loadingHint;
 
     const footer = document.querySelector(".rgp-footer span");
     if (footer) {
-      footer.textContent = `Exibindo ${filtered.length ? start + 1 : 0} a ${Math.min(start + pageSize, filtered.length)} de ${fmtBrNum(filtered.length)} registros`;
+      footer.textContent = `${filtered.length ? start + 1 : 0} a ${Math.min(start + pageSize, filtered.length)} de ${fmtBrNum(filtered.length)} registros`;
     }
     const pagerLabel = document.querySelector(".rgp-pager span");
     if (pagerLabel) pagerLabel.textContent = `${page}/${pages}`;
@@ -4710,12 +4707,51 @@
     const next = document.getElementById("rgp-next");
     if (prev) prev.disabled = page <= 1;
     if (next) next.disabled = page >= pages;
-    const meta = document.querySelector(".rgp-action-bar .page-meta");
-    if (meta) {
-      const selCount = selectedConsultaIds().length;
-      meta.textContent = selCount ? `${selCount} selecionado(s)` : "Registro Geral da Atividade Pesqueira";
-    }
+    document.querySelectorAll("[data-rgp-quantos]").forEach((x) => { x.textContent = fmtBrNum(filtered.length); });
+    paintRgpSelecao();
     return bindConsultaRgpTableRowEvents(slice);
+  }
+
+  /** A faixa do que dá para fazer com quem está marcado. Sem ninguém marcado, ela some. */
+  function paintRgpSelecao() {
+    const n = selectedConsultaIds().length;
+    const faixa = $("#rgp-selecao");
+    if (!faixa) return;
+    faixa.hidden = !n;
+    faixa.querySelector("b").textContent = `${n} selecionado${n === 1 ? "" : "s"}`;
+    const marcas = [...document.querySelectorAll(".rgp-row-check")];
+    $("#rgp-check-all").checked = marcas.length > 0 && marcas.every((c) => c.checked);
+  }
+
+  /** Abre um menu da Consulta RGP e fecha os outros. "" = fecha todos. */
+  function abrirRgpMenu(id) {
+    state.consultaRgpMenu = id;
+    document.querySelectorAll("[data-rgp-menu]").forEach((b) => {
+      const aberto = b.dataset.rgpMenu === id;
+      b.setAttribute("aria-expanded", String(aberto));
+      b.nextElementSibling.hidden = !aberto;
+    });
+  }
+  document.addEventListener("click", (e) => {
+    // composedPath: o clique pode ter redesenhado a tela, e o botão clicado já não estar nela
+    if (state.consultaRgpMenu && !e.composedPath().some((x) => x.classList?.contains("rgp-menu"))) abrirRgpMenu("");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !state.consultaRgpMenu) return;
+    const botao = document.querySelector(`[data-rgp-menu="${state.consultaRgpMenu}"]`);
+    abrirRgpMenu("");
+    botao?.focus();
+  });
+
+  /** Os três filtros, para o painel e para a linha «Mostrando…». */
+  function rgpFiltros() {
+    const semCruz = !state.cruzamento.reap && !state.cruzamento.defeso;
+    return [
+      { campo: "consultaRgpFiltro", nome: "Situação", todos: "Todas", opcoes: RGP_CHIP_SITUACOES.map((x) => ({ id: x, label: x })) },
+      { campo: "consultaRgpPeriodo", nome: "Última consulta", todos: "Todas", opcoes: RGP_CHIP_PERIODOS },
+      { campo: "consultaRgpCruz", nome: "REAP e Defeso", todos: "Todos", aviso: semCruz ? "Clique em Sincronizar para usar estes." : "",
+        opcoes: RGP_CRUZ_FILTROS.map((x) => ({ ...x, falta: !state.cruzamento[x.parte] })) },
+    ];
   }
 
   let _rgpSearchRepaintTimer = null;
@@ -5181,37 +5217,37 @@
     const page = state.consultaRgpPage || 1;
     const start = (page - 1) * pageSize;
     const slice = filtered.slice(start, start + pageSize);
-    const situacoesFiltro = RGP_CHIP_SITUACOES;
+    const icone = window.SinapescIcone;
+    const filtros = rgpFiltros();
+    const ligados = filtros.filter((f) => state[f.campo]);
     const loadingHint = state.consultaRgpLoading && !state.consultaRgpLoaded
-      ? `<tr><td colspan="8" class="rgp-empty">Carregando planilha Consulta RGP…</td></tr>`
-      : `<tr><td colspan="8" class="rgp-empty">Nenhum registro. Use <strong>Cadastrar sócio</strong> ou <strong>Cadastro em lote</strong>.</td></tr>`;
+      ? `<tr><td colspan="7" class="rgp-empty">Carregando planilha Consulta RGP…</td></tr>`
+      : `<tr><td colspan="7" class="rgp-empty">Nenhum registro. Use <strong>Cadastrar sócio</strong> ou <strong>Cadastro em lote</strong>.</td></tr>`;
     const modTab = state.consultaRgpModTab || "consulta";
-    const selCount = selectedConsultaIds().length;
+
+    const topo = (botoes) => `
+          <div class="rgp-topo">
+            <h1 class="page-title">Consulta RGP</h1>${ajuda("rgp")}
+            <div class="rgp-mod-tabs" role="tablist">
+              ${[["consulta", "Consulta"], ["auditoria", "Auditoria"]].map(([id, nome]) => `
+              <button type="button" role="tab" class="rgp-mod-tab ${modTab === id ? "active" : ""}" aria-selected="${modTab === id}" data-rgp-tab="${id}">${nome}</button>`).join("")}
+            </div>
+            <div class="rgp-action-buttons">${botoes}</div>
+          </div>`;
 
     if (modTab === "auditoria") {
       setPage(`
         <div class="rgp-shell">
-          <div class="rgp-mod-tabs" role="tablist">
-            <button type="button" class="rgp-mod-tab" data-rgp-tab="consulta">Consulta</button>
-            <button type="button" class="rgp-mod-tab active" data-rgp-tab="auditoria">Auditoria</button>
-          </div>
-          <div class="rgp-action-bar">
-            <div class="rgp-action-spacer">
-              <span class="page-title" style="font-size:18px">Auditoria — Consulta RGP</span>
-              <span class="page-meta" id="rgp-aud-hint">Carregando…</span>
-            </div>
-            <div class="rgp-action-buttons">
-              <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-aud-refresh">Atualizar</button>
-            </div>
-          </div>
+          ${topo('<button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-aud-refresh">Atualizar</button>')}
           <div class="rgp-body-scroll">
-            <div class="toolbar" style="padding:8px 20px">
-              <input type="search" id="rgp-aud-search" placeholder="Buscar na auditoria…" style="flex:0 1 220px;padding:6px 8px;border:1px solid var(--border)" />
+            <div class="toolbar">
+              <input type="search" id="rgp-aud-search" placeholder="Buscar na auditoria…" />
               <label class="filter-wrap">Usuário
                 <select id="rgp-aud-user">
                   <option value="">Todos</option>
                 </select>
               </label>
+              <span class="page-meta" id="rgp-aud-hint">Carregando…</span>
             </div>
             <div class="rgp-audit-list" id="rgp-aud-list"></div>
           </div>
@@ -5233,28 +5269,11 @@
 
     setPage(`
       <div class="rgp-shell">
-        <div class="rgp-mod-tabs" role="tablist">
-          <button type="button" class="rgp-mod-tab active" data-rgp-tab="consulta">Consulta</button>
-          <button type="button" class="rgp-mod-tab" data-rgp-tab="auditoria">Auditoria</button>
-        </div>
-
-        <div class="rgp-action-bar">
-          <div class="rgp-action-spacer">
-            <span class="page-title" style="font-size:18px">Consulta RGP</span>${ajuda("rgp")}
-            <span class="page-meta">${selCount ? `${selCount} selecionado(s)` : "Registro Geral da Atividade Pesqueira"}</span>
-          </div>
-          <div class="rgp-action-buttons">
-            <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-lote">⇪ Cadastro em lote</button>
-            <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-editar-lote" title="Editar nome, CPF, telefone, município, observação e senha Gov.br">✎ Corrigir em lote</button>
-            ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-excluir-sel" title="Só os selecionados">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
-            <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-consulta-sel">Consultar selecionados</button>
-            <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-consulta-todos">Consultar todos</button>
-            ${(window.SinapescRgpFuncoes && window.SinapescRgpFuncoes.toolbarButtonsHtml)
-              ? window.SinapescRgpFuncoes.toolbarButtonsHtml()
-              : ""}
-            <button type="button" class="rgp-btn rgp-btn-primary" id="rgp-cadastrar">＋ Cadastrar sócio</button>
-          </div>
-        </div>
+        ${topo(`
+          <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-lote">${icone("enviar")}Cadastro em lote</button>
+          <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-relatorio-geral" title="Relatório HTML com filtros, seleção e colunas">${icone("folha")}Relatório</button>
+          <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-exportar">${icone("baixar")}Exportar</button>
+          <button type="button" class="rgp-btn rgp-btn-primary" id="rgp-cadastrar">${icone("mais")}Cadastrar sócio</button>`)}
 
         <div class="rgp-body-scroll">
           <div class="rgp-kpis">
@@ -5296,43 +5315,43 @@
             <div class="rgp-table-wrap">
               <div class="rgp-toolbar">
                 <div class="rgp-search-wrap">
-                  <span class="rgp-search-ico">⌕</span>
-                  <input type="search" id="rgp-search" placeholder="Buscar por nome, CPF ou telefone…" value="${esc(state.consultaRgpSearch)}" />
+                  <span class="rgp-search-ico">${icone("busca")}</span>
+                  <input type="search" id="rgp-search" placeholder="Buscar por nome, CPF ou telefone" value="${esc(state.consultaRgpSearch)}" />
                 </div>
-                <div class="rgp-filtro-wrap">
-                  <select id="rgp-filtro" class="rgp-filtro-select" aria-label="Filtros">
-                    <option value="">▾ Situação</option>
-                    ${situacoesFiltro.map((s) => `<option value="${esc(s)}" ${s === state.consultaRgpFiltro ? "selected" : ""}>${esc(s)}</option>`).join("")}
-                  </select>
+                <div class="rgp-menu">
+                  <button type="button" class="rgp-btn rgp-btn-ghost ${ligados.length ? "ligado" : ""}" data-rgp-menu="filtros" aria-expanded="false">${icone("filtros")}Filtros${ligados.length ? `<b>${ligados.length}</b>` : ""}</button>
+                  <div class="rgp-painel" hidden>
+                    ${filtros.map((f) => `
+                    <fieldset><legend>${f.nome}</legend>
+                      ${[{ id: "", label: f.todos }, ...f.opcoes].map((o) => `
+                      <button type="button" class="rgp-chip ${(state[f.campo] || "") === o.id ? "active" : ""}" aria-pressed="${(state[f.campo] || "") === o.id}" data-rgp-filtro="${f.campo}" data-valor="${esc(o.id)}" ${o.falta ? "disabled" : ""}>${esc(o.label)}</button>`).join("")}
+                      ${f.aviso ? `<small>${f.aviso}</small>` : ""}
+                    </fieldset>`).join("")}
+                    <div class="rgp-painel-pe">
+                      <button type="button" class="rgp-link" data-rgp-limpar>Limpar filtros</button>
+                      <button type="button" class="rgp-btn rgp-btn-primary" id="rgp-ver"><span>Ver <span data-rgp-quantos>${fmtBrNum(filtered.length)}</span> pessoa(s)</span></button>
+                    </div>
+                  </div>
                 </div>
-                <div class="rgp-filtro-wrap">
-                  <select id="rgp-periodo" class="rgp-filtro-select" aria-label="Consulta">
-                    <option value="">▾ Consulta</option>
-                    ${RGP_CHIP_PERIODOS.map((p) => `
-                      <option value="${esc(p.id)}" ${state.consultaRgpPeriodo === p.id ? "selected" : ""}>${esc(p.label)}</option>
-                    `).join("")}
-                  </select>
+                ${podeModulo("consulta_rgp") ? `<button type="button" class="rgp-btn rgp-btn-ghost" data-sync-planilhas title="Compara Consulta RGP, REAP e Defeso pelo CPF. Não altera nenhuma planilha."></button>` : ""}
+                <div class="rgp-menu">
+                  <button type="button" class="rgp-btn rgp-btn-ghost" data-rgp-menu="mpa" aria-expanded="false">Consultar no MPA${icone("abrir")}</button>
+                  <div class="rgp-lista" hidden>
+                    <button type="button" id="rgp-consulta-todos">Consultar todos</button>
+                    <button type="button" id="rgp-vencidos" title="Não consultado ou consulta antiga">Só os vencidos</button>
+                  </div>
                 </div>
-                <div class="rgp-filtro-wrap">
-                  <select id="rgp-cruz" class="rgp-filtro-select" aria-label="REAP e Defeso">${rgpCruzOptionsHtml()}</select>
-                </div>
-                ${syncBotaoHtml("rgp-btn rgp-btn-ghost")}
-                <button type="button" class="rgp-link" id="rgp-clear">Limpar filtros</button>
-                <button type="button" class="rgp-link" id="rgp-sel-page">Selecionar página</button>
-                <button type="button" class="rgp-link" id="rgp-sel-clear">Limpar seleção</button>
-                ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-link rgp-link-danger" id="rgp-excluir-sel-2">${window.SinapescExclusao.rotulo()} (selecionados)</button>` : ""}
               </div>
-              <div class="rgp-chips" role="group" aria-label="Verificação de consulta">
-                <button type="button" class="rgp-chip ${!state.consultaRgpPeriodo ? "active" : ""}" data-periodo="">Todas as consultas</button>
-                ${RGP_CHIP_PERIODOS.map((p) => `
-                  <button type="button" class="rgp-chip ${state.consultaRgpPeriodo === p.id ? "active" : ""}" data-periodo="${esc(p.id)}">${esc(p.label)}</button>
-                `).join("")}
-              </div>
-              <div class="rgp-chips" role="group" aria-label="Filtros de situação">
-                <button type="button" class="rgp-chip ${!state.consultaRgpFiltro ? "active" : ""}" data-chip="">Todas situações</button>
-                ${RGP_CHIP_SITUACOES.map((s) => `
-                  <button type="button" class="rgp-chip ${state.consultaRgpFiltro === s ? "active" : ""}" data-chip="${esc(s)}">${esc(s)}</button>
-                `).join("")}
+              ${ligados.length ? `<div class="rgp-ligados"><span>Mostrando <span data-rgp-quantos>${fmtBrNum(filtered.length)}</span> pessoa(s)</span>
+                ${ligados.map((f) => `<button type="button" class="rgp-ligado" data-rgp-filtro="${f.campo}" data-valor="" title="Tirar este filtro">${esc(f.opcoes.find((o) => o.id === state[f.campo])?.label || state[f.campo])}${icone("fechar")}</button>`).join("")}
+                <button type="button" class="rgp-link" data-rgp-limpar>Limpar filtros</button>
+                <button type="button" class="rgp-link" data-rgp-corrigir>Corrigir estes em lote</button></div>` : ""}
+              <div class="rgp-selecao" id="rgp-selecao" role="status" hidden>
+                <b></b>
+                <button type="button" class="rgp-btn" id="rgp-consulta-sel">Consultar</button>
+                <button type="button" class="rgp-btn" data-rgp-corrigir title="Editar nome, CPF, telefone, município, observação e senha Gov.br">${icone("editar")}Corrigir em lote</button>
+                ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-btn rgp-btn-danger" id="rgp-excluir-sel">${icone("lixeira")}${window.SinapescExclusao.rotulo()}</button>` : ""}
+                <button type="button" class="rgp-link" id="rgp-sel-clear">${icone("fechar")}Limpar seleção</button>
               </div>
               <div class="rgp-table-scroll">
                 <table class="rgp-table">
@@ -5340,7 +5359,7 @@
                     <tr>
                       <th class="rgp-check-col"><input type="checkbox" id="rgp-check-all" title="Selecionar página" /></th>
                       <th>Nome</th><th>CPF</th><th>Telefone</th>
-                      <th>Situação RGP</th><th>Última consulta</th><th>Observação</th><th>Ações</th>
+                      <th>Situação RGP</th><th>Última consulta</th><th aria-label="Ações"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5349,8 +5368,8 @@
                 </table>
               </div>
               <div class="rgp-footer">
-                <span>Exibindo ${filtered.length ? start + 1 : 0} a ${Math.min(start + pageSize, filtered.length)} de ${fmtBrNum(filtered.length)} registros</span>
-                <label class="rgp-pagesize-label">Registros por página
+                <span>${filtered.length ? start + 1 : 0} a ${Math.min(start + pageSize, filtered.length)} de ${fmtBrNum(filtered.length)} registros</span>
+                <label class="rgp-pagesize-label">Por página
                   <select id="rgp-pagesize">
                     ${[10, 20, 50, 100].map((n) => `<option value="${n}" ${n === pageSize ? "selected" : ""}>${n}</option>`).join("")}
                   </select>
@@ -5376,7 +5395,7 @@
       });
     });
     $("#rgp-lote")?.addEventListener("click", () => openConsultaLoteModal());
-    $("#rgp-editar-lote")?.addEventListener("click", () => {
+    const corrigirEmLote = () => {
       if (window.SinapescRgpFuncoes && window.SinapescRgpFuncoes.openEditarLoteModal) {
         window.SinapescRgpFuncoes.openEditarLoteModal({
           selectedIds: selectedConsultaIds(),
@@ -5388,7 +5407,8 @@
       } else {
         toast("Módulo de correção em lote indisponível.");
       }
-    });
+    };
+    document.querySelectorAll("[data-rgp-corrigir]").forEach((b) => b.addEventListener("click", corrigirEmLote));
     $("#rgp-consulta-sel")?.addEventListener("click", () => openConsultaAutomaticaModal({ todos: false, ids: selectedConsultaIds() }));
     $("#rgp-consulta-todos")?.addEventListener("click", () => openConsultaAutomaticaModal({ todos: true }));
     if (window.SinapescRgpFuncoes && window.SinapescRgpFuncoes.bindToolbar) {
@@ -5396,44 +5416,29 @@
     }
     $("#rgp-cadastrar")?.addEventListener("click", () => openConsultaSocioModal());
     $("#rgp-excluir-sel")?.addEventListener("click", () => excluirConsultaRgpSelecionados());
-    $("#rgp-excluir-sel-2")?.addEventListener("click", () => excluirConsultaRgpSelecionados());
     // Busca: atualiza só o tbody (não recria o input — bug «1 letra por vez»).
     $("#rgp-search")?.addEventListener("input", (e) => {
       state.consultaRgpSearch = e.target.value;
       state.consultaRgpPage = 1;
       scheduleConsultaRgpSearchRepaint();
     });
-    const setFiltro = (val) => {
-      state.consultaRgpFiltro = val || "";
+    document.querySelectorAll("[data-rgp-menu]").forEach((b) => {
+      b.addEventListener("click", () => abrirRgpMenu(state.consultaRgpMenu === b.dataset.rgpMenu ? "" : b.dataset.rgpMenu));
+    });
+    document.querySelectorAll(".rgp-lista button").forEach((b) => b.addEventListener("click", () => abrirRgpMenu("")));
+    $("#rgp-ver")?.addEventListener("click", () => abrirRgpMenu(""));
+    document.querySelectorAll("[data-rgp-filtro]").forEach((b) => b.addEventListener("click", () => {
+      state[b.dataset.rgpFiltro] = b.dataset.valor;
+      state.consultaRgpPage = 1;
+      renderConsultaRgp(); // o painel continua aberto (state.consultaRgpMenu)
+      document.querySelector(`.rgp-painel [data-rgp-filtro="${b.dataset.rgpFiltro}"].active`)?.focus();
+    }));
+    document.querySelectorAll("[data-rgp-limpar]").forEach((b) => b.addEventListener("click", () => {
+      rgpFiltros().forEach((f) => { state[f.campo] = ""; });
       state.consultaRgpPage = 1;
       renderConsultaRgp();
-    };
-    const setPeriodo = (val) => {
-      state.consultaRgpPeriodo = val || "";
-      state.consultaRgpPage = 1;
-      renderConsultaRgp();
-    };
-    $("#rgp-cruz")?.addEventListener("change", (e) => {
-      state.consultaRgpCruz = e.target.value || "";
-      state.consultaRgpPage = 1;
-      renderConsultaRgp();
-    });
-    $("#rgp-filtro")?.addEventListener("change", (e) => setFiltro(e.target.value || ""));
-    $("#rgp-periodo")?.addEventListener("change", (e) => setPeriodo(e.target.value || ""));
-    document.querySelectorAll(".rgp-chip[data-chip]").forEach((chip) => {
-      chip.addEventListener("click", () => setFiltro(chip.dataset.chip || ""));
-    });
-    document.querySelectorAll(".rgp-chip[data-periodo]").forEach((chip) => {
-      chip.addEventListener("click", () => setPeriodo(chip.dataset.periodo || ""));
-    });
-    $("#rgp-clear")?.addEventListener("click", () => {
-      state.consultaRgpSearch = "";
-      state.consultaRgpFiltro = "";
-      state.consultaRgpPeriodo = "";
-      state.consultaRgpCruz = "";
-      state.consultaRgpPage = 1;
-      renderConsultaRgp();
-    });
+    }));
+    abrirRgpMenu(state.consultaRgpMenu || "");
     $("#rgp-pagesize")?.addEventListener("change", (e) => {
       state.consultaRgpPageSize = Number(e.target.value) || 20;
       state.consultaRgpPage = 1;
@@ -5462,20 +5467,11 @@
       });
       paintConsultaRgpTableBody();
     });
-    $("#rgp-sel-page")?.addEventListener("click", () => {
-      const filtered = filtrarConsultaRgp();
-      const pageSize = state.consultaRgpPageSize || 20;
-      const page = state.consultaRgpPage || 1;
-      const start = (page - 1) * pageSize;
-      filtered.slice(start, start + pageSize).forEach((r) => {
-        state.consultaRgpSelectedIds[r.id] = true;
-      });
-      paintConsultaRgpTableBody();
-    });
     $("#rgp-sel-clear")?.addEventListener("click", () => {
       state.consultaRgpSelectedIds = {};
       paintConsultaRgpTableBody();
     });
+    paintRgpSelecao();
   }
 
   function paintConsultaAuditoria() {
@@ -5977,9 +5973,9 @@
         if (state.reapFora) renderAdminList();
       }
       if (state.screen === "consulta_rgp" && document.querySelector(".rgp-table")) {
-        const sel = $("#rgp-cruz");
-        if (sel) sel.innerHTML = rgpCruzOptionsHtml();
-        paintConsultaRgpTableBody();
+        const digitando = document.activeElement?.id === "rgp-search" && document.activeElement.selectionStart;
+        renderConsultaRgp(); // libera os filtros de REAP e Defeso
+        if (typeof digitando === "number") { $("#rgp-search").focus(); $("#rgp-search").setSelectionRange(digitando, digitando); }
       }
     });
     AppEvents.on("auditoria_falhou", (p) => toast(p.msg, 8000));

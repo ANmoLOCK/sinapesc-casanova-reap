@@ -544,7 +544,7 @@
       row.dataset.id = r.id;
       row.innerHTML = `
         <input class="el-nome" value="${esc(formatNome(r.nome || ""))}" placeholder="Nome" />
-        <input class="el-cpf" value="${esc(formatCpfInput(r.cpf_formatado || r.cpf || ""))}" placeholder="000.000.000-00" maxlength="14" />
+        <input class="el-cpf" value="${esc(window.SinapescMasks.formatCpfInput(r.cpf_formatado || r.cpf || ""))}" placeholder="000.000.000-00" maxlength="14" />
         <input class="el-mun" value="${esc(r.municipio || "")}" placeholder="Município" />
         <input class="el-tel" value="${esc(r.telefone || "")}" placeholder="Número" />
         <input class="el-obs" value="${esc(r.observacao || "")}" placeholder="Observação" />
@@ -610,14 +610,6 @@
     (alertas || []).slice(0, 5).forEach((a) => {
       if (a.mensagem) toast(a.mensagem, 7000);
     });
-  }
-
-  function toolbarButtonsHtml() {
-    return `
-      <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-vencidos" title="Não consultado ou consulta antiga">↻ Vencidos</button>
-      <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-relatorio-geral" title="Relatório HTML com filtros, seleção e colunas">☰ Relatório HTML</button>
-      <button type="button" class="rgp-btn rgp-btn-ghost" id="rgp-exportar">⇩ Exportar</button>
-    `;
   }
 
   function bindToolbar() {
@@ -692,7 +684,6 @@
     openRelatorioGeral,
     openRelatorioHtmlModal,
     openEditarLoteModal,
-    toolbarButtonsHtml,
     bindToolbar,
     wireFuncoesEvents,
     markAlertaRows,
