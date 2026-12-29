@@ -6,6 +6,18 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.24] — 2026-12-29 — Assinatura do pescador inteira e cadastro no REAP preenchido
+
+**Tag:** [`v2.1.0.24`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.24)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.24/SinapescREAP-Windows-v2.1.0.24.zip
+
+- Assinatura do pescador: a captura foi refeita. Separa a caneta azul do que é impresso em preto, endireita a folha, tira a linha de assinar e emenda o risco onde ele cruza a linha. Antes, perdia letras e pegava pedaço da data
+- As assinaturas já guardadas aparecem sem a linha e com o traço firme. Letra que faltou na captura antiga só volta escaneando de novo
+- Ficha: o nome embaixo da assinatura não sai mais riscado
+- Ficha: pescador que não está no REAP ganha o botão «Cadastrar no REAP», com nome, CPF e telefone já preenchidos. O município não é puxado
+
+---
+
 ## [v2.1.0.23] — 2026-12-29 — Data do RGP vem na consulta do MPA
 
 **Tag:** [`v2.1.0.23`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.23)  

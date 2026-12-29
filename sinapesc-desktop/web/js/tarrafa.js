@@ -225,7 +225,7 @@
         titulo: "Abrir REAP", modulo: "reap", falhou: falhou("Abrir REAP"),
         tag: reap ? etiqueta(reap.em_dia ? "ok" : "aviso", reap.em_dia ? "em dia" : "pendente") : etiqueta("neutro", "não cadastrado"),
         corpo: reap ? `${barraMeses(reap.obrigatorios, reap.obrigatorios.filter((m) => reap.meses[m]))}${kv(`Meses de ${reap.ano}`, `${reap.feitos} de ${reap.obrigatorios.length}`)}${reap.faltam.length ? kv("Faltam", reap.faltam.join(", ")) : ""}` : "<p>Ainda não está no REAP.</p>",
-        editar: reap && pode.editar ? "Editar cadastro" : "",
+        editar: reap && pode.editar ? "Editar cadastro" : "", abrir: !reap && pode.cadastrar ? "+ Cadastrar no REAP" : "",
       }),
       cartao({
         titulo: "Consulta RGP", modulo: "consulta_rgp", falhou: falhou("Consulta RGP"),

@@ -245,7 +245,7 @@
     state.podeExcluirDireto = !!data.pode_excluir_direto || state.papel === "admin";
     state.podeSolicitar = !!data.pode_solicitar || state.papel === "admin";
     window.SinapescTermos?.permitir(!!data.pode_termos);
-    window.sinapescPode = { editar: state.podeEditar, escrever: state.podeEscrever, excluir: state.podeExcluirDireto, pedirExclusao: state.podePedirExclusao };
+    window.sinapescPode = { cadastrar: state.podeCadastrar, editar: state.podeEditar, escrever: state.podeEscrever, excluir: state.podeExcluirDireto, pedirExclusao: state.podePedirExclusao };
   }
 
   const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
@@ -324,9 +324,10 @@
     const alvo = state.tarrafaAlvo;
     if (!alvo || alvo.modulo !== modulo) return;
     state.tarrafaAlvo = null;
-    if (modulo === "reap" && alvo.editar) {
+    if (modulo === "reap") {
       const p = state.pessoas.find((x) => chaveCpf(x.cpf_raw || x.cpf) === alvo.cpf);
-      if (p) openPessoaModal(p);
+      if (!p) cadastrarNoReap();
+      else if (alvo.editar) openPessoaModal(p);
     } else if (modulo === "consulta_rgp") {
       const reg = state.consultaRgpItens.find((x) => chaveCpf(x.cpf) === alvo.cpf);
       if (!reg) cadastrarDaFicha();
@@ -346,6 +347,14 @@
       nome: f.nome, cpf: f.cpf, cpf_formatado: f.cpf_formatado, telefone: f.telefone, municipio: f.municipio,
       email: f.clone_rgp?.email, uf: f.clone_rgp?.uf, de: f.clone_rgp?.de || [],
     });
+  }
+
+  /** O mesmo para o REAP. O município fica para a pessoa preencher: o do Defeso pode ser outro. */
+  function cadastrarNoReap() {
+    if (!state.podeCadastrar) { toast("Este pescador ainda não está no REAP.", 5200); return; }
+    const f = state.tarrafaFicha;
+    const de = [f.rgp && "Consulta RGP", f.defeso && "Defeso Fácil"].filter(Boolean);
+    openPessoaModal(null, { nome: f.nome, cpf: f.cpf_formatado, telefone: f.telefone, de });
   }
 
   function podeModulo(mod) {
@@ -1311,7 +1320,9 @@
     $("#admin-refresh").addEventListener("click", () => loadPessoas(true));
     $("#admin-new")?.addEventListener("click", () => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
-      openPessoaModal();
+      const f = state.tarrafaFicha;
+      if (f && !state.pessoas.some((x) => chaveCpf(x.cpf_raw || x.cpf) === f.cpf)) cadastrarNoReap();
+      else openPessoaModal();
     });
     $("#admin-lote")?.addEventListener("click", () => {
       if (!state.podeCadastrar) { toast("Sem permissão para cadastrar."); return; }
@@ -1655,6 +1666,7 @@
     const backdrop = createModal(`
       <div class="modal-head">${isEdit ? "Editar sócio" : "Novo sócio"}</div>
       <div class="modal-body">
+        ${ini?.de?.length ? `<p class="page-sub" style="margin:0 0 6px">Dados puxados: ${esc(ini.de.join(" e "))}. Falta o município.</p>` : ""}
         <label>Nome completo</label>
         <input id="m-nome" value="${esc(formatNome(ini?.nome || ""))}" />
         <label>CPF</label>
@@ -1671,6 +1683,7 @@
     `);
     bindNomeMask(backdrop.querySelector("#m-nome"));
     bindCpfMask(backdrop.querySelector("#m-cpf"));
+    if (ini?.de) backdrop.querySelector("#m-mun").focus();
     backdrop.querySelector("#m-save").addEventListener("click", async () => {
       const cpfDigits = (window.SinapescMasks?.onlyDigits
         || ((v, max) => String(v || "").replace(/\D/g, "").slice(0, max || 11)))(

@@ -183,6 +183,15 @@ class CanetaAzulNaLinhaPreta(unittest.TestCase):
                 meio = ((alfa > 40) & (alfa < 215)).sum() / (alfa > 40).sum()
                 self.assertLess(meio, 0.3)  # borda firme, sem borrão
 
+    def test_escaneada_pequena(self) -> None:
+        img = self.folha()
+        k = 0.45
+        tinta = a.recortar(img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS), tuple(v * k for v in self.TITULO))
+        w, h = Image.open(io.BytesIO(tinta)).size
+        xs, ys = zip(*self.risco)
+        self.assertAlmostEqual(w / h, (max(xs) - min(xs) + 6) / (max(ys) - min(ys) + 6), delta=2.0)
+        self.assertGreater(w, 900)  # sai grande, para imprimir firme
+
     def test_sem_assinatura(self) -> None:
         for torto in (0.0, 1.1):
             self.assertIsNone(a.recortar(self.folha(torto=torto, assinada=False), self.TITULO))

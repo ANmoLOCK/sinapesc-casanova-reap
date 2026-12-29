@@ -260,7 +260,7 @@ def montar_html(
     def linha_de_assinar(imagem: Optional[Tuple[str, int, int]], nome: str, papel: str) -> str:
         tinta = f"<img src='{html.escape(imagem[0])}' width='{imagem[1]}' height='{imagem[2]}'/>" if imagem else "&#160;"
         nome = f"{html.escape(nome)}<br/>" if nome.strip() else ""
-        return f"<p class='c{'' if imagem else ' esp'}'>{tinta}</p><p class='c'>______________________________________<br/>{nome}{papel}</p>"
+        return f"<p class='c{' tinta' if imagem else ' esp'}'>{tinta}</p><p class='c'>{'_' * 50}<br/>{nome}{papel}</p>"
 
     assinam = []
     if "assinatura" in secoes or "rubrica" in secoes:
@@ -279,7 +279,7 @@ def montar_html(
       h2 {{ font-size: 12px; margin: 14px 0 4px 0; border-bottom: 1px solid #333; }}
       p {{ margin: 3px 0; }}
       .sub {{ text-align: center; color: #444; font-size: 10px; margin: 0 0 6px 0; }}
-      .c {{ text-align: center; }} .peq {{ font-size: 10px; }} .esp {{ font-size: 30px; }} .esp2 {{ font-size: 14px; }}
+      .c {{ text-align: center; }} .peq {{ font-size: 10px; }} .esp {{ font-size: 30px; }} .tinta {{ margin: 0 0 -9px 0; }} .esp2 {{ font-size: 14px; }}
       table {{ border-collapse: collapse; width: 100%; }}
       td {{ border: 1px solid #888; padding: 4px 6px; }}
       td.s {{ border: none; vertical-align: bottom; }}
@@ -305,7 +305,7 @@ def nome_arquivo(nome: str, ext: str) -> str:
     return f"ficha-{slug}-{datetime.now():%Y%m%d_%H%M%S}.{ext}"
 
 
-def medir(png: bytes, larg: int = 170, alt: int = 56) -> Tuple[int, int]:
+def medir(png: bytes, larg: int = 178, alt: int = 56) -> Tuple[int, int]:
     """Largura e altura da assinatura no papel."""
     import io
 

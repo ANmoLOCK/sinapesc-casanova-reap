@@ -23,6 +23,7 @@ ARQUIVO = "assinatura.png"
 TITULO = "ASSINATURA DO PESCADOR PROFISSIONAL"
 _IMPRESSO = {"LOCAL", "DATA", "DE", "ASSINATURA", "DO", "PESCADOR", "PROFISSIONAL", "PRESIDENTE", "OU", "RESPONSAVEL", "PELA", "ENTIDADE", "LOCALDATA"}
 MARCA = "a-limpo-2"  # dentro do PNG: esta já saiu sem a linha e com o traço firme
+_LETRA = 40.0  # altura do título, em pontos, com que o recorte trabalha
 _LADO = 3300  # A4 em 280 dpi: letra de caneta não precisa de mais
 Caixa = Tuple[float, float, float, float]
 
@@ -283,6 +284,14 @@ def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> O
     esq, topo = max(0, int(x0 - 1.1 * larg)), max(0, int(y0 - 11 * alt))
     dir_, base = min(img.width, int(x1 + 0.9 * larg)), min(img.height, int(y1 + 2.5 * alt))
     cor = img.crop((esq, topo, dir_, base))
+    if alt < 0.8 * _LETRA:  # escaneada pequena: com mais pontos, a linha e a letra se separam melhor
+        k = min(3.0, _LETRA / alt)
+        maior = cor.resize((round(cor.width * k), round(cor.height * k)), Image.LANCZOS)
+
+        def levar(q: Caixa) -> Caixa:
+            return (q[0] - esq) * k, (q[1] - topo) * k, (q[2] - esq) * k, (q[3] - topo) * k
+
+        return recortar(maior, levar(titulo), [[ld.Palavra(p.texto, *levar((p.x0, p.y0, p.x1, p.y1))) for p in li] for li in linhas])
 
     # endireita pela linha impressa; as palavras lidas giram junto
     escuro0, colorido0, _ = _medir_tinta(cor)
@@ -324,8 +333,10 @@ def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> O
         forca = _emendar_na_linha(forca, preto, linha, alt)
     forca = _sem_linha(forca)
     fica = _so_assinatura(forca, linha, alt)
-    if not t.colorida:  # sujeira impressa perto da data
+    if not t.colorida:  # sujeira impressa perto da data e topo das letras do título
         for y, x in _pedacos(forca > 0.22):
+            if y.min() > ty - 0.45 * alt and tx0 - alt < x.mean() < tx1 + alt:
+                fica[y, x] = False
             if y.min() < teto + 0.5 * alt and y.max() < linha - 1.7 * alt and np.ptp(y) < 1.4 * alt:
                 fica[y, x] = False
     ys, xs = np.nonzero(fica & (forca > 0.35))
@@ -396,6 +407,9 @@ def recortar_a_mao(img: Any, caixa: Caixa) -> Optional[bytes]:
     if x1 - x0 < 0.01 or y1 - y0 < 0.005:
         return None
     cor = img.crop((round(x0 * img.width), round(y0 * img.height), round(x1 * img.width), round(y1 * img.height)))
+    if cor.width < 1000:
+        k = min(3.0, 1400 / max(cor.width, 1))
+        cor = cor.resize((round(cor.width * k), round(cor.height * k)), Image.LANCZOS)
     escuro, colorido, _ = _medir_tinta(cor)
     graus = _inclinacao((escuro > 0.3) & (colorido < 0.05))
     if abs(graus) > 0.05:

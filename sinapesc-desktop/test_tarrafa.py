@@ -168,6 +168,13 @@ class Ficha(Base):
         self.assertEqual(f["clone_rgp"], {"email": "josefa@x.org", "uf": "BA", "de": ["REAP", "Defeso Fácil"]})
         self.assertEqual((f["nome"], f["municipio"], "".join(c for c in f["telefone"] if c.isdigit())[-11:]), ("Josefa Lima Costa", "Remanso", "74911112222"))
 
+    def test_reap_puxa_da_ficha_sem_o_municipio(self) -> None:
+        js = (Path(__file__).parent / "web" / "js" / "app.js").read_text(encoding="utf-8")
+        corpo = js[js.index("function cadastrarNoReap()"):]
+        corpo = corpo[:corpo.index("\n  }\n")]
+        self.assertTrue(all(x in corpo for x in ("nome: f.nome", "cpf: f.cpf_formatado", "telefone: f.telefone")))
+        self.assertNotIn("municipio:", corpo)
+
     def test_cadastrar_quem_outro_ja_cadastrou_nao_apaga(self) -> None:
         self.ok(self.api.save_consulta_rgp_registro(json.dumps({**self.reg(), "observacao": "ligar cedo"})))
         self.ok(self.api.cadastrar_consulta_rgp({"nome": "José Araújo da Silva", "cpf": CPF, "telefone": "74911112222", "data_rgp": "", "govbr_senha": "", "observacao": ""}))
