@@ -69,8 +69,8 @@
 
   const esperando = () => (S.carregando ? "Carregando…" : "Não consegui ler as planilhas. Toque em ↻ Atualizar.");
 
-  /** Escolher vários: nas listas do recadastramento, para quem pode editar. */
-  const comLote = () => Boolean((window.sinapescPode || {}).editar) && (anoDoFiltro() || ["pendentes", "mes", "realizado"].includes(S.filtro));
+  /** Escolher vários: nas listas do recadastramento, para o admin e quem ele autorizou. */
+  const comLote = () => Boolean((window.sinapescPode || {}).recadastrar) && (anoDoFiltro() || ["pendentes", "mes", "realizado"].includes(S.filtro));
   const anosDoLote = () => { const a = []; for (let y = ANO; y >= 2025; y -= 1) a.push(y); return a.slice(0, 3).reverse(); };
 
   function barraLote(achados) {
@@ -80,7 +80,7 @@
     const l = S.lote;
     const feito = l ? `<div class="tf-lote-feito" role="status">${esc(l.texto)}${l.desfazer && window.sinapescIsAdmin() ? ` <button type="button" class="tf-link" data-lote="desfazer" ${dis}>Desfazer</button>` : ""}${l.recusados.length ? ` <button type="button" class="tf-link" data-lote="recusados">Ver ${l.recusados.length} que não deu</button>` : ""}</div>` : "";
     return `${feito}<div class="tf-lote"><label><input type="checkbox" class="tf-ck" data-lote-todos ${todos ? "checked" : ""} /> Escolher todos (${achados.length})</label>
-      ${n ? `<b>${n} escolhido${n > 1 ? "s" : ""}</b>${anosDoLote().map((a) => `<button type="button" class="btn btn-primary btn-sm" data-lote="marcar" data-ano="${a}" ${dis}>✓ Marcar ${a}</button>`).join("")}${window.sinapescIsAdmin() ? `<button type="button" class="btn btn-outline-dark btn-sm" data-lote="corrigir" ${dis}>Corrigir…</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-lote="limpar" ${dis}>Limpar</button>` : ""}</div>`;
+      ${n ? `<b>${n} escolhido${n > 1 ? "s" : ""}</b>${anosDoLote().map((a) => `<button type="button" class="btn btn-primary btn-sm" data-lote="marcar" data-ano="${a}" ${dis}>✓ Marcar ${a}</button>`).join("")}${window.sinapescIsAdmin() ? `<button type="button" class="btn btn-outline-dark btn-sm" data-lote="outro" ${dis}>Outro ano…</button><button type="button" class="btn btn-outline-dark btn-sm" data-lote="corrigir" ${dis}>Corrigir…</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-lote="limpar" ${dis}>Limpar</button>` : ""}</div>`;
   }
 
   async function enviarLote(dados, cpfs) {
@@ -116,7 +116,8 @@
     else if (acao === "recusados") {
       window.sinapescCreateModal(`<div class="modal-head">Não deu para estes</div><div class="modal-body tf-corrigir">${S.lote.recusados.map((x) => `<p><b>${esc(x.nome || x.cpf)}</b><br />${esc(x.motivo)}</p>`).join("")}</div><div class="modal-foot"><button type="button" class="btn btn-primary" data-modal-close="">Fechar</button></div>`);
     } else {
-      const ano = Number(b.dataset.ano);
+      const ano = acao === "outro" ? await perguntarAno(`${S.sel.size} escolhido(s)`) : Number(b.dataset.ano);
+      if (!ano) return;
       const cpfs = [...S.sel];
       if (await window.sinapescConfirm(`Marcar ${ano} para ${cpfs.length} pescador${cpfs.length > 1 ? "es" : ""}?`, "Fica registrado na Auditoria. Depois, só o admin corrige.")) enviarLote({ acao: "marcar", ano }, cpfs);
     }
@@ -140,7 +141,7 @@
     if (["pendentes", "mes"].includes(S.filtro)) achados.sort((a, b) => urgencia(a) - urgencia(b));
     if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : esperando()}</div>` };
     const ano = anoDoFiltro();
-    const podeMarcar = S.filtro.startsWith("falta") && (window.sinapescPode || {}).editar;
+    const podeMarcar = S.filtro.startsWith("falta") && (window.sinapescPode || {}).recadastrar;
     const escolher = comLote();
     S.achados = escolher ? achados : [];
     const linhas = achados.slice(0, MAX).map((x) => `${escolher ? `<div class="tf-res-linha"><input type="checkbox" class="tf-ck" data-tf-ck="${esc(x.cpf)}" ${S.sel.has(x.cpf) ? "checked" : ""} aria-label="Escolher ${esc(x.nome)}" />` : ""}
@@ -232,18 +233,20 @@
       corpo = `<p>A contagem começa quando a data de nascimento for informada.</p>`;
       if (pode.editar) botoes = bt("nascimento", "Informar nascimento", "btn-primary");
     } else {
-      const vistos = r.anos.filter((a, i) => i < 2 || !a.feito || r.pedido?.ano === a.ano);
-      corpo = kv("Nascimento", r.nascimento) + kv("Começa em", `${r.inicio}${!r.tem_rgp ? " · sem data do RGP" : r.inicio > 2025 ? " · ano do RGP" : ""}`)
-        + vistos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : `falta · até ${a.prazo}`)).join("")
+      const vistos = r.anos;
+      corpo = kv("Nascimento", r.nascimento) + kv("Primeiro prazo", `${r.primeiro}${r.tem_rgp ? "" : " · sem data do RGP"}`)
+        + vistos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : `falta · ${a.vencido ? "venceu" : "vence"} ${a.prazo}`)).join("")
         + (r.estado === "realizado" ? kv("Próximo prazo", r.prazo) : "");
       if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar ${r.pedido.ano}${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
       botoes = vistos.map((a) => {
         const doPedido = r.pedido && r.pedido.ano === a.ano;
-        if (!a.feito) return pode.editar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === r.ano ? "btn-primary" : "", a.ano) : "";
+        if (!a.feito) return pode.recadastrar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === r.ano ? "btn-primary" : "", a.ano) : "";
         if (admin) return bt("desmarcar", doPedido ? `Aceitar e desmarcar ${a.ano}` : `Desmarcar ${a.ano}`, "", a.ano) + (doPedido ? bt("recusar_pedido", "Recusar", "", a.ano) : "");
         return pode.escrever && !r.pedido ? bt("pedir_desmarcar", `Pedir para desmarcar ${a.ano}`, "", a.ano) : "";
       }).join("");
-      if (pode.editar) botoes += bt("nascimento", "✎ Nascimento");
+      if (admin) botoes += bt("outro", "+ Outro ano");
+      if (pode.recadastrar) botoes += bt("nascimento", "✎ Nascimento");
+      else if (pode.editar && r.estado !== "realizado") corpo += '<p class="page-sub">Só marca quem o admin autorizar.</p>';
     }
     return `<div class="tf-card" id="tf-recad"><h3>Recadastramento ${etiqueta(cls, txt)}</h3><div class="tf-corpo">${corpo}</div><div class="tf-acoes">${botoes}</div></div>`;
   }
@@ -259,10 +262,10 @@
   }
 
   /** Janela pequena com um campo; devolve o texto, ou null se cancelar. */
-  function perguntar(titulo, rotulo, valor, data) {
+  function perguntar(titulo, rotulo, valor, data, botao) {
     return new Promise((ok) => {
       const m = window.sinapescCreateModal(`<div class="modal-head">${titulo}</div><div class="modal-body"><label for="tf-campo">${rotulo}</label><input id="tf-campo" value="${esc(valor || "")}" ${data ? 'inputmode="numeric" maxlength="10" placeholder="dia/mês/ano"' : 'maxlength="200"'} /></div>
-        <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-campo-ok">${data ? "Salvar" : "Enviar pedido"}</button></div>`);
+        <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-campo-ok">${botao || (data ? "Salvar" : "Enviar pedido")}</button></div>`);
       const campo = m.querySelector("#tf-campo");
       let resp = null;
       m._onClose = () => ok(resp);
@@ -291,8 +294,21 @@
     if (r && r.ok === false) { botao.disabled = false; toast(r.error, 6000); }
   }
 
+  /** O admin marca o ano que quiser. Devolve 0 se cancelar. */
+  async function perguntarAno(quem) {
+    const v = await perguntar("Marcar outro ano", `Ano do recadastramento · ${esc(quem)}`, "", false, "Continuar");
+    if (v === null) return 0;
+    if (!/^(19|20)\d{2}$/.test(v)) { toast("Digite o ano com 4 números, por exemplo 2024."); return 0; }
+    return Number(v);
+  }
+
   async function recad(acao, ano) {
     const f = S.ficha;
+    if (acao === "outro") {
+      acao = "marcar";
+      ano = await perguntarAno(f.nome);
+      if (!ano) return;
+    }
     const dados = { acao, cpf: f.cpf, nome: f.nome, ano };
     if (acao === "nascimento") {
       dados.nascimento = await perguntar("Data de nascimento", esc(f.nome), f.recadastramento.nascimento, true);

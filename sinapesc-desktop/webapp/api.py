@@ -255,6 +255,7 @@ class SinapescApi:
         self._pode_pedir_exclusao = False
         self._pode_excluir_direto = False
         self._pode_solicitar = False
+        self._pode_recadastrar = False
         self._pode_termos = False
         self._permissoes: List[str] = []
         self._usuario_id = ""
@@ -309,6 +310,7 @@ class SinapescApi:
                 "pode_pedir_exclusao": bool(self._pode_pedir_exclusao),
                 "pode_excluir_direto": bool(self._pode_excluir_direto),
                 "pode_solicitar": bool(self._pode_solicitar),
+                "pode_recadastrar": bool(self._pode_recadastrar),
                 "pode_termos": bool(self._pode_termos),
                 "prefs_tela": _prefs_validas(cfg.get("prefs_tela")),
                 "presidente_nome": str(cfg.get("presidente_nome") or PRESIDENTE),
@@ -361,6 +363,7 @@ class SinapescApi:
             self._pode_pedir_exclusao = False
             self._pode_excluir_direto = False
             self._pode_solicitar = False
+            self._pode_recadastrar = False
             self._pode_termos = False
             return
         self._logged_in = True
@@ -377,6 +380,7 @@ class SinapescApi:
         self._pode_pedir_exclusao = user.pode_pedir_exclusao
         self._pode_excluir_direto = user.pode_excluir_direto
         self._pode_solicitar = user.pode_solicitar
+        self._pode_recadastrar = user.pode_recadastrar
         self._pode_termos = user.tem_permissao(usuarios_mod.PERM_TERMOS)
 
     def _sessao_payload(self) -> Dict[str, Any]:
@@ -393,6 +397,7 @@ class SinapescApi:
             "pode_pedir_exclusao": bool(self._pode_pedir_exclusao),
             "pode_excluir_direto": bool(self._pode_excluir_direto),
             "pode_solicitar": bool(self._pode_solicitar),
+            "pode_recadastrar": bool(self._pode_recadastrar),
             "pode_termos": bool(self._pode_termos),
         }
 
@@ -427,7 +432,10 @@ class SinapescApi:
             usuarios_mod.PERM_PEDIR_EXCLUSAO: self._pode_pedir_exclusao,
             usuarios_mod.PERM_EXCLUIR_DIRETO: self._pode_excluir_direto,
             usuarios_mod.PERM_SOLICITAR: self._pode_solicitar,
+            usuarios_mod.PERM_RECADASTRAR: self._pode_recadastrar,
         }.get(perm, False)
+        if not flag and perm == usuarios_mod.PERM_RECADASTRAR:
+            raise SheetsConfigError("Só marca o recadastramento quem o admin autorizar, em Usuários.")
         if not flag:
             raise SheetsConfigError(f"Sem permissão: {perm}.")
 
@@ -863,6 +871,11 @@ class SinapescApi:
                 saida.setdefault(chave_cpf(x.cpf), x.data_rgp)
         return saida
 
+    def _conferir_troca_de_nascimento(self, r: Any, nasc: str) -> None:
+        """Informar o que falta, quem edita pode. Trocar muda o prazo: só o admin e quem ele autorizou."""
+        if r.nascimento and r.nascimento != nasc and self._papel != usuarios_mod.PAPEL_ADMIN and not self._pode_recadastrar:
+            raise ValueError("Só troca a data de nascimento quem o admin autorizar, em Usuários.")
+
     def recadastramento_lote(self, payload: Any = None) -> Dict[str, Any]:
         """Vários de uma vez. acao: marcar | desmarcar | trocar (marcado no ano errado). Corrigir é só do admin."""
         from controle import recadastramento as rc
@@ -876,7 +889,7 @@ class SinapescApi:
             ano = int(data.get("ano") or 0)
             para = int(data.get("para") or 0)
             if acao == "marcar":
-                self._require_perm(usuarios_mod.PERM_EDITAR)
+                self._require_perm(usuarios_mod.PERM_RECADASTRAR)
             else:
                 self._revalidar_sessao()
                 if self._papel != usuarios_mod.PAPEL_ADMIN:
@@ -892,7 +905,7 @@ class SinapescApi:
 
         def work():
             datas = self._datas_rgp()
-            hoje, por = datetime.now().date(), self._admin_user
+            hoje, por, admin = datetime.now().date(), self._admin_user, self._papel == usuarios_mod.PAPEL_ADMIN
 
             def mudar(r: Any) -> None:
                 rgp = datas.get(r.cpf, "")
@@ -902,7 +915,7 @@ class SinapescApi:
                 if rc.situacao(r, hoje)["estado"] == "sem_data":
                     raise ValueError("Sem data de nascimento.")
                 if acao == "marcar":
-                    rc.marcar(r, ano, hoje=hoje, por=por, data_rgp=rgp)
+                    rc.marcar(r, ano, hoje=hoje, por=por, data_rgp=rgp, admin=admin, lote=True)
                 else:
                     rc.trocar_ano(r, ano, para, hoje=hoje, por=por, data_rgp=rgp)
 
@@ -922,9 +935,9 @@ class SinapescApi:
         return self._run_async("tarrafa_lote", work, "Salvando recadastramentos…")
 
     def recadastramento_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
-        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: de 2025 até este (padrão).
+        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: este é o padrão.
 
-        Marcar: quem pode editar. Desmarcar: só o admin; os outros pedem.
+        Marcar: o admin, qualquer ano, e quem ele autorizar. Desmarcar: só o admin; os outros pedem.
         """
         from controle import recadastramento as rc
         from controle.cruzamento import chave_cpf
@@ -937,8 +950,10 @@ class SinapescApi:
         if not cpf:
             return err("CPF inválido.")
         try:
-            if acao in ("nascimento", "marcar"):
+            if acao == "nascimento":
                 self._require_perm(usuarios_mod.PERM_EDITAR)
+            elif acao == "marcar":
+                self._require_perm(usuarios_mod.PERM_RECADASTRAR)
             elif acao == "pedir_desmarcar":
                 self._require_escrita()
             elif acao in ("desmarcar", "recusar_pedido"):
@@ -958,13 +973,14 @@ class SinapescApi:
         def mudar(r: Any) -> None:
             estado = rc.situacao(r)["estado"]
             if acao == "nascimento":
+                self._conferir_troca_de_nascimento(r, nasc)
                 detalhe.append(f"data de nascimento: {r.nascimento or '(vazia)'} → {nasc}")
                 rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso())
                 return
             if estado == "sem_data":
                 raise ValueError("Informe a data de nascimento primeiro.")
             if acao == "marcar":
-                rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user, data_rgp=data_rgp[0])
+                rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user, data_rgp=data_rgp[0], admin=self._papel == usuarios_mod.PAPEL_ADMIN)
                 detalhe.append(f"marcou o recadastramento de {ano} como realizado")
                 return
             if acao == "pedir_desmarcar":
@@ -4336,6 +4352,7 @@ class SinapescApi:
 
                 def mudar(r: Any) -> None:
                     antes.append(r.nascimento)
+                    self._conferir_troca_de_nascimento(r, nasc)
                     rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso())
 
                 try:

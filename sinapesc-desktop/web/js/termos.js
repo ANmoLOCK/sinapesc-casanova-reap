@@ -66,7 +66,8 @@
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
     tarrafa: ["Ficha", [
       ["Só leitura", "Mostra o que está nos módulos. Só o recadastramento é gravado por ela."],
-      ["Ciclo do recadastramento", "Começa no ano do RGP, e o de cada ano vence no aniversário dois anos depois: quem nasceu em março tem até março de 2027 para o de 2025 e até março de 2028 para o de 2026. Conta o mais antigo que falta. RGP anterior a 2025, ou sem data, começa em 2025."],
+      ["Ciclo do recadastramento", "O primeiro prazo é o primeiro aniversário depois da data do RGP, e daí em diante um por ano. RGP de 24/04/2025 e aniversário em 15/11: vence em 15/11/2025, 15/11/2026 e assim por diante. RGP anterior a 2025, ou sem data, começa em 2025."],
+      ["Quem marca", "O admin, qualquer ano, e quem ele autorizar em Usuários. Desmarcar é só do admin: os outros pedem."],
       ["Marcar vários", "Na lista do recadastramento, marque os quadradinhos. Com Shift, um clique marca do último até ali. Corrigir e desfazer: só o admin."],
       ["Ligação pelo CPF", "Junta as planilhas pelo CPF. CPF diferente em um módulo aparece como outra pessoa."],
       ["Planilha sem resposta", "Se uma não responder, a ficha avisa e a impressão é bloqueada, para o papel não sair errado."],

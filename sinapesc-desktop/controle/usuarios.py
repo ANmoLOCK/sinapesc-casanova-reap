@@ -41,6 +41,8 @@ PERM_EDITAR = "editar"
 PERM_PEDIR_EXCLUSAO = "pedir_exclusao"
 PERM_EXCLUIR_DIRETO = "excluir_direto"
 PERM_SOLICITAR = "solicitar"
+# Marcar o recadastramento e mudar o nascimento. Só quem o admin autorizar; desmarcar continua só com ele.
+PERM_RECADASTRAR = "recadastrar"
 # Mostra o botão «?» com os termos técnicos. Não dá acesso a nada.
 PERM_TERMOS = "termos"
 PERMISSOES_TODAS = (
@@ -49,6 +51,7 @@ PERMISSOES_TODAS = (
     PERM_PEDIR_EXCLUSAO,
     PERM_EXCLUIR_DIRETO,
     PERM_SOLICITAR,
+    PERM_RECADASTRAR,
     PERM_TERMOS,
 )
 PERMISSOES_PADRAO = {
@@ -275,6 +278,10 @@ class Usuario:
     def pode_solicitar(self) -> bool:
         return self.tem_permissao(PERM_SOLICITAR)
 
+    @property
+    def pode_recadastrar(self) -> bool:
+        return self.tem_permissao(PERM_RECADASTRAR)
+
     def permite_modulo(self, modulo: str) -> bool:
         if not self.ativo:
             return False
@@ -324,6 +331,7 @@ class Usuario:
             "pode_pedir_exclusao": self.pode_pedir_exclusao,
             "pode_excluir_direto": self.pode_excluir_direto,
             "pode_solicitar": self.pode_solicitar,
+            "pode_recadastrar": self.pode_recadastrar,
             "pode_admin_usuarios": self.pode_admin_usuarios,
         }
 

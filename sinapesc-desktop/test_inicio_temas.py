@@ -18,16 +18,16 @@ ler = lambda c: (WEB / c).read_text(encoding="utf-8")  # noqa: E731
 HOJE = date(2027, 6, 15)
 
 
-def pescador(dias: int, feito: str = "", anos: str = "") -> Recadastramento:
-    """O de 2025 vence daqui a ``dias``."""
+def pescador(dias: int, feito: str = "") -> Recadastramento:
+    """O deste ano vence daqui a ``dias``; os outros já foram feitos."""
     d = HOJE + timedelta(days=dias)
-    return Recadastramento("1", "X", f"{d.day:02d}/{d.month:02d}/1980", "", feito, anos=anos)
+    return Recadastramento("1", "X", f"{d.day:02d}/{d.month:02d}/1980", "", feito, anos="2025:2026-12-29:a;2026:2026-12-29:a")
 
 
 class Numeros(unittest.TestCase):
     def test_conta_como_a_ficha(self) -> None:
         todos = [
-            pescador(100, feito="2027-06-10", anos="2025:2026-12-29:a;2026:2026-12-29:a"), pescador(100), pescador(30), pescador(31), pescador(0),
+            pescador(100, feito="2027-06-10"), pescador(100), pescador(30), pescador(31), pescador(0),
             pescador(-10), Recadastramento("1", "Sem data"),
         ]
         self.assertEqual([situacao(r, HOJE)["estado"] for r in todos], ["realizado", "pendente", "pendente", "pendente", "pendente", "atrasado", "sem_data"])

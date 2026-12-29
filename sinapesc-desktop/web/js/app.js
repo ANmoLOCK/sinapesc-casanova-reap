@@ -244,8 +244,9 @@
     state.podePedirExclusao = !!data.pode_pedir_exclusao;
     state.podeExcluirDireto = !!data.pode_excluir_direto || state.papel === "admin";
     state.podeSolicitar = !!data.pode_solicitar || state.papel === "admin";
+    state.podeRecadastrar = !!data.pode_recadastrar || state.papel === "admin";
     window.SinapescTermos?.permitir(!!data.pode_termos);
-    window.sinapescPode = { cadastrar: state.podeCadastrar, editar: state.podeEditar, escrever: state.podeEscrever, excluir: state.podeExcluirDireto, pedirExclusao: state.podePedirExclusao };
+    window.sinapescPode = { cadastrar: state.podeCadastrar, editar: state.podeEditar, escrever: state.podeEscrever, excluir: state.podeExcluirDireto, pedirExclusao: state.podePedirExclusao, recadastrar: state.podeRecadastrar };
   }
 
   const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
@@ -2711,16 +2712,17 @@
       pedir_exclusao: "pedir exclusão",
       excluir_direto: "excluir sem aprovação",
       solicitar: "pedir REAP e entrada no seguro (Notificações)",
+      recadastrar: "marcar recadastramento na Ficha",
     };
     const termosOn = u.papel === "admin" || (u.permissoes || []).includes("termos");
     const permPadrao = {
-      admin: ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar"],
+      admin: ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar"],
       operador: ["cadastrar", "editar", "pedir_exclusao"],
       diretoria: ["cadastrar", "solicitar"],
       leitura: [],
     };
     const modsAll = state.bootstrap?.modulos_todos || ["reap", "defeso", "informe", "consulta_rgp", "lista"];
-    const permsAll = (state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar"]).filter((p) => p !== "termos");
+    const permsAll = (state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar"]).filter((p) => p !== "termos");
     const modsSel = new Set(u.modulos || []);
     const permsSel = new Set(u.permissoes || (u.papel === "leitura" ? [] : ["cadastrar", "editar", "pedir_exclusao"]));
     const backdrop = createModal(`
