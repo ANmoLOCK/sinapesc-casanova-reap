@@ -6,6 +6,20 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.20] — 2026-12-29 — As telas abrem sem esperar a planilha
+
+**Tag:** [`v2.1.0.20`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.20)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.20/SinapescREAP-Windows-v2.1.0.20.zip
+
+- Ao entrar, o programa lê as planilhas uma vez, com um pedido para cada, e guarda em arquivos temporários cifrados. Eles são apagados ao sair ou fechar
+- Só o «Atualizar» busca de novo, e avisa quantas linhas são novas ou mudaram. O botão também está no rodapé, com a hora da leitura, e vale para a Consulta RGP
+- Da Auditoria vêm só as linhas novas
+- Salvar com uma tela aberta há muito tempo não desfaz o que outro computador mudou nos outros campos do sócio ou do registro do RGP. No Informe Mensal, o programa avisa antes de salvar
+- Tema Padrão: cantos redondos; Consulta & QR volta para baixo da Secretaria e Módulo Consulta para baixo do Defeso Fácil
+- Login: botão para mostrar a senha, aviso de erro na própria tela e visual novo no tema Padrão
+
+---
+
 ## [v2.1.0.19] — 2026-12-29 — Botões e linhas inflam com o mouse em cima
 
 **Tag:** [`v2.1.0.19`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.19)  
