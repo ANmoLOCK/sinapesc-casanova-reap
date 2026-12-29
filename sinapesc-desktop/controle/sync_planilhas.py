@@ -177,7 +177,8 @@ def sync_municipios_defeso_para_reap(
         detalhes.append(f"REAP ← Defeso: {pessoa.nome} → {mun}")
 
     if batch:
-        reap.client.batch_update_values(batch, chunk_size=80)
+        linhas = [int(b["range"].rsplit("!E", 1)[1]) for b in batch]
+        reap.com_data(lambda: reap.client.batch_update_values(batch + reap.carimbar(linhas), chunk_size=80))
 
     return {
         "atualizados": atualizados,

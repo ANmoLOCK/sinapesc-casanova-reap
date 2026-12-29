@@ -31,6 +31,7 @@ class GoogleFalso:
     def __init__(self) -> None:
         self.db: Dict[str, Dict[str, List[List[str]]]] = {}
         self.chamadas: List[str] = []
+        self.colunas: Dict[tuple, int] = {}
         self.fora_do_ar: set = set()
 
     def instalar(self) -> None:
@@ -69,11 +70,15 @@ class GoogleFalso:
             raise RuntimeError("planilha fora do ar")
         db, corpo = self.db.setdefault(sid, {}), json.loads(req.body) if req.body else {}
         if req.method == "GET" and not resto:
-            return {"sheets": [{"properties": {"title": t, "sheetId": i}} for i, t in enumerate(db)]}
+            return {"sheets": [{"properties": {"title": t, "sheetId": i, "gridProperties": {"columnCount": self.colunas.get((sid, t), 26)}}}
+                               for i, t in enumerate(db)]}
         if resto == ":batchUpdate":
             for q in corpo["requests"]:
                 if "addSheet" in q:
                     db.setdefault(q["addSheet"]["properties"]["title"], [])
+                elif "appendDimension" in q:
+                    k = (sid, list(db)[q["appendDimension"]["sheetId"]])
+                    self.colunas[k] = self.colunas.get(k, 26) + q["appendDimension"]["length"]
                 elif "deleteDimension" in q:  # na ordem do pedido, como o Google: apagar uma linha sobe as de baixo
                     r = q["deleteDimension"]["range"]
                     del db[list(db)[r["sheetId"]]][r["startIndex"]: r["endIndex"]]

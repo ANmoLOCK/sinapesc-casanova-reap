@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import cache_leitura
+from . import cache_leitura, ultima_alteracao
 from .client import (
     AUDITORIA_TAB,
     CONFIG_TAB,
@@ -100,6 +100,7 @@ class SheetsService:
         self.client = client
         self.actor = ""
         self._audit_silent = False
+        self._coluna_data: Optional[bool] = None
 
     @classmethod
     def from_config(cls, cfg: dict) -> "SheetsService":
@@ -121,6 +122,40 @@ class SheetsService:
             credentials_info=credentials_json if isinstance(credentials_json, dict) else None,
         )
         return cls(client)
+
+    # ---- coluna «Última alteração» --------------------------------------
+
+    def coluna_data_pronta(self) -> bool:
+        """Confere uma vez por entrada. Erro aqui nunca atrapalha quem está salvando."""
+        if self._coluna_data is None:
+            try:
+                self._coluna_data = ultima_alteracao.preparar(self.client)
+            except Exception:  # noqa: BLE001
+                self._coluna_data = False
+        return self._coluna_data
+
+    def _carimbo(self) -> List[str]:
+        """A célula da coluna G, para ir junto numa linha; vazio se a coluna não estiver em uso."""
+        return [ultima_alteracao.agora()] if self.coluna_data_pronta() else []
+
+    def carimbar(self, linhas: Any) -> List[dict]:
+        """As faixas da coluna G, para ir junto na mesma gravação."""
+        return ultima_alteracao.faixas(linhas, ultima_alteracao.agora()) if linhas and self.coluna_data_pronta() else []
+
+    def com_data(self, gravar: Any) -> None:
+        """Se o Google recusar por causa da coluna (apagada, protegida), grava sem ela."""
+        try:
+            gravar()
+        except Exception as exc:  # noqa: BLE001
+            recusou = str(getattr(getattr(exc, "resp", None), "status", "")) == "400"  # 403 é falta de acesso: tem de aparecer
+            if not (recusou and self._coluna_data):
+                raise
+            self._coluna_data = False
+            gravar()
+
+    def _linhas_de(self, rows: List[List[str]], start: int, ids: Any) -> List[int]:
+        ids = set(ids)
+        return [start + i for i, r in enumerate(rows) if r and r[0] in ids]
 
     # ---- leituras -----------------------------------------------------
 
@@ -204,10 +239,10 @@ class SheetsService:
 
         mun = str(municipio or "").strip()
         tel = str(telefone or "").strip()
-        self.client.append_values(
+        self.com_data(lambda: self.client.append_values(
             f"{PESSOAS_TAB}!A2",
-            [[person_id, nome, cpf, now, mun, tel]],
-        )
+            [[person_id, nome, cpf, now, mun, tel, *self._carimbo()]],
+        ))
 
         reap_id = str(uuid.uuid4())
         meses_row = ["FALSE"] * len(MESES)
@@ -299,7 +334,8 @@ class SheetsService:
             ids.append(person_id)
 
         if pessoas_rows:
-            self.client.append_values(f"{PESSOAS_TAB}!A2", pessoas_rows)
+            self.com_data(lambda: self.client.append_values(
+                f"{PESSOAS_TAB}!A2", [[*r, *carimbo] for carimbo in [self._carimbo()] for r in pessoas_rows]))
             try:
                 self.client.append_values(f"{REAP_TAB}!A2", reap_rows)
             except Exception as exc:  # noqa: BLE001
@@ -335,7 +371,8 @@ class SheetsService:
         if not ligados:
             raise ValueError("Escolha pelo menos um mês.")
         ano = int(ano)
-        pessoas = self.get_all_pessoas()
+        socios, inicio = self._pessoas_rows()
+        pessoas = [_row_to_pessoa(r) for r in socios if r and r[0]]
         if person_ids:
             wanted = set(person_ids)
             pessoas = [p for p in pessoas if p.id in wanted]
@@ -377,8 +414,9 @@ class SheetsService:
             else:
                 novos.append([str(uuid.uuid4()), p.id, ano, *meses_para_flags(ligados), now])
 
-        if data:
-            self.client.batch_update_values(data)
+        linhas = self._linhas_de(socios, inicio, {p.id for p in pessoas})
+        if data or linhas:
+            self.com_data(lambda: self.client.batch_update_values(data + self.carimbar(linhas)))
         if novos:
             self.client.append_values(f"{REAP_TAB}!A2", novos)
 
@@ -410,7 +448,8 @@ class SheetsService:
         ano_destino = int(ano_destino)
         if ano_origem == ano_destino:
             raise ValueError("Ano de origem e destino devem ser diferentes.")
-        pessoas = self.get_all_pessoas()
+        socios, inicio = self._pessoas_rows()
+        pessoas = [_row_to_pessoa(r) for r in socios if r and r[0]]
         if person_ids:
             wanted = set(person_ids)
             pessoas = [p for p in pessoas if p.id in wanted]
@@ -451,8 +490,9 @@ class SheetsService:
             else:
                 novos.append([str(uuid.uuid4()), p.id, ano_destino, *flags, now])
 
-        if data:
-            self.client.batch_update_values(data)
+        linhas = self._linhas_de(socios, inicio, {p.id for p in pessoas if p.id in origem})
+        if data or linhas:
+            self.com_data(lambda: self.client.batch_update_values(data + self.carimbar(linhas)))
         if novos:
             self.client.append_values(f"{REAP_TAB}!A2", novos)
 
@@ -505,10 +545,15 @@ class SheetsService:
         tel = str(telefone or "").strip()
         row_number = start + idx
         criado = rows[idx][3] if len(rows[idx]) > 3 else ""
-        self.client.update_values(
-            f"{PESSOAS_TAB}!B{row_number}:F{row_number}",
-            [[nome, cpf, criado, mun, tel]],
-        )
+
+        def gravar() -> None:
+            carimbo = self._carimbo()
+            self.client.update_values(
+                f"{PESSOAS_TAB}!B{row_number}:{'G' if carimbo else 'F'}{row_number}",
+                [[nome, cpf, criado, mun, tel, *carimbo]],
+            )
+
+        self.com_data(gravar)
         self._registrar_auditoria(
             "editar",
             f"editou sócio {nome}" + (f" ({mun})" if mun else ""),
@@ -516,6 +561,16 @@ class SheetsService:
             nome=nome,
         )
         return nome, only_digits(cpf), mun, tel
+
+    def _gravar_celula(self, faixa: str, valor: str, linha: int) -> None:
+        def gravar() -> None:
+            carimbo = self.carimbar([linha])
+            if carimbo:
+                self.client.batch_update_values([{"range": faixa, "values": [[valor]]}, *carimbo])
+            else:
+                self.client.update_values(faixa, [[valor]])
+
+        self.com_data(gravar)
 
     def update_pessoa_nome(self, person_id: str, nome: str) -> None:
         """Corrige só o nome (conferido com o documento)."""
@@ -525,7 +580,7 @@ class SheetsService:
         if idx < 0:
             raise ValueError("Pessoa não encontrada.")
         antes = rows[idx][1] if len(rows[idx]) > 1 else ""
-        self.client.update_values(f"{PESSOAS_TAB}!B{start + idx}", [[nome]])
+        self._gravar_celula(f"{PESSOAS_TAB}!B{start + idx}", nome, start + idx)
         self._registrar_auditoria(
             "editar", f"corrigiu o nome pelo documento: {antes} → {nome}", person_id=person_id, nome=nome
         )
@@ -538,7 +593,7 @@ class SheetsService:
         if idx < 0:
             raise ValueError("Pessoa não encontrada.")
         nome = rows[idx][1] if len(rows[idx]) > 1 else ""
-        self.client.update_values(f"{PESSOAS_TAB}!F{start + idx}", [[tel]])
+        self._gravar_celula(f"{PESSOAS_TAB}!F{start + idx}", tel, start + idx)
         self._registrar_auditoria(
             "editar_telefone",
             f"telefone → {tel} ({nome})",
@@ -558,7 +613,7 @@ class SheetsService:
         while len(row) < 5:
             row.append("")
         nome = row[1] if len(row) > 1 else ""
-        self.client.update_values(f"{PESSOAS_TAB}!E{row_number}", [[mun]])
+        self._gravar_celula(f"{PESSOAS_TAB}!E{row_number}", mun, row_number)
         if mun:
             self._registrar_auditoria(
                 "sync_municipio",
@@ -619,7 +674,8 @@ class SheetsService:
         """
         from controle.auditoria import novo_evento
 
-        nomes = {p.id: p.nome for p in self.get_all_pessoas()}
+        socios, inicio = self._pessoas_rows()
+        nomes = {p.id: p.nome for p in (_row_to_pessoa(r) for r in socios if r and r[0])}
         rows, start = self._reap_rows()  # por último: é o número da linha que vai ser usado
         linha = {(r[1], str(r[2]).strip()): start + i for i, r in enumerate(rows) if len(r) > 2 and r[1]}
         now = _now_iso()
@@ -641,7 +697,9 @@ class SheetsService:
                 ano=str(it["ano"]), meses=str(it["mes"]),
             ))
         if dados:
-            self.client.batch_update_values([{"range": k, "values": [[v]]} for k, v in dados.items()])
+            linhas = self._linhas_de(socios, inicio, {it["person_id"] for it in feitos})
+            self.com_data(lambda: self.client.batch_update_values(
+                [{"range": k, "values": [[v]]} for k, v in dados.items()] + self.carimbar(linhas)))
             self._gravar_auditoria(eventos)
         return feitos, recusados
 
@@ -1104,7 +1162,7 @@ class SheetsService:
     def exportar_abas(self) -> dict:
         """Linhas brutas (com cabeçalho) para backup CSV."""
         self.client.ensure_tabs()
-        pessoas = self.client.get_values(f"{PESSOAS_TAB}!A1:F")
+        pessoas = self.client.get_values(f"{PESSOAS_TAB}!A1:G")
         last_col = _col_letter(3 + len(MESES))
         reap = self.client.get_values(f"{REAP_TAB}!A1:{last_col}")
         if not pessoas:

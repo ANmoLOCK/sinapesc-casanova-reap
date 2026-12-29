@@ -1178,7 +1178,11 @@ class SinapescApi:
                 if modulo != "reap" and not self._pode_modulo(modulo):
                     continue
                 try:
-                    cliente = abrir().client
+                    servico = abrir()
+                    cliente = servico.client
+                    if modulo == "reap" and self._pode_escrever:
+                        with cache_leitura.para_tela(False):
+                            servico.coluna_data_pronta()  # na primeira vez, cria e preenche
                     if atualizar:
                         cliente.get_values(FAIXAS_DAS_TELAS[modulo][0])
                     cliente.adiantar(FAIXAS_DAS_TELAS[modulo])

@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.21] — 2026-12-29 — Data da última alteração na planilha
+
+**Tag:** [`v2.1.0.21`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.21)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.21/SinapescREAP-Windows-v2.1.0.21.zip
+
+- Aba Pessoas do REAP: coluna «Última alteração» (dia/mês/ano hora:minuto), atualizada quando o programa muda o cadastro ou um mês do REAP do sócio. Mudança feita à mão no Google não atualiza a data
+- Na primeira entrada, a coluna é criada e preenchida com o que já estava registrado na planilha
+- Se a coluna G já tiver outra coisa, o programa não mexe nela. Se o Google recusar a coluna, o sócio é salvo do mesmo jeito
+
+---
+
 ## [v2.1.0.20] — 2026-12-29 — As telas abrem sem esperar a planilha
 
 **Tag:** [`v2.1.0.20`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.20)  

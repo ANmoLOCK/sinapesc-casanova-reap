@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.20 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.20/SinapescREAP-Windows-v2.1.0.20.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.21 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.21/SinapescREAP-Windows-v2.1.0.21.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,10 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.21
+
+- **Data da última alteração na planilha**: a aba Pessoas ganha uma coluna com o dia e a hora em que o cadastro ou o REAP de cada sócio mudou. É só para consultar no Google.
 
 ## Novidades da v2.1.0.20
 

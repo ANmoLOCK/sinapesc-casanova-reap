@@ -33,7 +33,7 @@ cria o objeto que chama endpoints REST:
 
 PASSO 3 — Abas (tabs)
 ------------------------------------
-Pessoas:    id | nome | cpf | criadoEm | municipio | telefone
+Pessoas:    id | nome | cpf | criadoEm | municipio | telefone | Última alteração
 Reap:       id | personId | ano | jan..dez | atualizadoEm
 Auditoria:  id | em | usuario | acao | detalhe | personId | nome | ano | meses
 Config:     chave | valor   (calendário REAP compartilhado entre admins)
@@ -113,7 +113,8 @@ CONFIG_TAB = "Config"
 USUARIOS_TAB = "Usuarios"
 EXCLUSOES_TAB = "ExclusoesPendentes"
 
-PESSOAS_HEADER = ["id", "nome", "cpf", "criadoEm", "municipio", "telefone"]
+COLUNA_DATA = "Última alteração"  # em Pessoas!G, só para quem abre a planilha; ver sheets/ultima_alteracao
+PESSOAS_HEADER = ["id", "nome", "cpf", "criadoEm", "municipio", "telefone", COLUNA_DATA]
 REAP_HEADER = ["id", "personId", "ano", *MESES, "atualizadoEm"]
 AUDITORIA_HEADER = [
     "id",
@@ -183,6 +184,7 @@ class GoogleSheetsClient:
             raise SheetsConfigError("ID da planilha inválido.")
         self._service = None
         self._tabs_ready = False
+        self.titulo_g = ""
 
         # ---------------------------------------------------------------
         # PASSO 1: montar as credenciais da Conta de Serviço
@@ -264,7 +266,8 @@ class GoogleSheetsClient:
                 self.update_values(f"{title}!A1", [header])
 
         # Planilhas antigas: acrescenta municipio / telefone em Pessoas
-        p_header = self.get_values(f"{PESSOAS_TAB}!A1:F1")
+        p_header = self.get_values(f"{PESSOAS_TAB}!A1:G1")
+        self.titulo_g = str((p_header[0] + [""] * 7)[6]).strip() if p_header else ""
         if p_header and p_header[0]:
             row = list(p_header[0])
             while len(row) < 4:
@@ -506,6 +509,15 @@ class GoogleSheetsClient:
             ).execute()
         finally:
             cache_leitura.esquecer(self.spreadsheet_id)
+
+    def tamanho_da_aba(self, titulo: str) -> tuple:
+        """(quantas colunas, sheetId); 0 colunas quando o Google não informa."""
+        meta = self._service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
+        for s in meta.get("sheets", []):
+            p = s.get("properties", {})
+            if p.get("title") == titulo:
+                return int(p.get("gridProperties", {}).get("columnCount") or 0), p.get("sheetId")
+        return 0, None
 
     def get_sheet_ids_by_title(self) -> dict[str, int]:
         """Mapa título da aba -> sheetId numérico (necessário para deleteDimension)."""

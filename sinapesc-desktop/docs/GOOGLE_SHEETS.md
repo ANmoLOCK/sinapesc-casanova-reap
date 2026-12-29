@@ -80,10 +80,12 @@ Abas criadas automaticamente na primeira conexão:
 
 | Aba | Colunas | Quem vê |
 |-----|---------|---------|
-| Pessoas | id, nome, cpf, criadoEm | EXE + site público |
+| Pessoas | id, nome, cpf, criadoEm, municipio, telefone, Última alteração | EXE + site público |
 | Reap | id, personId, ano, jan…dez, atualizadoEm | EXE + site público |
 | Auditoria | id, em, usuario, acao, detalhe, personId, nome, ano, meses | **só o EXE e quem abre a planilha como Editor** |
 | Config | chave, valor (calendário REAP do ano) | EXE (compartilhado entre admins) |
+
+«Última alteração» é o dia e a hora em que o cadastro ou um mês do REAP do sócio mudou pelo programa. É só para consulta no Google: mudança feita à mão na planilha não atualiza a data, e o programa não usa a coluna para nada.
 
 O site público (`site-publico/js/sheets.js`) lê **somente** Pessoas e Reap. A aba Auditoria não aparece na consulta por CPF.
 
