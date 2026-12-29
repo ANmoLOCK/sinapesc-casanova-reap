@@ -258,10 +258,11 @@ class RegraDoAniversario(unittest.TestCase):
         self.assertEqual(rc.situacao(None)["estado"], "sem_data")
         self.assertEqual(rc.situacao(rc.Recadastramento(CPF))["estado"], "sem_data")
 
-    def test_feito_vale_ate_o_aniversario_e_depois_recomeca(self) -> None:
-        self.assertEqual(self.sit(date(2027, 4, 6), feito_em="2026-12-28")["estado"], "realizado")
-        s = self.sit(date(2027, 4, 7), feito_em="2026-12-28")
-        self.assertEqual((s["estado"], s["prazo"]), ("pendente", "06/04/2028"))
+    def test_feito_vale_pelo_ano_e_em_janeiro_recomeca(self) -> None:
+        self.assertEqual(self.sit(date(2026, 12, 31), feito_em="2026-12-28")["estado"], "realizado")
+        s = self.sit(date(2027, 1, 1), feito_em="2026-12-28")
+        self.assertEqual((s["estado"], s["prazo"]), ("pendente", "06/04/2027"))
+        self.assertEqual([(a["ano"], a["feito"]) for a in s["anos"]], [(2027, False), (2026, True)])
 
     def test_quem_nao_fez_fica_atrasado_e_se_acerta_depois(self) -> None:
         s = self.sit(date(2027, 4, 16))
@@ -314,6 +315,44 @@ class RecadastramentoNaFicha(Base):
         texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
         for trecho in ("marcou o recadastramento", "marquei errado", "recusou o pedido", "desmarcou"):
             self.assertIn(trecho, texto)
+
+    def test_cada_ano_e_marcado_separado(self) -> None:
+        este, passado = date.today().year, date.today().year - 1
+        self.ok(self.acao("nascimento", nascimento="06/04/1980"))
+        anos = lambda: {a["ano"]: a["feito"] for a in self.estado()["anos"]}  # noqa: E731
+        self.ok(self.acao("marcar", ano=passado))
+        self.assertEqual(anos(), {este: False, passado: True})
+        self.assertNotEqual(self.estado()["estado"], "realizado")  # o do ano passado não vale por este
+        self.ok(self.acao("marcar", ano=este))
+        self.assertEqual((anos(), self.estado()["estado"]), ({este: True, passado: True}, "realizado"))
+        self.acao("marcar", ano=passado)
+        self.assertIn(f"de {passado} já está marcado", self.eventos[-1][1]["error"])
+        self.acao("marcar", ano=passado - 1)
+        self.assertIn("este ano e o ano passado", self.eventos[-1][1]["error"])
+        self.assertEqual(G.aba("DEFESO", "Recadastramento")[0][9:], ["anosAnteriores", "pedidoAno"])
+        self.api.load_tarrafa_ficha(CPF)
+        papel = tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"])
+        self.assertTrue(f"Ano de {passado}" in papel and f"Ano de {este}" in papel)
+        # o operador pede para desmarcar um ano; desmarcar o outro não derruba o pedido
+        self.ok(self.acao("pedir_desmarcar", ano=passado, motivo="errei o ano"))
+        self.assertEqual(self.estado()["pedido"]["ano"], passado)
+        self.ok(self.acao("desmarcar", ano=este))
+        self.assertEqual((anos(), bool(self.estado()["pedido"])), ({este: False, passado: True}, True))
+        self.ok(self.acao("desmarcar", ano=passado))
+        self.assertEqual((anos(), self.estado()["pedido"]), ({este: False, passado: False}, None))
+        texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
+        self.assertIn(f"marcou o recadastramento de {passado}", texto)
+
+    def test_o_que_a_versao_antiga_gravou_continua_valendo(self) -> None:
+        r = rc.row_to_recadastramento([CPF, "José", "06/04/1980", "2024-01-01", "2025-06-10", "maria"])
+        x = rc.situacao(r, date(2026, 2, 1))
+        self.assertEqual(([a["feito"] for a in x["anos"]], x["estado"]), ([False, True], "pendente"))
+        rc.marcar(r, 2026, hoje=date(2026, 2, 1), por="adm")
+        self.assertEqual((r.feito_em, r.anos), ("2026-02-01", "2025:2025-06-10:maria"))
+        rc.desmarcar(r, 2026)
+        self.assertEqual((r.feito_em, r.feito_por, r.anos), ("2025-06-10", "maria", ""))
+        self.assertEqual(rc.situacao(r, date(2027, 5, 1))["estado"], "atrasado")
+        self.assertEqual(rc.situacao(rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2024-01-01"), date(2026, 5, 1))["venceu"], "06/04/2026")
 
     def test_leitura_nao_mexe(self) -> None:
         self.ok(self.acao("nascimento", nascimento="06/04/1980"))
@@ -418,12 +457,12 @@ class FotoDoPescador(Base):
         self.ok()
         self.api.foto_documento(json.dumps({"ficha_id": self.fid}))
         d = self.ok()
-        self.assertEqual((d["origem"], d["salva"]), ("identidade", ""))
-        self.assertTrue(d["documento"].startswith("data:image/jpeg;base64,"))
-        self.assertEqual(set(d["prontas"]), {"normal", "branco"})
-        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "../x"}))["ok"])
-        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": "outra", "versao": "branco"}))["ok"])
-        salvar = json.dumps({"ficha_id": self.fid, "versao": "branco"})
+        self.assertEqual(([o["origem"] for o in d["opcoes"]], d["salva"]), (["identidade"], ""))
+        self.assertTrue(d["opcoes"][0]["documento"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(set(d["opcoes"][0]["prontas"]), {"normal", "branco"})
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "../x", "origem": "identidade"}))["ok"])
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": "outra", "versao": "branco", "origem": "identidade"}))["ok"])
+        salvar = json.dumps({"ficha_id": self.fid, "versao": "branco", "origem": "identidade"})
         self.api.foto_salvar(salvar)
         salva = self.ok()["salva"]
         self.api.load_tarrafa_ficha(CPF)
@@ -438,11 +477,30 @@ class FotoDoPescador(Base):
         self.assertTrue("Salvou a foto" in texto and "Excluiu a foto" in texto)
         self.assertNotIn("base64", json.dumps(G.db))  # a foto nunca vai para a planilha
 
+    def test_identidade_e_carteira_e_a_pessoa_escolhe(self) -> None:
+        import base64
+
+        import test_foto_documento as tfd
+
+        outra = tfd.jpeg(tfd.folha(tfd.pf.desenhar()[0].transpose(tfd.Image.FLIP_LEFT_RIGHT)))
+        for tipo, dados in (("identidade", self.dados), ("pesca", outra)):
+            self.api.upload_defeso_anexo(self.fid, tipo, "doc.jpg", base64.b64encode(dados).decode())
+            self.ok()
+        self.api.foto_documento(json.dumps({"ficha_id": self.fid}))
+        ops = {o["origem"]: o["prontas"] for o in self.ok()["opcoes"]}
+        self.assertEqual(list(ops), ["identidade", "carteira de pesca"])
+        self.assertNotEqual(ops["identidade"]["branco"], ops["carteira de pesca"]["branco"])
+        for origem in ("carteira de pesca", "identidade"):
+            self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco", "origem": origem}))
+            self.assertEqual(self.ok()["salva"], ops[origem]["branco"])
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco", "origem": "outra"}))["ok"])
+        self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco"}))["ok"])
+
     def test_leitura_nao_salva_e_sair_esquece(self) -> None:
         import base64
 
         self.api.foto_documento(json.dumps({"ficha_id": self.fid, "nome": "a.jpg", "arquivo": base64.b64encode(self.dados).decode()}))
-        self.assertEqual(self.ok()["origem"], "arquivo escolhido")
+        self.assertEqual(self.ok()["opcoes"][0]["origem"], "arquivo escolhido")
         self.entrar_como(papel="leitura")
         self.assertFalse(self.api.foto_salvar(json.dumps({"ficha_id": self.fid, "versao": "branco"}))["ok"])
         self.assertFalse(self.api.foto_excluir(self.fid)["ok"])
@@ -459,22 +517,13 @@ class CacaAosErros(Base):
     def fid(self) -> str:
         return self.api._ensure_defeso().por_cpf(CPF).id
 
-    def test_trocar_o_nascimento_nao_serve_para_desmarcar(self) -> None:
-        from datetime import timedelta
-
-        daqui_a = date.today() + timedelta(days=100)
-        self.recad("nascimento", nascimento=daqui_a.replace(year=1984).strftime("%d/%m/%Y"))
+    def test_trocar_o_nascimento_nao_desmarca(self) -> None:
+        self.recad("nascimento", nascimento="06/04/1984")
         self.recad("marcar")
         self.entrar_como()
-        amanha = daqui_a + timedelta(days=1)
-        ontem_fez = self.api._recadastramento()
-        ontem_fez.alterar(CPF, "", lambda r: setattr(r, "feito_em", (date.today() - timedelta(days=5)).isoformat()))
-        burla = (date.today() - timedelta(days=2)).replace(year=1980).strftime("%d/%m/%Y")
-        self.assertFalse(self.recad("nascimento", nascimento=burla)["ok"])
-        self.api.aplicar_leitura_documento(json.dumps({"cpf": CPF, "ficha_id": self.fid(), "nascimento": burla}))
-        self.assertFalse(self.eventos[-1][1]["ok"])
-        self.assertEqual(rc.situacao(ontem_fez.por_cpf()[CPF])["estado"], "realizado")
-        self.assertTrue(self.recad("nascimento", nascimento=amanha.replace(year=1980).strftime("%d/%m/%Y"))["ok"])  # corrigir pode
+        for outra in ("01/01/1980", "31/12/1980"):
+            self.assertTrue(self.recad("nascimento", nascimento=outra)["ok"])
+            self.assertEqual(rc.situacao(self.api._recadastramento().por_cpf()[CPF])["estado"], "realizado")
 
     def test_linha_repetida_le_e_grava_a_mesma(self) -> None:
         """Dois computadores incluindo o mesmo CPF ao mesmo tempo deixam duas linhas."""

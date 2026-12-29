@@ -17,6 +17,7 @@ class RecadastramentoService:
     def __init__(self, client: Any) -> None:
         self.client = client
         self._pronta = False
+        self._cabecalho = False
 
     def _ensure(self) -> None:
         if self._pronta:
@@ -33,7 +34,7 @@ class RecadastramentoService:
 
     def _linhas(self) -> List[Tuple[int, Recadastramento]]:
         self._ensure()
-        rows = self.client.get_values(f"{RECADASTRAMENTO_TAB}!A2:I") or []
+        rows = self.client.get_values(f"{RECADASTRAMENTO_TAB}!A2:K") or []
         return [(i + 2, r) for i, r in enumerate(map(row_to_recadastramento, rows)) if r]
 
     def por_cpf(self) -> Dict[str, Recadastramento]:
@@ -49,6 +50,9 @@ class RecadastramentoService:
         linha, reg = achado or (0, Recadastramento(cpf))
         reg.nome = nome or reg.nome
         mudar(reg)
+        if (reg.anos or reg.pedido_ano) and not self._cabecalho:  # planilha criada antes destas colunas
+            self.client.update_values(f"{RECADASTRAMENTO_TAB}!J1", [RECADASTRAMENTO_HEADER[9:]])
+            self._cabecalho = True
         if linha:
             self.client.update_values(f"{RECADASTRAMENTO_TAB}!A{linha}", [reg.to_row()])
         else:

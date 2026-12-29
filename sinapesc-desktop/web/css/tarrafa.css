@@ -16,6 +16,10 @@
 .tf-res:last-child { border-bottom: 0; }
 .tf-res:focus-visible { background: #F0F7FC; }
 .tf-res-info { flex: 1 1 240px; }
+.tf-res-linha { display: flex; align-items: center; gap: 10px; padding-right: 13px; border-bottom: 1px solid #E3EDF4; }
+.tf-res-linha .tf-res { flex: 1; width: auto; min-width: 0; border-bottom: 0; }
+.tf-res-linha > .btn, .tf-sem-data { flex: none; }
+.tf-sem-data { color: var(--muted); font-size: 13px; }
 .tf-res small { display: block; color: var(--muted); }
 .tf-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tf-tag { display: inline-block; padding: 2px 9px; border-radius: 10px; font: 600 11.5px/1.5 var(--font-body, inherit); border: 1px solid #C9D6DE; background: #F4F7F8; color: #4A6275; }
@@ -104,6 +108,10 @@
 .tf-foto { padding: 0; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: zoom-in; flex: none; overflow: hidden; line-height: 0; }
 .tf-foto img { width: 63px; height: 84px; object-fit: cover; }
 .modal.ft-modal { width: min(640px, 94vw); max-width: none; }
+.ft-escolha { display: flex; justify-content: center; gap: 12px; margin-bottom: 14px; }
+.ft-escolha button { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 7px; border: 2px solid #C9D6DE; border-radius: 14px; background: #fff; color: inherit; font: 600 14px var(--font, inherit); cursor: pointer; }
+.ft-escolha button.on { border-color: #1D6A9F; background: #EAF3F9; }
+.ft-escolha img { width: 42px; height: 56px; object-fit: cover; border-radius: 8px; }
 .ft-par { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .ft-par figure { margin: 0; text-align: center; }
 .ft-par figcaption { font-size: 13px; font-weight: 600; margin-bottom: 6px; }

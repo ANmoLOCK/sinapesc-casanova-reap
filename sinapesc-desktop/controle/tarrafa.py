@@ -231,7 +231,8 @@ def montar_html(
             linha = [("Situação", "FALTA"), ("Prazo (aniversário)", rec["prazo"])]
         else:
             linha = [("Situação", "Sem data de nascimento")]
-        blocos.append("<h2>Recadastramento</h2>" + tabela([linha]))
+        por_ano = [(f"Ano de {a['ano']}", "FEITO" if a["feito"] else "falta") for a in rec.get("anos") or []] if estado and estado != "sem_data" else []
+        blocos.append("<h2>Recadastramento</h2>" + tabela([linha] + ([por_ano] if por_ano else [])))
     if "reap" in secoes:
         titulo = f"<h2>REAP {esc(ficha['ano'])}</h2>"
         if reap and reap.get("tem_ano"):

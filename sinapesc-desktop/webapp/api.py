@@ -221,7 +221,7 @@ def _data_url(jpeg: bytes) -> str:
 FAIXAS_DAS_TELAS = {
     "reap": ("Pessoas!A2:F", "Reap!A2:P", "Config!A2:B", "Auditoria!A2:I",
              "InformeMensal!A2:Y", "InformePeixes!A2:B", "InformePrecos!A2:H"),
-    "defeso": ("Defeso!A2:Z", "Recadastramento!A2:I", "EmitirDecAuditoria!A2:I"),
+    "defeso": ("Defeso!A2:Z", "Recadastramento!A2:K", "EmitirDecAuditoria!A2:I"),
     "consulta_rgp": ("ConsultaRGP!A2:U", "Config!A2:B"),
 }
 
@@ -851,7 +851,7 @@ class SinapescApi:
         return self._recad_service
 
     def recadastramento_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
-        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido.
+        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: este (padrão) ou o passado.
 
         Marcar: quem pode editar. Desmarcar: só o admin; os outros pedem.
         """
@@ -880,34 +880,37 @@ class SinapescApi:
         except (SheetsConfigError, ValueError) as exc:
             return err(str(exc))
         motivo = " ".join(str(data.get("motivo") or "").split())[:200]
+        ano = int(data["ano"]) if str(data.get("ano") or "").isdigit() else datetime.now().year
         detalhe: List[str] = []
 
         def mudar(r: Any) -> None:
             estado = rc.situacao(r)["estado"]
             if acao == "nascimento":
                 detalhe.append(f"data de nascimento: {r.nascimento or '(vazia)'} → {nasc}")
-                rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso(), admin=self._papel == usuarios_mod.PAPEL_ADMIN)
+                rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso())
                 return
             if estado == "sem_data":
                 raise ValueError("Informe a data de nascimento primeiro.")
             if acao == "marcar":
-                if estado == "realizado":
-                    raise ValueError("O recadastramento deste ciclo já está marcado.")
-                r.feito_em, r.feito_por = hoje_iso(), self._admin_user
-                detalhe.append("marcou o recadastramento como realizado")
-            elif estado != "realizado":
-                raise ValueError("O recadastramento deste ciclo não está marcado.")
-            elif acao == "pedir_desmarcar":
+                rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user)
+                detalhe.append(f"marcou o recadastramento de {ano} como realizado")
+                return
+            if acao == "pedir_desmarcar":
+                if ano not in rc.anos_feitos(r):
+                    raise ValueError(f"O recadastramento de {ano} não está marcado.")
                 if r.pedido_em:
                     raise ValueError(f"Já existe um pedido de {r.pedido_por}, à espera do admin.")
-                r.pedido_em, r.pedido_por, r.pedido_motivo = hoje_iso(), self._admin_user, motivo
-                detalhe.append(f"pediu para desmarcar o recadastramento{f': {motivo}' if motivo else ''}")
+                r.pedido_em, r.pedido_por, r.pedido_motivo, r.pedido_ano = hoje_iso(), self._admin_user, motivo, str(ano)
+                detalhe.append(f"pediu para desmarcar o recadastramento de {ano}{f': {motivo}' if motivo else ''}")
                 return
-            elif acao == "desmarcar":
-                r.feito_em = r.feito_por = ""
-                detalhe.append("desmarcou o recadastramento")
+            if acao == "desmarcar":
+                rc.desmarcar(r, ano)
+                detalhe.append(f"desmarcou o recadastramento de {ano}")
+                if r.pedido_em and r.pedido_ano not in ("", str(ano)):
+                    return  # o pedido é do outro ano: continua esperando
             else:
                 detalhe.append(f"recusou o pedido de {r.pedido_por} para desmarcar o recadastramento")
+            r.pedido_ano = ""
             r.pedido_em = r.pedido_por = r.pedido_motivo = ""
 
         def work():
@@ -4100,14 +4103,17 @@ class SinapescApi:
                 fontes.sort(key=lambda f: f[0] != "identidade")
             saida: Dict[str, Any] = {
                 "ficha_id": ficha.id, "nome": display_nome(ficha.nome), "salva": self._foto_salva(ficha.cpf),
-                "documento": "", "origem": "", "prontas": {},
+                "opcoes": [],  # uma por documento em que há foto; a pessoa escolhe
                 "aviso": "" if fontes else (
                     "O documento foi anexado, mas não está na pasta deste computador. Escolha um arquivo."
                     if str(ficha.tem_identidade or ficha.tem_carteira_pesca or "").strip() else "Anexe a identidade ou escolha um arquivo."
                 ),
             }
-            self._foto = {}
+            opcoes: Dict[str, Any] = {}
+            self._foto = {"ficha_id": ficha.id, "cpf": only_digits(ficha.cpf), "nome": ficha.nome, "opcoes": opcoes}
             for origem, nome, abrir in fontes:
+                if origem in opcoes:
+                    continue  # o mesmo documento em .pdf e .jpg: vale o mais novo em que há foto
                 try:
                     rec = fd.extrair(abrir(), nome)
                 except WindowsSemRecurso:
@@ -4116,13 +4122,15 @@ class SinapescApi:
                 except Exception as exc:  # noqa: BLE001
                     saida["aviso"] = f"Não consegui abrir o arquivo: {str(exc)[:120]}"
                     continue
-                if rec:
-                    prontas = {k: fd.em_jpeg(v) for k, v in fe.preparar(*rec).items()}
-                    self._foto = {"ficha_id": ficha.id, "cpf": only_digits(ficha.cpf), "nome": ficha.nome, "prontas": prontas}
-                    saida.update(documento=_data_url(fd.em_jpeg(rec.imagem, 90)), origem=origem, aviso="",
-                                 prontas={k: _data_url(v) for k, v in prontas.items()})
-                    break
-                saida["aviso"] = "Não achei a foto da pessoa. Escaneie de novo, colorido e em 200 dpi ou mais, ou escolha outro arquivo."
+                if not rec:
+                    saida["aviso"] = "Não achei a foto da pessoa. Escaneie de novo, colorido e em 200 dpi ou mais, ou escolha outro arquivo."
+                    continue
+                opcoes[origem] = {k: fd.em_jpeg(v) for k, v in fe.preparar(*rec).items()}
+                saida["opcoes"].append({
+                    "origem": origem, "documento": _data_url(fd.em_jpeg(rec.imagem, 90)), "prontas": {k: _data_url(v) for k, v in opcoes[origem].items()},
+                })
+            if opcoes:
+                saida["aviso"] = ""
             return saida
 
         return self._run_async("foto_documento", work, "Preparando a foto…")
@@ -4135,7 +4143,8 @@ class SinapescApi:
             return err(str(exc))
         foto = self._foto
         versao = str(data.get("versao") or "")
-        if not foto or foto["ficha_id"] != str(data.get("ficha_id") or "") or versao not in foto.get("prontas", {}):
+        origem = str(data.get("origem") or "")
+        if not foto or foto["ficha_id"] != str(data.get("ficha_id") or "") or versao not in foto["opcoes"].get(origem, {}):
             return err("Abra a foto de novo antes de salvar.")
 
         def work():
@@ -4144,9 +4153,9 @@ class SinapescApi:
             arq = caminho(foto["cpf"], load_config())
             arq.parent.mkdir(parents=True, exist_ok=True)
             tmp = arq.with_suffix(".tmp")
-            tmp.write_bytes(foto["prontas"][versao])
+            tmp.write_bytes(foto["opcoes"][origem][versao])
             tmp.replace(arq)  # nunca deixa meia foto no lugar da antiga
-            self._auditar_modulo("defeso", "defeso_anexo", f"Salvou a foto de {foto['nome']}", nome=foto["nome"])
+            self._auditar_modulo("defeso", "defeso_anexo", f"Salvou a foto de {foto['nome']} ({origem})", nome=foto["nome"])
             return {"ficha_id": foto["ficha_id"], "salva": self._foto_salva(foto["cpf"])}
 
         return self._run_async("foto_salva", work, "Salvando a foto…")
@@ -4229,7 +4238,7 @@ class SinapescApi:
 
                 def mudar(r: Any) -> None:
                     antes.append(r.nascimento)
-                    rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso(), admin=self._papel == usuarios_mod.PAPEL_ADMIN)
+                    rc.trocar_nascimento(r, nasc, hoje_iso=hoje_iso())
 
                 try:
                     self._recadastramento().alterar(cpf, nome or display_nome(atual.nome), mudar)

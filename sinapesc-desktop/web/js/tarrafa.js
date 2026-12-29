@@ -35,11 +35,22 @@
     }[r.estado];
   }
 
+  const ANO = new Date().getFullYear();
+  const doAno = (x, ano) => x.recad?.anos?.find((a) => a.ano === ano);
+  /** Os lotes por ano: quem já fez e quem falta, deste ano e do passado. */
+  const lotesDoAno = (ano) => ({
+    [`fez${ano}`]: [`Recadastramento ${ano}: já fez`, (x) => doAno(x, ano)?.feito],
+    [`falta${ano}`]: [`Recadastramento ${ano}: falta marcar`, (x) => x.recad && !doAno(x, ano)?.feito],
+  });
+  const anoDoFiltro = () => Number((/^(?:fez|falta)(\d{4})$/.exec(S.filtro) || [])[1]) || 0;
+
   const FILTROS = {
     "": ["Todos", () => true],
+    ...lotesDoAno(ANO),
+    ...lotesDoAno(ANO - 1),
     pendentes: ["Recadastramento: falta fazer", (x) => x.recad && (x.recad.estado === "pendente" || x.recad.estado === "atrasado")],
     mes: ["Recadastramento: vence em 30 dias ou venceu", (x) => x.recad && (x.recad.estado === "atrasado" || (x.recad.estado === "pendente" && x.recad.dias <= 30))],
-    realizado: ["Recadastramento: realizado", (x) => x.recad && x.recad.estado === "realizado"],
+    realizado: [`Recadastramento ${ANO}: já fez`, (x) => x.recad && x.recad.estado === "realizado"],
     sem_data: ["Sem data de nascimento", (x) => x.recad && x.recad.estado === "sem_data"],
     sem_assinatura: ["Sem assinatura do pescador", (x) => x.assinatura === false],
     com_assinatura: ["Com assinatura do pescador", (x) => x.assinatura === true],
@@ -64,11 +75,13 @@
     const achados = S.itens.filter((x) => FILTROS[S.filtro][1](x) && window.sinapescCombinaBusca(q, x));
     if (["pendentes", "mes"].includes(S.filtro)) achados.sort((a, b) => urgencia(a) - urgencia(b));
     if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : esperando()}</div>` };
-    const linhas = achados.slice(0, MAX).map((x) => `
+    const ano = anoDoFiltro();
+    const podeMarcar = S.filtro.startsWith("falta") && (window.sinapescPode || {}).editar;
+    const linhas = achados.slice(0, MAX).map((x) => `${podeMarcar ? '<div class="tf-res-linha">' : ""}
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
         <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
-        <span class="tf-tags">${x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}${x.assinatura === false ? etiqueta("aviso", "sem assinatura") : ""}</span>
-      </button>`).join("");
+        <span class="tf-tags">${ano && doAno(x, ano) ? etiqueta(doAno(x, ano).feito ? "ok" : "aviso", doAno(x, ano).feito ? `${ano}: feito` : `${ano}: falta`) : ""}${!ano && x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}${x.assinatura === false ? etiqueta("aviso", "sem assinatura") : ""}</span>
+      </button>${podeMarcar ? `${x.recad.estado === "sem_data" ? '<span class="tf-sem-data">sem nascimento</span>' : `<button type="button" class="btn btn-outline-dark btn-sm" data-tf-marcar="${esc(x.cpf)}">✓ Marcar ${ano}</button>`}</div>` : ""}`).join("");
     return { html: `${S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
   }
 
@@ -101,6 +114,8 @@
     q.setSelectionRange(q.value.length, q.value.length);
     document.querySelector("#tf-atualizar").addEventListener("click", () => { S.carregada = false; carregar(true); telaBusca(); });
     document.querySelector("#tf-resultado").addEventListener("click", (e) => {
+      const marca = e.target.closest("[data-tf-marcar]");
+      if (marca) { marcarNaLista(marca.dataset.tfMarcar, anoDoFiltro(), marca); return; }
       const b = e.target.closest("[data-tf-cpf]");
       if (b) abrirFicha(b.dataset.tfCpf);
     });
@@ -138,7 +153,7 @@
     const pode = window.sinapescPode || {};
     const admin = window.sinapescIsAdmin();
     const dis = S.salvandoRecad ? "disabled" : "";
-    const bt = (acao, rot, c) => `<button type="button" class="btn ${c || "btn-outline-dark"} btn-sm" data-tf-recad="${acao}" ${dis}>${rot}</button>`;
+    const bt = (acao, rot, c, ano) => `<button type="button" class="btn ${c || "btn-outline-dark"} btn-sm" data-tf-recad="${acao}" data-ano="${ano || ""}" ${dis}>${rot}</button>`;
     let corpo;
     let botoes = "";
     if (!r) corpo = "<p>A planilha não respondeu. Tente de novo em um minuto.</p>";
@@ -146,13 +161,16 @@
       corpo = `<p>A contagem começa quando a data de nascimento for informada.</p>`;
       if (pode.editar) botoes = bt("nascimento", "Informar nascimento", "btn-primary");
     } else {
-      corpo = kv("Nascimento", r.nascimento) + (r.estado === "realizado"
-        ? kv("Realizado em", r.feito_em) + kv("Próximo ciclo começa após", r.prazo)
+      corpo = kv("Nascimento", r.nascimento) + r.anos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : "falta")).join("") + (r.estado === "realizado"
+        ? kv("Próximo prazo", r.prazo)
         : r.estado === "atrasado" ? kv("Venceu em", r.venceu) + kv("Próximo prazo", r.prazo) : kv("Prazo (aniversário)", r.prazo));
-      if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
-      if (r.estado !== "realizado") botoes = pode.editar ? bt("marcar", "✓ Marcar realizado", "btn-primary") : "";
-      else if (admin) botoes = bt("desmarcar", r.pedido ? "Aceitar e desmarcar" : "Desmarcar") + (r.pedido ? bt("recusar_pedido", "Recusar") : "");
-      else if (pode.escrever && !r.pedido) botoes = bt("pedir_desmarcar", "Pedir para desmarcar");
+      if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar ${r.pedido.ano}${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
+      botoes = r.anos.map((a) => {
+        const doPedido = r.pedido && r.pedido.ano === a.ano;
+        if (!a.feito) return pode.editar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === ANO ? "btn-primary" : "", a.ano) : "";
+        if (admin) return bt("desmarcar", doPedido ? `Aceitar e desmarcar ${a.ano}` : `Desmarcar ${a.ano}`, "", a.ano) + (doPedido ? bt("recusar_pedido", "Recusar", "", a.ano) : "");
+        return pode.escrever && !r.pedido ? bt("pedir_desmarcar", `Pedir para desmarcar ${a.ano}`, "", a.ano) : "";
+      }).join("");
       if (pode.editar) botoes += bt("nascimento", "✎ Nascimento");
     }
     return `<div class="tf-card" id="tf-recad"><h3>Recadastramento ${etiqueta(cls, txt)}</h3><div class="tf-corpo">${corpo}</div><div class="tf-acoes">${botoes}</div></div>`;
@@ -192,9 +210,18 @@
     });
   }
 
-  async function recad(acao) {
+  /** Na lista do ano: um clique marca aquele pescador, sem abrir a ficha dele. */
+  async function marcarNaLista(cpf, ano, botao) {
+    const x = S.itens.find((i) => i.cpf === cpf);
+    if (!(await window.sinapescConfirm(`Marcar ${ano} como feito?`, `Recadastramento de ${ano} de ${x.nome}.\n\nDepois de marcado, só o admin desmarca.`))) return;
+    botao.disabled = true;
+    const r = await api("recadastramento_tarrafa", JSON.stringify({ acao: "marcar", cpf, nome: x.nome, ano })).catch((e) => ({ ok: false, error: String(e) }));
+    if (r && r.ok === false) { botao.disabled = false; toast(r.error, 6000); }
+  }
+
+  async function recad(acao, ano) {
     const f = S.ficha;
-    const dados = { acao, cpf: f.cpf, nome: f.nome };
+    const dados = { acao, cpf: f.cpf, nome: f.nome, ano };
     if (acao === "nascimento") {
       dados.nascimento = await perguntar("Data de nascimento", esc(f.nome), f.recadastramento.nascimento, true);
       if (dados.nascimento === null) return;
@@ -203,8 +230,8 @@
       if (dados.motivo === null) return;
     } else if (acao !== "recusar_pedido") {
       const marcar = acao === "marcar";
-      if (!(await window.sinapescConfirm(marcar ? "Marcar como realizado?" : "Desmarcar o recadastramento?",
-        marcar ? `Recadastramento de ${f.nome}, feito hoje.\n\nDepois de marcado, só o admin desmarca.` : `${f.nome} volta para «falta fazer». Fica registrado na Auditoria.`))) return;
+      if (!(await window.sinapescConfirm(marcar ? `Marcar ${ano} como feito?` : `Desmarcar ${ano}?`,
+        marcar ? `Recadastramento de ${ano} de ${f.nome}.\n\nDepois de marcado, só o admin desmarca.` : `${f.nome} volta para «falta fazer». Fica registrado na Auditoria.`))) return;
     }
     S.salvandoRecad = true;
     if (naTela()) telaFicha();
@@ -339,7 +366,7 @@
     document.querySelectorAll("[data-tf-abrir],[data-tf-editar]").forEach((b) => b.addEventListener("click", () => {
       window.sinapescTarrafaIr(b.dataset.tfAbrir || b.dataset.tfEditar, f, !!b.dataset.tfEditar);
     }));
-    document.querySelectorAll("[data-tf-recad]").forEach((b) => b.addEventListener("click", () => recad(b.dataset.tfRecad)));
+    document.querySelectorAll("[data-tf-recad]").forEach((b) => b.addEventListener("click", () => recad(b.dataset.tfRecad, Number(b.dataset.ano) || undefined)));
     document.querySelectorAll("[data-tf-sec]").forEach((c) => c.addEventListener("change", () => {
       const m = marcadasNaTela();
       localStorage.setItem("sinapesc_tarrafa_secoes", JSON.stringify(m));
@@ -405,6 +432,7 @@
         toast({ nascimento: "Data de nascimento salva.", marcar: "Recadastramento realizado.", desmarcar: "Recadastramento desmarcado.", pedir_desmarcar: "Pedido enviado ao admin.", recusar_pedido: "Pedido recusado." }[d.acao]);
       } else toast(r.error, 6000);
       if (naTela() && S.cpf && S.ficha) telaFicha();
+      else if (naTela() && !S.cpf) pintarBusca();
     });
     window.AppEvents.on("tarrafa_impressa", (r) => {
       liberar();
