@@ -155,6 +155,12 @@ def _certa(sinais: List[Tuple[str, float, float]]) -> bool:
     return all(c >= 0.85 for _, c in numeros) or cpf_valido("".join(s for s, _ in numeros))
 
 
+def _data_em_duvida(sinais: List[Tuple[str, float, float]]) -> bool:
+    """A linha é só uma data, e nenhum número é chute."""
+    numeros = [c for s, _, c in sinais if s.isdigit()]
+    return len(numeros) == 8 and len(sinais) <= 12 and not any(s.isalpha() for s, _, _ in sinais) and min(numeros) >= 0.45
+
+
 def _enquadrar(img: Any) -> Tuple[Any, float, float]:
     """(só a parte com texto, já reta; em quanto ampliar para a letra ter bom tamanho; graus que girou)."""
     import numpy as np
@@ -192,12 +198,15 @@ def posicoes(img: Any) -> Tuple[int, ...]:
     return (90, 270) if deitada else (0, 180)
 
 
-def ler(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]], float]:
-    """([(palavra, x0, y0, x1, y1)], graus que foi preciso girar para endireitar)."""
-    return ler_na_imagem(img)[:2]
+def ler(img: Any, datas_em_duvida: bool = False) -> Tuple[List[tuple], float]:
+    """([(palavra, x0, y0, x1, y1)], graus que foi preciso girar para endireitar).
+
+    datas_em_duvida: traz também a data que não leu com certeza, com um sexto valor, True.
+    """
+    return ler_na_imagem(img, datas_em_duvida)[:2]
 
 
-def ler_na_imagem(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]], float, Any]:
+def ler_na_imagem(img: Any, datas_em_duvida: bool = False) -> Tuple[List[tuple], float, Any]:
     """O mesmo, e a imagem reta e recortada onde as medidas das palavras valem."""
     palavras = []
     with _vez:
@@ -218,7 +227,10 @@ def ler_na_imagem(img: Any) -> Tuple[List[Tuple[str, float, float, float, float]
                 if s != " ":
                     atual.append((s, x0 + pos * (x1 - x0), c))
                     continue
-                if atual and _certa(atual):
-                    palavras.append(("".join(a[0] for a in atual), atual[0][1] - passo, y0 + 0.5 * folga * fy, atual[-1][1] + passo, y1 - 0.5 * folga * fy))
+                certa = bool(atual) and _certa(atual)
+                if certa or (datas_em_duvida and _data_em_duvida(sinais)):
+                    if atual:
+                        caixa = ("".join(a[0] for a in atual), atual[0][1] - passo, y0 + 0.5 * folga * fy, atual[-1][1] + passo, y1 - 0.5 * folga * fy)
+                        palavras.append(caixa if certa else (*caixa, True))
                 atual = []
     return palavras, torto, img

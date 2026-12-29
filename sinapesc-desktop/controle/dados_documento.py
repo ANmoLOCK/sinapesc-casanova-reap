@@ -18,7 +18,8 @@ _ROTULOS = {
     "FEDERATIVA", "CARTEIRA", "NACIONAL", "HABILITACAO", "MINISTERIO", "ESTADO", "SECRETARIA", "PESCADOR", "PROFISSIONAL", "HAB",
 }
 _LIGACAO = re.compile(r"(?<=\s)O[AEO](?=\s)")  # «SILVA OA COSTA»: o leitor troca o D pelo O
-_DATA = re.compile(r"(?<!\d)(\d{2})\s?[/.\-]\s?(\d{2}|[A-Z]{3})\s?[/.\-]\s?(\d{4})(?!\d)")
+# scanner fraco apaga um dos traços: «06-04 1980»; os dois juntos não
+_DATA = re.compile(r"(?<![\d.])(\d{2})(?=[\s/.\-]{1,3}(?:\d{2}|[A-Z]{3})[/.\-]|\s?[/.\-])[\s/.\-]{1,3}(\d{2}|[A-Z]{3})[\s/.\-]{1,3}(\d{4})(?!\d)")
 _MESES = {m: i + 1 for i, m in enumerate("JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split())}
 # o leitor troca 1 por I ou L e 0 por O; os dígitos verificadores dizem se acertou
 _CPF = re.compile(r"(?<![A-Z0-9])(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[.,\s]*(?:[0-9ILO|]\s?){3}[-.,\s/]*[0-9ILO|]\s?[0-9ILO|](?![A-Z0-9])")
@@ -27,6 +28,7 @@ _RG = re.compile(r"(?<![\d/])\d[\d.\-]{4,13}[\dX](?![\d/])")
 _FORMA_CPF = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}")
 # só a identidade nova (CIN) escreve assim: nela o registro geral é o próprio CPF
 _CIN = re.compile(r"GERAL\W{0,4}CPF|CPF\W{0,4}PERSONAL|PERSONAL NUMBER|CARD ISSUER")
+_FORMA_RG = re.compile(r"(?<![\d.])\d{1,2}\.\d{3}\.\d{3}\s?-\s?[\dX]{1,2}(?![\d.])")
 _ORGAO = re.compile(r"\b(SSP|SESP|SDS|SEJUSP|DETRAN|PC|IFP|SJS|PMBA)\b")
 
 
@@ -80,7 +82,7 @@ def _trechos(linhas: Sequence[Sequence[Any]]) -> List[Dict[str, Any]]:
             saida.append(atual)
     return [{
         "txt": " ".join(p.texto for p in t), "x0": t[0].x0, "x1": t[-1].x1,
-        "y0": min(p.y0 for p in t), "y1": max(p.y1 for p in t),
+        "y0": min(p.y0 for p in t), "y1": max(p.y1 for p in t), "duvida": any(p.duvida for p in t),
     } for t in saida]
 
 
@@ -91,7 +93,8 @@ def _vizinhos(trechos: List[Dict[str, Any]], r: Dict[str, Any]) -> List[Dict[str
     for t in trechos:
         if t is r:
             continue
-        mesma = abs((t["y0"] + t["y1"]) / 2 - (r["y0"] + r["y1"]) / 2) < 0.7 * alt
+        # o número costuma ser impresso maior e um pouco acima do título
+        mesma = abs((t["y0"] + t["y1"]) / 2 - (r["y0"] + r["y1"]) / 2) < 0.7 * max(alt, t["y1"] - t["y0"])
         if mesma and t["x0"] >= r["x1"]:
             perto.append((t["x0"] - r["x1"], t))
         elif 0 < (t["y0"] + t["y1"]) / 2 - r["y1"] < 4 * alt and t["x0"] < r["x1"] + 2 * alt and t["x1"] > r["x0"] - 2 * alt:
@@ -116,6 +119,7 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
 
     todas = [d for t in trechos if not re.search(r"\bLEI\b", sem_acento(t["txt"])) for d in _datas(t["txt"])]
     antiga = min(todas, default=None)
+    seguras = {d for t in trechos if not t["duvida"] for d in _datas(t["txt"])}
     junto_do_titulo: List[date] = []
     for r in trechos:
         chave = sem_acento(r["txt"])
@@ -128,7 +132,15 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
                 junto_do_titulo.append(ds[0])
                 break
     if junto_do_titulo:  # a foto pode ter sido lida mais de uma vez: só há certeza se as leituras concordam
-        return junto_do_titulo[0], set(junto_do_titulo) == {antiga}
+        return junto_do_titulo[0], set(junto_do_titulo) == {antiga} <= seguras
+    # RG antigo: o nascimento é impresso na linha da naturalidade, em cima do próprio título
+    for r in trechos:
+        if semelhanca((_nome_chave(r["txt"]).split() or [""])[0], "NATURALIDADE") < 0.7:
+            continue
+        alt = r["y1"] - r["y0"]
+        for t in [r, *trechos]:
+            if abs(t["y0"] + t["y1"] - r["y0"] - r["y1"]) < 2.4 * alt and t["x1"] >= r["x1"] and antiga in _datas(t["txt"]) and plausivel(antiga):
+                return antiga, len(set(todas)) >= 2 and antiga in seguras
     # título ilegível (a data costuma ser impressa em cima dele): o nascimento é a data
     # mais antiga, mas só com outra para comparar; vai como dúvida, para conferir no papel
     if antiga and len(set(todas)) >= 2 and plausivel(antiga):
@@ -161,6 +173,13 @@ def _nome(trechos: List[Dict[str, Any]], cadastrado: str) -> str:
         return max(cands, key=lambda c: semelhanca(_nome_chave(c), chave))
     # sem rótulo legível: só aceita um texto muito parecido e com o mesmo primeiro nome
     pri = chave.split()[0] if chave else ""
+    if pri:  # «NQME JOSE DA SILVA»: o título mal lido fica grudado no nome
+        for t in trechos:
+            partes = t["txt"].split()
+            for n in (1, 2):
+                resto = " ".join(partes[n:])
+                if _parece_nome(resto) and semelhanca(_nome_chave(resto), chave) >= 0.8:
+                    return resto
     soltos = [
         t["txt"] for t in trechos
         if _parece_nome(t["txt"]) and semelhanca(_nome_chave(t["txt"]).split()[0], pri) >= 0.6
@@ -174,10 +193,10 @@ def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
         return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}" if cpf else ""
 
     def achar(txt: str) -> str:
-        limpo = _DATA.sub(" ", sem_acento(txt))
+        limpo = re.sub(r"(?<=[\d.])\s?([.\-])\s?(?=\d)", r"\1", _DATA.sub(" ", sem_acento(txt)))
         for m in _RG.findall(re.sub(r"(?<=\d)[ ](?=\d)", "", limpo)):
             # CPF mal lido, ou só um pedaço dele («111.444.777 -35»), viraria um RG falso
-            if _FORMA_CPF.search(m) or _digitos(m) in cpf:
+            if _FORMA_CPF.search(m) or _digitos(m) in cpf or re.search(r"(?:^|\D)\d{2}\D(?:19|20)\d{2}$", m):  # nem resto de data
                 continue
             if 5 <= len(_digitos(m)) <= 11 and not cpf_valido(_digitos(m)):
                 return m.strip(".-")
@@ -196,6 +215,10 @@ def _rg(trechos: List[Dict[str, Any]], cpf: str) -> str:
         for txt in [chave[m.end():]] + [t["txt"] for t in _vizinhos(trechos, r)[:5]]:
             if achar(txt):
                 return achar(txt)
+    for t in trechos:  # título ilegível: só número escrito com os pontos e o traço do RG
+        m = _FORMA_RG.search(sem_acento(t["txt"]))
+        if m and _digitos(m[0]) not in cpf:
+            return "".join(m[0].split())
     return ""
 
 

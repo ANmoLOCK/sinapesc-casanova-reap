@@ -477,6 +477,21 @@ class DocumentoNaFicha(Base):
         estados = {c["campo"]: c["estado"] for c in self.ok()["campos"]}
         self.assertEqual(estados["nascimento"], "igual")
 
+    def test_a_conferencia_vem_sempre_inteira(self) -> None:
+        """Confere, falta ou não leu: os três dados e o documento vão para a tela, para a pessoa confirmar."""
+        import base64
+
+        from test_leitor_documento import RG_ANTIGO, pdf
+
+        lei = self.anexar([i for i in RG_ANTIGO if i[3] not in ("06/04/1980", "09.876.543-21")])["leitura"]
+        self.assertEqual({c["campo"]: c["estado"] for c in lei["campos"]}, {"nome": "igual", "nascimento": "nao_lido", "rg": "nao_lido"})
+        self.assertFalse(any(c["marcar"] for c in lei["campos"]))
+        self.assertTrue(lei["imagens"][0]["imagem"].startswith("data:image/jpeg;base64,"))
+        self.api.upload_defeso_anexo(self.fid(), "identidade", "x.pdf", base64.b64encode(b"lixo").decode())
+        ruim = self.ok()["leitura"]
+        self.assertEqual([c["estado"] for c in ruim["campos"]], ["nao_lido"] * 3)
+        self.assertEqual((ruim["cpf_ok"], ruim["outra_pessoa"], ruim["cpf_cadastro"]), (False, False, "111.444.777-35"))
+
     def test_nome_corrigido_em_todos_os_modulos(self) -> None:
         self.api._ensure_consulta_rgp().cadastrar_se_novo("Jose Araujo", CPF)
         self.aplicar(nome="JOSÉ ARAÚJO DOS SANTOS", rg="1234567")

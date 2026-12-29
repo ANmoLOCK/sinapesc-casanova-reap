@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import math
 from dataclasses import dataclass
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 
 EXTENSOES_FOTO = (".jpg", ".jpeg", ".png", ".webp")
 _MARCAS = ("NOME", "CPF", "NASC", "REGISTRO", "IDENTIDADE", "FILIACAO", "VALIDADE", "PESCA", "EMISSAO", "BRASIL")
@@ -24,16 +24,21 @@ class Palavra:
     y0: float
     x1: float
     y1: float
+    duvida: bool = False
 
 
 class LeitorIndisponivel(Exception):
     """O Windows deste computador não tem o leitor (ou não é Windows)."""
 
 
-def ler(conteudo: bytes, nome_arquivo: str) -> Tuple[List[List[Palavra]], str]:
-    """(linhas, origem). origem: «pdf» (texto exato) ou «foto» (pode ter erro)."""
+def ler(conteudo: bytes, nome_arquivo: str, *, insistir: bool = False, em_pe: Optional[List[Any]] = None) -> Tuple[List[List[Palavra]], str]:
+    """(linhas, origem). origem: «pdf» (texto exato) ou «foto» (pode ter erro).
+
+    insistir: é documento de pessoa com certeza, então relê até achar tudo. em_pe: recebe as
+    imagens já na posição certa, para mostrar ao lado do que foi lido.
+    """
     if str(nome_arquivo or "").lower().endswith(EXTENSOES_FOTO):
-        return _ler_foto(conteudo), "foto"
+        return _ler_foto(conteudo, insistir, em_pe), "foto"
     import pymupdf
 
     with pymupdf.open(stream=conteudo, filetype="pdf") as doc:
@@ -43,16 +48,20 @@ def ler(conteudo: bytes, nome_arquivo: str) -> Tuple[List[List[Palavra]], str]:
         desloc = 0.0
         for pag in list(doc)[:3]:
             for w in _agrupar([Palavra(w[4], w[0], w[1], w[2], w[3]) for w in pag.get_text("words")]):
-                linhas.append([Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc) for p in w])
+                linhas.append([Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc, p.duvida) for p in w])
             desloc += pag.rect.height + 100
         if sum(len(p.texto) for li in linhas for p in li) >= 40 and _pontos(linhas) >= 2:
+            if em_pe is not None:
+                for pag in list(doc)[:2]:
+                    pix = pag.get_pixmap(dpi=150, alpha=False)
+                    em_pe.append(abrir_foto(pix.tobytes("png")).convert("RGB"))
             return linhas, "pdf"
         linhas, desloc = [], 0.0
         for pag in list(doc)[:2]:
             escala = _escala(pag)
             pix = pag.get_pixmap(matrix=pymupdf.Matrix(escala, escala), alpha=False)
-            for li in _ler_foto(pix.tobytes("png")):
-                linhas.append([Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc) for p in li])
+            for li in _ler_foto(pix.tobytes("png"), insistir, em_pe):
+                linhas.append([Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc, p.duvida) for p in li])
             desloc += pix.height + 300
         return linhas, "foto"
 
@@ -94,43 +103,100 @@ def abrir_foto(conteudo: bytes) -> Any:
     return img.rotate(giro, expand=True) if giro else img
 
 
-def _ler_foto(conteudo: bytes) -> List[List[Palavra]]:
-    """O leitor do Windows primeiro, que é rápido. Se faltar nome, CPF ou nascimento, a inteligência artificial lê."""
+def _ler_foto(conteudo: bytes, insistir: bool = False, em_pe: Optional[List[Any]] = None) -> List[List[Palavra]]:
+    """O leitor do Windows primeiro, que é rápido. Se faltar algum dado, a inteligência artificial lê."""
     from controle import leitor_ia
 
-    cor = abrir_foto(conteudo)
+    cor = abrir_foto(conteudo).convert("RGB")
     img = cor.convert("L")
     maior = max(img.size)
     com_ia = leitor_ia.disponivel()
+    giro = [0]
     try:
-        linhas, graus, torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
-    except LeitorIndisponivel:
-        if not com_ia:
-            raise
-        linhas, graus, torto = [], 0, 0.0
-    if _completo(linhas) or not _pessoal(linhas):
-        return linhas
-    if com_ia:
         try:
-            lidas = _ler_ia(cor, graus)
-            return lidas if _completo(lidas) else _juntar([lidas, linhas])
-        except Exception:  # noqa: BLE001 — computador sem memória ou sem o componente: segue com o do Windows
-            if not linhas:
-                raise LeitorIndisponivel("O leitor de documentos não abriu neste computador.") from None
-    return _ampliar(img, linhas, graus, torto) if _letra_miuda(linhas) else linhas
+            linhas, giro[0], torto = _em_pe(_clarear(_ate(img, 2600 if maior > 2600 else max(1800, maior))))
+        except LeitorIndisponivel:
+            if not com_ia:
+                raise
+            linhas, torto = [], 0.0
+        pronto = _tudo if insistir else _completo
+        # letra miúda sai tão embaralhada que nem parece documento: quem insiste não desiste aqui
+        if pronto(linhas) or not (insistir or _pessoal(linhas)):
+            return linhas
+        if com_ia:
+            try:
+                return _ler_com_ia(cor, linhas, giro, insistir)
+            except Exception:  # noqa: BLE001 — computador sem memória ou sem o componente: segue com o do Windows
+                if not linhas:
+                    raise LeitorIndisponivel("O leitor de documentos não abriu neste computador.") from None
+        return _ampliar(img, linhas, giro[0], torto) if _letra_miuda(linhas) and not _completo(linhas) else linhas
+    finally:
+        if em_pe is not None:
+            em_pe.append(cor.rotate(giro[0], expand=True) if giro[0] else cor)
 
 
-def _ler_ia(img: Any, graus: int) -> List[List[Palavra]]:
+def _ler_com_ia(cor: Any, linhas: List[List[Palavra]], giro: List[int], insistir: bool) -> List[List[Palavra]]:
+    """Lê como está; se faltar dado, só a tinta preta, separada com mais e com menos rigor. ``giro`` sai com a posição achada."""
+    def chega(ls: List[List[Palavra]], com_certeza: bool = False) -> bool:
+        return _tudo(ls, com_certeza) if insistir else _completo(ls)
+
+    lidas, graus = _ler_ia(cor, giro[0])
+    if lidas:
+        giro[0] = graus
+    if chega(lidas, com_certeza=True):
+        return lidas
+    leituras = [lidas, linhas]
+    if not _pessoal(lidas):
+        return _juntar(leituras)
+    reta = cor.rotate(giro[0], expand=True) if giro[0] else cor
+    # a frente do RG não tem dado nenhum: em lote nem relê, e no documento avulso só uma vez
+    for n, teto in enumerate((0.62, 0.72, 0.54, 0.8) if insistir else (0.62, 0.72)):
+        if (n or not insistir) and not _algum(leituras):
+            break
+        leituras.append(_ler_em_pe(_so_tinta_preta(reta, teto), datas_em_duvida=True))
+        if chega(_juntar(leituras)):
+            break
+    return _juntar(leituras)
+
+
+def _algum(leituras: List[List[List[Palavra]]]) -> bool:
+    from controle.dados_documento import extrair
+
+    return any(lido["cpfs"] or lido["nome"] or lido["rg"] for lido in (extrair(li, nome="") for li in leituras))
+
+
+def _so_tinta_preta(img: Any, teto: float = 0.62) -> Any:
+    """Apaga o que é impresso em cor: no RG antigo, a data sai em cima do título verde e os dois se misturam.
+
+    A tinta preta é escura nas três cores; a verde é clara em uma. ``teto``: do quanto do fundo para cima vira branco.
+    """
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    v = np.asarray(img.convert("RGB"), np.float32).max(2)
+    pequena = Image.fromarray(v.astype("uint8")).resize([max(8, round(t / 6)) for t in img.size], Image.BOX)
+    fundo = pequena.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(4))
+    fundo = np.maximum(np.asarray(fundo.resize(img.size, Image.BILINEAR), np.float32), 40)
+    claro = np.clip((v / fundo - 0.36) / (teto - 0.36), 0, 1)
+    return Image.fromarray((claro * 255).astype("uint8")).convert("RGB")
+
+
+def _ler_em_pe(img: Any, datas_em_duvida: bool = False) -> List[List[Palavra]]:
     from controle import leitor_ia
 
-    melhor: List[List[Palavra]] = []
+    return _agrupar([Palavra(*p) for p in leitor_ia.ler(img, datas_em_duvida)[0]])
+
+
+def _ler_ia(img: Any, graus: int) -> Tuple[List[List[Palavra]], int]:
+    from controle import leitor_ia
+
+    melhor: Tuple[List[List[Palavra]], int] = ([], graus)
     posicoes = leitor_ia.posicoes(img)
     for g in dict.fromkeys((graus, *posicoes)) if posicoes else ():
-        palavras, _ = leitor_ia.ler(img.rotate(g, expand=True) if g else img)
-        linhas = _agrupar([Palavra(*p) for p in palavras])
-        if not melhor or _pontos(linhas) > _pontos(melhor):
-            melhor = linhas
-        if _pontos(melhor) >= 2:
+        linhas = _ler_em_pe(img.rotate(g, expand=True) if g else img)
+        if not melhor[0] or _pontos(linhas) > _pontos(melhor[0]):
+            melhor = linhas, g
+        if _pontos(melhor[0]) >= 2:
             break
     return melhor
 
@@ -222,6 +288,13 @@ def _completo(linhas: List[List[Palavra]]) -> bool:
     return bool(lido["cpfs"] and lido["nome"] and lido["nascimento"])
 
 
+def _tudo(linhas: List[List[Palavra]], com_certeza: bool = True) -> bool:
+    from controle.dados_documento import extrair
+
+    lido = extrair(linhas, nome="")
+    return bool(lido["cpfs"] and lido["nome"] and lido["nascimento_certo" if com_certeza else "nascimento"] and lido["rg"])
+
+
 def _juntar(leituras: List[List[List[Palavra]]]) -> List[List[Palavra]]:
     """Todas as leituras, uma embaixo da outra, a mais completa primeiro: o que uma não leu, a outra completa."""
     from controle.dados_documento import extrair
@@ -233,7 +306,7 @@ def _juntar(leituras: List[List[List[Palavra]]]) -> List[List[Palavra]]:
     juntas: List[List[Palavra]] = []
     desloc = 0.0
     for linhas in sorted(leituras, key=nota, reverse=True):
-        juntas += [[Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc) for p in li] for li in linhas]
+        juntas += [[Palavra(p.texto, p.x0, p.y0 + desloc, p.x1, p.y1 + desloc, p.duvida) for p in li] for li in linhas]
         desloc += max((p.y1 for li in linhas for p in li), default=0) + 1000
     return juntas
 

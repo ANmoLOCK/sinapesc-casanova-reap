@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import re
@@ -3452,17 +3453,20 @@ class SinapescApi:
             return None
         cpf = only_digits(ficha.cpf)
         lidos: List[Dict[str, Any]] = []
+        imagens: List[Dict[str, str]] = []
         erro = ""
-        for _tipo, arquivo, abrir in docs:
+        for tipo, arquivo, abrir in docs:
+            em_pe: List[Any] = []
             try:
-                linhas, _origem = ler(abrir(), arquivo)
+                try:
+                    linhas, _origem = ler(abrir(), arquivo, insistir=True, em_pe=em_pe)
+                finally:
+                    imagens += [{"nome": "Identidade" if tipo == "identidade" else "Carteira de pesca", "imagem": self._miniatura(x)} for x in em_pe]
                 lidos.append(dd.extrair(linhas, nome=ficha.nome))
             except LeitorIndisponivel as exc:
                 erro = f"Documento guardado, mas não lido. {exc}"
             except Exception as exc:  # noqa: BLE001
                 erro = f"Documento guardado, mas não lido: {str(exc)[:120]}"
-        if not lidos:
-            return {"erro": erro}
         nascimento = ""
         try:
             reg = self._recadastramento().por_cpf().get(cpf)
@@ -3474,23 +3478,48 @@ class SinapescApi:
             dd.conferir(x, cpf=cpf, nome=display_nome(ficha.nome), rg=ficha.rg, nascimento=nascimento) for x in lidos
         ]
         bons = [p for p in partes if not p["outra_pessoa"]]
-        saida = dict(next((p for p in partes if p["outra_pessoa"]), None) or bons[0])
+        nada = {"campos": [], "cpf_ok": False, "cpf_lido": "", "outra_pessoa": False}
+        saida = dict(next((p for p in partes if p["outra_pessoa"]), None) or (bons[0] if bons else nada))
         if bons and not saida["outra_pessoa"]:
             campos: Dict[str, Any] = {}
             for p in bons:
                 for c in p["campos"]:
                     campos.setdefault(c["campo"], c)
             saida.update(campos=list(campos.values()), cpf_ok=any(p["cpf_ok"] for p in bons))
+        # os três aparecem sempre: o que não foi lido, a pessoa olha no documento e digita
+        achados = {c["campo"]: c for c in saida["campos"]}
+        saida["campos"] = [
+            achados.get(campo) or {"campo": campo, "rotulo": rotulo, "atual": atual, "lido": "", "estado": "nao_lido", "marcar": False, "certo": True}
+            for campo, rotulo, atual in (("nome", "Nome", display_nome(ficha.nome)), ("nascimento", "Data de nascimento", nascimento), ("rg", "RG", ficha.rg))
+        ]
         for c in saida["campos"]:
-            if c["campo"] == "nome":
+            if c["campo"] == "nome" and c["lido"]:
                 c["lido"] = display_nome(c["lido"])
         from atualizacao import PAGINA_DOWNLOAD
         from controle import leitor_ia
 
         return {
             **saida, "cpf_lido": format_cpf(saida["cpf_lido"]) if saida["cpf_lido"] else "", "baixar_leitor": "" if leitor_ia.disponivel() else PAGINA_DOWNLOAD,
-            "cpf": cpf, "nome": display_nome(ficha.nome), "ficha_id": ficha.id,
+            "cpf": cpf, "nome": display_nome(ficha.nome), "ficha_id": ficha.id, "cpf_cadastro": format_cpf(cpf),
+            "erro": "" if lidos else erro, "imagens": imagens[:4],
         }
+
+    @staticmethod
+    def _miniatura(img: Any) -> str:
+        """O documento para conferir na tela: legível, sem pesar."""
+        from PIL import Image, ImageFilter
+
+        buf = io.BytesIO()
+        copia = img.convert("RGB")
+        # a identidade costuma vir pequena no meio de uma folha branca: mostra só ela
+        k = max(copia.size) / 300
+        sujo = copia.convert("L").resize([max(1, round(t / k)) for t in copia.size], Image.BOX).point(lambda v: 255 if v < 225 else 0)
+        caixa = sujo.filter(ImageFilter.MedianFilter(3)).getbbox()
+        if caixa:
+            copia = copia.crop([round(v) for v in (max(0, caixa[0] - 6) * k, max(0, caixa[1] - 6) * k, min(copia.width, (caixa[2] + 6) * k), min(copia.height, (caixa[3] + 6) * k))])
+        copia.thumbnail((1500, 1500))
+        copia.save(buf, "JPEG", quality=80)
+        return _data_url(buf.getvalue())
 
     @staticmethod
     def _foto_salva(cpf: str) -> str:

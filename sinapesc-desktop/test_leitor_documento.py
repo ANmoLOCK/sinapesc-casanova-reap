@@ -16,6 +16,7 @@ import pymupdf
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import cin_ficticia as cin
+import rg_ficticio as rg
 from controle import dados_documento as dd
 from controle import leitor_documento as ld
 from controle import leitor_ia
@@ -111,6 +112,35 @@ class CpfTorto(unittest.TestCase):
             self.assertEqual(self.cpfs(txt), [CPF], txt)
         for txt in ("111.444.777-36", "OLILOILOLIL", "5111.444.777-35", "111.444.777"):
             self.assertEqual(self.cpfs(txt), [], txt)
+
+
+class RgAntigo(unittest.TestCase):
+    """O que se perdia no RG verde: número acima do título, traço apagado, data em cima do título."""
+
+    def ext(self, *textos, nome="") -> dict:
+        return dd.extrair([[ld.Palavra(t, x, y, x + len(t) * alt * 0.6, y + alt, *d)] for x, y, alt, t, *d in textos], nome=nome, hoje=HOJE)
+
+    def test_numero_um_pouco_acima_do_titulo(self) -> None:
+        self.assertEqual(self.ext((682, 75, 15, "RG"), (750, 58, 27, "09.876.543-21"))["rg"], "09.876.543-21")
+        self.assertEqual(self.ext((10, 10, 20, "09.876.543 - 21"))["rg"], "09.876.543-21")  # sem título
+        for nao in ("111.444.778-35", "12 03-2004", "12.03-2004", "345 RT 006789"):
+            self.assertEqual(self.ext((10, 10, 20, nao))["rg"], "", nao)
+
+    def test_data_com_traco_apagado(self) -> None:
+        for txt in ("06-04 1980", "06.04-1980", "06-04- 1980", "06 04-1980"):
+            self.assertEqual(dd._datas(txt), [date(1980, 4, 6)], txt)
+        for txt in ("06 04 1980", "026 387 0139", "111.444.777-35", "SEDE LV 012 FL 345"):
+            self.assertEqual(dd._datas(txt), [], txt)
+
+    def test_nascimento_na_linha_da_naturalidade(self) -> None:
+        base = ((8, 40, 10, "NATURALID CASA NOVA BA"), (600, 41, 14, "06-04-1980"))
+        r = self.ext(*base, (600, 5, 14, "12-03-2004"))
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", True))
+        r = self.ext((8, 40, 10, "NATURALID CASA NOVA BA"), (600, 41, 14, "06-04-1980", True), (600, 5, 14, "12-03-2004"))
+        self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", False))  # lida com dúvida
+
+    def test_titulo_grudado_no_nome(self) -> None:
+        self.assertEqual(self.ext((8, 10, 10, "NQME JOSE DA SILVA"), nome="José da Silva")["nome"], "JOSE DA SILVA")
 
 
 class Conferencia(unittest.TestCase):
@@ -230,6 +260,21 @@ class InteligenciaArtificial(unittest.TestCase):
                 self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], cin.NASC, cin.CPF))
                 # uma letra pode sair trocada: o CPF é que diz de quem é, e o nome vai para a pessoa conferir
                 self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), dd._nome_chave(cin.NOME)), 0.85)
+
+    def test_rg_antigo_com_a_data_em_cima_do_titulo(self) -> None:
+        casos = {"150 dpi": rg.escaneado(), "150 dpi borrado e deitado": rg.escaneado(borrao=0.9).rotate(90, expand=True), "120 dpi": rg.escaneado(dpi=120)}
+        for nome, img in casos.items():
+            with self.subTest(nome):
+                b = io.BytesIO()
+                img.save(b, "JPEG", quality=90)
+                em_pe: list = []
+                t = time.time()
+                linhas, _ = ld.ler(b.getvalue(), "x.jpg", insistir=True, em_pe=em_pe)
+                r = dd.extrair(linhas, nome="", hoje=HOJE)
+                print(f"rg {nome}: {time.time() - t:.1f}s {r}")
+                self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], rg.NASC, rg.RG))
+                self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), rg.NOME), 0.9)
+                self.assertGreater(em_pe[0].width, em_pe[0].height)  # em pé para a pessoa conferir
 
     def test_numero_com_duvida_e_descartado(self) -> None:
         def lido(txt, certeza):
