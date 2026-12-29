@@ -6,6 +6,18 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.19] — 2026-12-29 — Botões e linhas inflam com o mouse em cima
+
+**Tag:** [`v2.1.0.19`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.19)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.19/SinapescREAP-Windows-v2.1.0.19.zip
+
+- Tudo que é de clicar cresce de leve quando o mouse passa em cima, sem sombra e sem mudar de cor. Campo de preencher, lista de escolher e caixinha de marcar não mudam
+- A linha do sócio cresce inteira no REAP, Defeso, Consulta RGP, Informe Mensal, Assinaturas e busca da Ficha
+- Tela inicial: só o desenho e o nome do módulo recebem o clique; o branco em volta não. No tema Padrão vale o botão inteiro
+- Com «reduzir movimento» ligado no Windows, o efeito não aparece
+
+---
+
 ## [v2.1.0.18] — 2026-12-29 — Consulta RGP mais rápida e com tela nova
 
 **Tag:** [`v2.1.0.18`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.18)  
