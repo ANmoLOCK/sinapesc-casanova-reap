@@ -29,6 +29,10 @@
 .in-grupos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .in-grupo { display: contents; }
 .in-parte { padding: 14px 16px 14px 18px; border-radius: 22px; background: #fff; box-shadow: var(--sombra); }
+/* Secretaria | Defeso Fácil, e embaixo Consulta & QR | Módulo Consulta */
+.in-parte:has(#go-lista) { order: 1; }
+.in-parte:has(#go-consulta-rgp, #go-emitirdec) { order: 2; }
+.in-parte:has(#go-usuarios, #go-aprovacoes) { order: 3; }
 .in-parte h3 { margin: 0 0 4px; font-size: 16.5px; letter-spacing: -.01em; color: #17344C; }
 .in-parte p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; color: #5B7080; }
 .in-itens { display: flex; flex-wrap: wrap; gap: 8px; margin-left: -1px; }
