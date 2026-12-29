@@ -17,6 +17,7 @@ from controle.consulta_rgp import (
     CONSULTA_RGP_PREF_GOVBR_SENHA,
     CONSULTA_RGP_TAB,
     RegistroConsultaRgp,
+    aplicar_consulta,
     new_id,
     normalizar_data_rgp,
     now_stamp,
@@ -166,16 +167,6 @@ class ConsultaRgpService:
                 out.append(reg)
         return out
 
-    def mapa_id_linha(self) -> Dict[str, int]:
-        """id → número da linha na planilha (1 GET). Usado no lote anti-cota."""
-        self.ensure()
-        rows = self.client.get_values(f"{CONSULTA_RGP_TAB}!A2:A")
-        out: Dict[str, int] = {}
-        for i, r in enumerate(rows):
-            if r and str(r[0]).strip():
-                out[str(r[0]).strip()] = i + 2
-        return out
-
     def atualizar_linha(self, reg: RegistroConsultaRgp, row_idx: int) -> RegistroConsultaRgp:
         """1 WRITE — sem reler a planilha (consulta em lote / anti-cota)."""
         if row_idx < 2:
@@ -183,6 +174,26 @@ class ConsultaRgpService:
         self.ensure()
         self.client.update_values(f"{CONSULTA_RGP_TAB}!A{row_idx}", [reg.to_row()])
         return reg
+
+    def gravar_consultas(self, itens: List[Dict]) -> int:
+        """Grava um grupo de consultas ``{id, cpf, data, situacao, em}``: 1 leitura + 1 escrita.
+
+        Relê a planilha antes: a linha certa e o que outra pessoa mudou no cadastro durante a fila são respeitados.
+        Consulta que já está lá (ou mais antiga que a de lá) não entra de novo.
+        """
+        self.ensure()
+        linhas = self.client.get_values(f"{CONSULTA_RGP_TAB}!{CONSULTA_RGP_DATA_RANGE}")
+        regs = {reg.id: (i, reg) for i, reg in enumerate(map(row_to_registro, linhas), start=2) if reg}
+        mudou: Dict[int, RegistroConsultaRgp] = {}
+        for item in itens:
+            linha, reg = regs.get(str(item["id"]), (0, None))
+            if reg is None or (reg.ultima_consulta_em or "") >= item["em"]:
+                continue
+            mudou[linha] = aplicar_consulta(reg, item)
+        self.client.batch_update_values(
+            [{"range": f"{CONSULTA_RGP_TAB}!A{linha}", "values": [reg.to_row()]} for linha, reg in mudou.items()]
+        )
+        return len(mudou)
 
     def por_id(self, registro_id: str) -> Optional[RegistroConsultaRgp]:
         rid = (registro_id or "").strip()

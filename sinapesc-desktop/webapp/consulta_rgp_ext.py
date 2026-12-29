@@ -11,8 +11,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from controle.consulta_rgp import (
     SEGUNDOS_POR_CONSULTA_EST,
-    aplicar_resultado_mpa,
+    aplicar_consulta,
     normalize_situacao,
+    now_stamp,
     resumo_kpis,
 )
 from controle.consulta_rgp_funcoes import (
@@ -22,8 +23,9 @@ from controle.consulta_rgp_funcoes import (
     listar_vencidos,
     rodar_fila_inteligente,
 )
+from controle.consulta_rgp_funcoes.caderno import Caderno
 from controle.consulta_rgp_mpa import consultar_cpf_isolado, janela
-from ui.formatters import cpf_digitos_validos, normalize_cpf
+from ui.formatters import normalize_cpf
 from ui.theme import ORG_FULL, ORG_SHORT
 from webapp.serialize import ok
 
@@ -51,22 +53,10 @@ def selecionar_alvos(regs: Sequence[Any], *, ids: List[str], todos: bool) -> Lis
     return [r for r in regs if r.id in idset]
 
 
-def consultar_um_registro(
-    svc: Any,
-    reg: Any,
-    *,
-    row_idx: int = 0,
-    auditar: bool = True,
-) -> Dict[str, Any]:
-    """Uma consulta MPA + gravação.
-
-    Com ``row_idx`` > 0 usa ``atualizar_linha`` (1 write) — anti-cota no lote.
-    Sem ``row_idx`` cai no ``salvar`` completo (consulta individual).
-    """
+def consultar_um_registro(reg: Any, caderno: Any) -> Dict[str, Any]:
+    """Uma consulta MPA da fila: anota no caderno, que leva em grupos para a planilha."""
     situacao_antes = normalize_situacao(reg.situacao_rgp or "")
     alvo = normalize_cpf(reg.cpf)
-    if len(alvo) != 11 or not cpf_digitos_validos(alvo):
-        alvo = normalize_cpf(reg.cpf)
     if len(alvo) != 11:
         return {"ok": False, "erro": "CPF inválido", "situacao_antes": situacao_antes}
 
@@ -83,35 +73,13 @@ def consultar_um_registro(
     if not data:
         return {"ok": False, "erro": "API MPA sem dados", "situacao_antes": situacao_antes}
 
-    # Robô grava a situação verdadeira do MPA (não o filtro da UI)
-    aplicar_resultado_mpa(reg, data, ator="Sistema")
-    if result.get("situacao"):
-        sit_mpa = normalize_situacao(result.get("situacao"))
-        if sit_mpa and sit_mpa != "Não consultado":
-            reg.situacao_rgp = sit_mpa
-        elif not reg.situacao_rgp or reg.situacao_rgp == "Não consultado":
-            reg.situacao_rgp = sit_mpa or reg.situacao_rgp
-    reg.cpf = alvo
-
-    if row_idx and row_idx >= 2 and hasattr(svc, "atualizar_linha"):
-        salvo = svc.atualizar_linha(reg, int(row_idx))
-    else:
-        salvo = svc.salvar(reg.to_dict())
-
-    if auditar:
-        try:
-            svc.registrar_auditoria(
-                "consulta_rgp_consulta",
-                f"Consultou MPA (lote): {salvo.nome} → {salvo.situacao_rgp}",
-                person_id=salvo.id,
-                nome=salvo.nome,
-            )
-        except Exception:  # noqa: BLE001
-            pass
+    item = {"id": reg.id, "cpf": alvo, "data": data, "situacao": result.get("situacao") or "", "em": now_stamp()}
+    caderno.anotar(item)
+    aplicar_consulta(reg, item)  # a tela mostra na hora
     return {
         "ok": True,
-        "registro": salvo.to_dict(),
-        "situacao": salvo.situacao_rgp,
+        "registro": reg.to_dict(),
+        "situacao": reg.situacao_rgp,
         "situacao_antes": situacao_antes,
     }
 
@@ -126,7 +94,10 @@ def executar_lote(
     on_progress: Callable[[Dict[str, Any]], None],
     on_status: Optional[Callable[[str], None]] = None,
     max_falhas_seguidas: int = 3,
+    arquivo: Path,
+    abrir_svc: Callable[[], Any],
 ) -> Dict[str, Any]:
+    """``arquivo``: o caderno deste computador. ``abrir_svc``: conexão só para levar o caderno à planilha."""
     alvos = selecionar_alvos(regs, ids=ids, todos=todos)
     if not alvos:
         raise ValueError("Nenhum registro para consultar.")
@@ -143,7 +114,7 @@ def executar_lote(
             "mensagem": (
                 f"Iniciando fila de {total} sócio(s). Estimativa: ~{est_min} min. "
                 f"Pausa após {max_falhas_seguidas} falhas seguidas. "
-                "Gravação leve (anti-cota Sheets)."
+                "Cada consulta é guardada na hora e vai em grupos para a planilha."
             ),
         }
     )
@@ -155,17 +126,12 @@ def executar_lote(
     except Exception:  # noqa: BLE001
         pass
 
-    # 1 GET de IDs → evita listar/por_id/_row_index a cada CPF (cota 60/429)
-    try:
-        id_to_row = svc.mapa_id_linha() if hasattr(svc, "mapa_id_linha") else {}
-    except Exception:  # noqa: BLE001
-        id_to_row = {}
+    caderno = Caderno(arquivo, abrir_svc)
 
     def _consultar(reg: Any) -> Dict[str, Any]:
         if on_status:
             on_status(f"Consultando: {getattr(reg, 'nome', '') or getattr(reg, 'cpf', '')}…")
-        row = int(id_to_row.get(str(getattr(reg, "id", "") or ""), 0) or 0)
-        return consultar_um_registro(svc, reg, row_idx=row, auditar=False)
+        return consultar_um_registro(reg, caderno)
 
     try:
         resultado = rodar_fila_inteligente(
@@ -178,13 +144,19 @@ def executar_lote(
         )
     finally:
         janela.fechar()
+        ficaram = caderno.fechar()
+    if ficaram:
+        resultado.mensagem += (
+            f" {ficaram} consulta(s) ainda não foram para a planilha: estão guardadas neste computador"
+            " e vão sozinhas quando a Consulta RGP abrir de novo."
+        )
 
     try:
         svc.registrar_auditoria("consulta_rgp_lote_fim", resultado.mensagem)
     except Exception:  # noqa: BLE001
         pass
 
-    regs2 = svc.listar()
+    regs2 = list(regs) if ficaram else svc.listar()  # sem internet, mostra o que foi consultado
     return {
         "ok_count": resultado.ok_count,
         "fail_count": resultado.fail_count,

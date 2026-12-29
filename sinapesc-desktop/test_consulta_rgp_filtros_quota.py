@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import MagicMock
@@ -70,22 +71,15 @@ def test_js_filtros_oficiais():
     assert '"Pend. regularização"' not in js.split("RGP_CHIP_SITUACOES")[1].split("];")[0]
 
 
-def test_lote_consulta_usa_atualizar_linha_sem_auditoria_por_item():
-    """Simula fila: 1 mapa + N updates (sem N×listar + N×audit)."""
-    writes: List[str] = []
+def test_lote_consulta_grava_em_grupo_sem_auditoria_por_item():
+    """Simula fila: as consultas vão em grupo (sem 1 gravação e 1 auditoria por pescador)."""
+    writes: List[List[str]] = []
     audits: List[str] = []
 
     class FakeSvc:
-        def mapa_id_linha(self):
-            return {"a": 2, "b": 3, "c": 4}
-
-        def atualizar_linha(self, reg, row_idx):
-            writes.append(f"upd:{reg.id}:{row_idx}")
-            return reg
-
-        def salvar(self, payload):
-            writes.append(f"salvar:{payload.get('id')}")
-            return RegistroConsultaRgp(**{**payload})
+        def gravar_consultas(self, itens):
+            writes.append([f"{x['id']}:{x['situacao']}" for x in itens])
+            return len(itens)
 
         def registrar_auditoria(self, acao, detalhe, **kw):
             audits.append(acao)
@@ -119,10 +113,11 @@ def test_lote_consulta_usa_atualizar_linha_sem_auditoria_por_item():
             cancel_check=lambda: False,
             on_progress=lambda _p: None,
             max_falhas_seguidas=3,
+            arquivo=Path(tempfile.mkdtemp()) / "fila.jsonl",
+            abrir_svc=lambda: svc,
         )
         assert out["ok_count"] == 3
-        assert all(w.startswith("upd:") for w in writes), writes
-        assert len(writes) == 3
+        assert writes == [[f"a:{SITUACAO_ATIVO}", f"b:{SITUACAO_AGUARDANDO_ANALISE}", f"c:{SITUACAO_FINALIZADA}"]], writes
         # só auditoria inicio + fim (não por item)
         assert audits.count("consulta_rgp_lote_inicio") == 1
         assert audits.count("consulta_rgp_lote_fim") == 1
@@ -133,19 +128,8 @@ def test_lote_consulta_usa_atualizar_linha_sem_auditoria_por_item():
 
 def test_robo_grava_situacao_mpa_nao_filtro():
     """Mesmo fora do filtro UI (ex. Suspenso), o robô deve gravar o valor do MPA."""
-    class FakeSvc:
-        def atualizar_linha(self, reg, row_idx):
-            return reg
-
-        def salvar(self, payload):
-            return RegistroConsultaRgp(
-                id=payload.get("id") or "x",
-                nome=payload.get("nome") or "",
-                cpf=payload.get("cpf") or "",
-                situacao_rgp=payload.get("situacao_rgp") or "",
-            )
-
-        def registrar_auditoria(self, *a, **k):
+    class Caderno:
+        def anotar(self, item):
             pass
 
     orig = ext.consultar_cpf_isolado
@@ -158,7 +142,7 @@ def test_robo_grava_situacao_mpa_nao_filtro():
         reg = RegistroConsultaRgp(
             id="x", nome="Teste", cpf="09545332590", situacao_rgp=SITUACAO_ATIVO
         )
-        out = ext.consultar_um_registro(FakeSvc(), reg, row_idx=2, auditar=False)
+        out = ext.consultar_um_registro(reg, Caderno())
         assert out["ok"]
         assert out["situacao"] == "Suspenso"
         assert out["situacao"] not in SITUACOES_FILTRO_UI  # fora do filtro, mas gravado
@@ -169,11 +153,9 @@ def test_robo_grava_situacao_mpa_nao_filtro():
 def test_api_hooks_anti_quota():
     api = (ROOT / "webapp" / "api.py").read_text(encoding="utf-8")
     svc = (ROOT / "sheets" / "consulta_rgp_service.py").read_text(encoding="utf-8")
-    assert "mapa_id_linha" in svc
+    assert "gravar_consultas" in svc
     assert "atualizar_linha" in svc
     assert "upsert_lote_batch" in svc
-    assert "auditar=False" in (ROOT / "webapp" / "consulta_rgp_ext.py").read_text(encoding="utf-8")
-    assert "mapa_id_linha" in (ROOT / "webapp" / "consulta_rgp_ext.py").read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -181,7 +163,7 @@ if __name__ == "__main__":
     test_normalize_aguardando_atualizacao_curta()
     test_situacao_match_filtro()
     test_js_filtros_oficiais()
-    test_lote_consulta_usa_atualizar_linha_sem_auditoria_por_item()
+    test_lote_consulta_grava_em_grupo_sem_auditoria_por_item()
     test_robo_grava_situacao_mpa_nao_filtro()
     test_api_hooks_anti_quota()
     print("OK — filtros + anti-cota consulta lote.")

@@ -45,6 +45,7 @@ from controle.consulta_rgp import (
     resumo_kpis,
     situacao_apta_import,
 )
+from controle.consulta_rgp_funcoes import caderno
 from controle.consulta_rgp_mpa import (
     MPA_CONSULTA_URL,
     abrir_site_mpa_no_navegador,
@@ -4190,6 +4191,12 @@ class SinapescApi:
             svc = self._ensure_consulta_rgp()
             self._renovar_config_geral()
             cfg = load_config()
+            if self._pode_escrever:
+                try:
+                    with cache_leitura.para_tela(False):  # vai gravar: lê a planilha de verdade
+                        caderno.entregar(caderno.caminho(svc.client.spreadsheet_id), svc)  # sobrou de uma fila interrompida
+                except Exception:  # noqa: BLE001
+                    pass  # continua guardado; tenta na próxima
             regs = svc.listar()
             # Preferências (senha Gov.br etc.) vêm da aba Config da planilha
             govbr_senha = ""
@@ -4591,6 +4598,8 @@ class SinapescApi:
                 on_progress=lambda p: self._dispatch("consulta_rgp_lote_progress", p),
                 on_status=lambda msg: self._dispatch("status", {"msg": msg}),
                 max_falhas_seguidas=max_falhas,
+                arquivo=caderno.caminho(svc.client.spreadsheet_id),
+                abrir_svc=lambda: ConsultaRgpService.from_config(load_config()),
             )
 
         n_hint = len(ids) if ids and not todos else 0

@@ -349,8 +349,8 @@ class RegistroConsultaRgp:
             items.append({"em": parts[0], "ator": parts[1], "evento": parts[2]})
         return items
 
-    def append_timeline(self, evento: str, *, ator: str = "Sistema") -> None:
-        stamp = now_stamp()
+    def append_timeline(self, evento: str, *, ator: str = "Sistema", em: str = "") -> None:
+        stamp = em or now_stamp()
         line = f"{stamp}|{ator}|{evento}"
         if self.timeline.strip():
             self.timeline = line + "\n" + self.timeline.strip()
@@ -491,8 +491,9 @@ def aplicar_resultado_mpa(
     data: Dict[str, Any],
     *,
     ator: str = "Sistema",
+    em: str = "",
 ) -> RegistroConsultaRgp:
-    """Atualiza registro com payload JSON da API pública MPA."""
+    """Atualiza registro com payload JSON da API pública MPA. ``em``: hora da consulta (vazio = agora)."""
     flat = flatten_mpa_payload(data if isinstance(data, dict) else {})
     situacao = extract_situacao_from_mpa(flat)
     nome_api = " ".join(
@@ -533,9 +534,20 @@ def aplicar_resultado_mpa(
         reg.situacao_rgp = situacao
     elif not reg.situacao_rgp:
         reg.situacao_rgp = SITUACAO_NAO_CONSULTADO
-    reg.ultima_consulta_em = now_stamp()
+    reg.ultima_consulta_em = em or now_stamp()
     reg.atualizado_em = reg.ultima_consulta_em
-    reg.append_timeline(f"Consulta realizada → {reg.situacao_rgp}", ator=ator)
+    reg.append_timeline(f"Consulta realizada → {reg.situacao_rgp}", ator=ator, em=em)
     if old != reg.situacao_rgp and old != SITUACAO_NAO_CONSULTADO:
-        reg.append_timeline(f"Situação: {old} → {reg.situacao_rgp}", ator=ator)
+        reg.append_timeline(f"Situação: {old} → {reg.situacao_rgp}", ator=ator, em=em)
+    return reg
+
+
+def aplicar_consulta(reg: RegistroConsultaRgp, item: Dict[str, Any]) -> RegistroConsultaRgp:
+    """Resultado de uma consulta ``{cpf, data, situacao, em}``: grava a situação do MPA, não a do filtro da tela."""
+    aplicar_resultado_mpa(reg, item["data"], ator="Sistema", em=str(item.get("em") or ""))
+    if item.get("situacao"):
+        sit = normalize_situacao(item["situacao"])
+        if sit != SITUACAO_NAO_CONSULTADO or not reg.situacao_rgp:
+            reg.situacao_rgp = sit
+    reg.cpf = item["cpf"]
     return reg

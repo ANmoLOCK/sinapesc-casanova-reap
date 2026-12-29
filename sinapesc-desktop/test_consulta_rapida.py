@@ -1,4 +1,4 @@
-"""Consulta RGP: a janela do MPA abre uma vez e atende a fila, um CPF por vez."""
+"""Consulta RGP: a janela do MPA abre uma vez e atende a fila; as consultas vão em grupos para a planilha."""
 
 from __future__ import annotations
 
@@ -11,6 +11,12 @@ from pathlib import Path
 from unittest import mock
 
 from controle import consulta_rgp_mpa as mpa
+from controle.consulta_rgp import CONSULTA_RGP_TAB
+from controle.consulta_rgp_funcoes import caderno
+from google_falso import GoogleFalso
+from sheets.client import GoogleSheetsClient
+from sheets.consulta_rgp_service import ConsultaRgpService
+from webapp import consulta_rgp_ext as ext
 
 CPFS = ["11144477735", "52998224725", "39053344705"]
 
@@ -109,6 +115,112 @@ class TestFila(unittest.TestCase):
             t = time.time()
             mpa.atender_fila(Janela(), Path(p), recarregar=lambda: None, ociosa_s=0.2)
             self.assertLess(time.time() - t, 2)
+
+
+G = GoogleFalso()
+G.instalar()
+
+
+class TestCaderno(unittest.TestCase):
+    """A fila de verdade, com a planilha de mentira."""
+
+    def setUp(self) -> None:
+        G.db.clear()
+        G.fora_do_ar.clear()
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.arq = Path(pasta.name) / "fila.jsonl"
+        self.svc = self.abrir()
+        for i, c in enumerate(CPFS):
+            self.svc.salvar({"nome": f"Pessoa {i}", "cpf": c, "telefone": "1", "situacao_rgp": "Rascunho"})
+        self.no_mpa = lambda cpf: None
+        p = mock.patch.object(ext, "consultar_cpf_isolado", self.consultar)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def abrir() -> ConsultaRgpService:
+        return ConsultaRgpService(GoogleSheetsClient(spreadsheet_id="RGP"))
+
+    def consultar(self, cpf: str):
+        self.no_mpa(cpf)
+        return {"ok": True, "situacao": "Ativo", "data": {"situacao": "Ativo", "cpf": cpf}}
+
+    def fila(self, abrir=None):
+        self.passos = []
+        return ext.executar_lote(
+            svc=self.svc, regs=self.svc.listar(), ids=[], todos=True, cancel_check=lambda: False,
+            on_progress=self.passos.append, arquivo=self.arq, abrir_svc=abrir or self.abrir,
+        )
+
+    def test_grava_tudo_em_um_grupo(self) -> None:
+        with mock.patch.object(GoogleSheetsClient, "batch_update_values", autospec=True, side_effect=GoogleSheetsClient.batch_update_values) as grava:
+            r = self.fila()
+        self.assertEqual((r["ok_count"], grava.call_count), (3, 1))
+        self.assertEqual([x["situacao_rgp"] for x in r["itens"]], ["Ativo"] * 3)
+        self.assertEqual([p["registro"]["situacao_rgp"] for p in self.passos if p.get("fase") == "ok"], ["Ativo"] * 3)  # a tela não espera
+        self.assertFalse(self.arq.exists())  # entregue: não sobra CPF no computador
+        self.assertIn("Situação: Rascunho → Ativo", self.svc.listar()[0].timeline)
+
+    def test_respeita_o_que_mudou_na_planilha_durante_a_fila(self) -> None:
+        def mexer(cpf: str) -> None:
+            if cpf != CPFS[2]:
+                return
+            aba = G.aba("RGP", CONSULTA_RGP_TAB)
+            aba[1], aba[2] = aba[2], aba[1]  # alguém ordenou a planilha
+            um = self.svc.por_cpf(CPFS[0])
+            self.svc.salvar({**um.to_dict(), "telefone": "74999990000"})  # e outra pessoa corrigiu o telefone
+
+        self.no_mpa = mexer
+        self.fila()
+        for c, tel in zip(CPFS, ("74999990000", "1", "1")):
+            reg = self.svc.por_cpf(c)
+            self.assertEqual((reg.situacao_rgp, "".join(filter(str.isdigit, reg.telefone))), ("Ativo", tel), c)
+        self.assertEqual(len(self.svc.listar()), 3)
+
+    def test_sem_internet_fica_guardado_e_vai_depois(self) -> None:
+        def cair():
+            raise OSError("sem internet")
+
+        r = self.fila(abrir=cair)
+        self.assertEqual((r["ok_count"], caderno.pendentes(self.arq)), (3, 3))
+        self.assertIn("guardadas neste computador", r["mensagem"])
+        self.assertEqual([x["situacao_rgp"] for x in r["itens"]], ["Ativo"] * 3)
+        self.assertEqual(self.svc.por_cpf(CPFS[0]).situacao_rgp, "Rascunho")
+        with self.arq.open("a", encoding="utf-8") as fh:
+            fh.write('{"id": "cort')  # o computador desligou no meio
+        self.assertEqual(caderno.entregar(self.arq, self.svc), 3)
+        self.assertEqual(self.svc.por_cpf(CPFS[0]).situacao_rgp, "Ativo")
+        self.assertFalse(self.arq.exists())
+
+    def test_entregar_duas_vezes_ou_atrasado_nao_estraga(self) -> None:
+        reg = self.svc.listar()[0]
+        item = {"id": reg.id, "cpf": reg.cpf, "data": {"situacao": "Ativo"}, "situacao": "Ativo", "em": "2030-01-01 10:00:00"}
+        velho = {**item, "situacao": "Rascunho", "data": {"situacao": "Rascunho"}, "em": "2029-01-01 10:00:00"}
+        sumiu = {**item, "id": "excluida"}
+        self.assertEqual(self.svc.gravar_consultas([item, sumiu]), 1)
+        self.assertEqual(self.svc.gravar_consultas([item, velho]), 0)
+        depois = self.svc.listar()[0]
+        self.assertEqual((depois.situacao_rgp, depois.ultima_consulta_em, depois.timeline.count("Consulta realizada")), ("Ativo", item["em"], 1))
+
+    def test_a_fila_nao_espera_a_planilha(self) -> None:
+        class Lenta:
+            grupos = []
+
+            def gravar_consultas(self, itens):
+                time.sleep(0.4)
+                self.grupos.append(len(itens))
+
+        with mock.patch.object(caderno, "DE_QUANTAS", 10):
+            c = caderno.Caderno(self.arq, Lenta)
+            t = time.time()
+            for i in range(40):
+                c.anotar({"id": str(i)})
+            anotou = time.time() - t
+            self.assertEqual(c.fechar(), 0)
+        self.assertLess(anotou, 0.4)
+        self.assertEqual(sum(Lenta.grupos), 40)
+        self.assertLess(len(Lenta.grupos), 6)
 
 
 if __name__ == "__main__":
