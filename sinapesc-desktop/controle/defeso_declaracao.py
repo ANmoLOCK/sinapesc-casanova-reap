@@ -329,17 +329,8 @@ def limpar_declaracoes_anteriores(
     return removidos
 
 
-def preencher_pdf(
-    ficha: FichaDefeso,
-    *,
-    fonte_id: str = "allura",
-    size: float = 0.0,
-    destino: Optional[Path] = None,
-) -> Path:
-    """Gera PDF do modelo oficial com texto azul (letra de mão quando aplicável).
-
-    ``destino``: grava ali e não mexe nas declarações já geradas do pescador.
-    """
+def montar_pdf(ficha: FichaDefeso, *, fonte_id: str = "allura", size: float = 0.0) -> Any:
+    """Folha oficial preenchida com texto azul (letra de mão quando aplicável), aberta na memória."""
     try:
         import pymupdf as fitz
     except ImportError as exc:  # pragma: no cover
@@ -400,6 +391,19 @@ def preencher_pdf(
     # letra de forma no rodapé: na volta, assinada e escaneada, o programa lê de quem é
     page.insert_text((86, 826), f"{valores.get('nome') or ''}  ·  CPF {format_cpf(only_digits(ficha.cpf))}", fontname="helv", fontsize=9)
 
+    return doc
+
+
+def preencher_pdf(
+    ficha: FichaDefeso,
+    *,
+    fonte_id: str = "allura",
+    size: float = 0.0,
+    destino: Optional[Path] = None,
+) -> Path:
+    """Grava a folha preenchida. ``destino``: grava ali e não mexe nas declarações já geradas do pescador."""
+    fonte_id = normalize_fonte(fonte_id)
+    doc = montar_pdf(ficha, fonte_id=fonte_id, size=size)
     if destino is not None:
         doc.save(destino)
         doc.close()

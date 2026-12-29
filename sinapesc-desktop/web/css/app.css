@@ -419,81 +419,16 @@ body { overflow: hidden; }
   padding: 4px 0;
 }
 
-.defeso-controle-box {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
 
-.defeso-controle-box h4 { margin: 0 0 4px; font-size: 14px; }
 
-.defeso-reap-info {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 8px 0 12px;
-}
 
-.defeso-reap-info input[readonly] {
-  background: #F3F8FC;
-  color: var(--accent);
-  font-weight: 600;
-}
 
-.parcelas-box {
-  border: 1px solid var(--border);
-  background: #fff;
-  padding: 10px 12px;
-  margin-bottom: 12px;
-}
 
-.parcelas-title {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--primary);
-}
 
-.parcela-row {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 6px;
-}
 
-.parcela-row span {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--primary);
-}
 
-.parcela-row input {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  font-size: 13px;
-}
 
-.entrada-check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  background: #F7FBFE;
-  cursor: pointer;
-  user-select: none;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--primary);
-}
 
-.entrada-check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
 
 .card-actions {
   display: flex;
@@ -601,24 +536,9 @@ body { overflow: hidden; }
   line-height: 1.4;
 }
 
-.defeso-form .defeso-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px 12px;
-}
 
-.defeso-form .defeso-grid .span-2 { grid-column: 1 / -1; }
 
-.defeso-anexos {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-soft);
-}
 
-.defeso-anexos h4 {
-  margin: 0 0 6px;
-  font-size: 14px;
-}
 
 .defeso-anexo-list {
   margin: 10px 0 0;
@@ -627,64 +547,13 @@ body { overflow: hidden; }
   color: var(--muted);
 }
 
-.defeso-fonte-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-soft);
-}
 
-.btn-fonte {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: #f3f8fc;
-  color: var(--accent);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
 
-.btn-fonte:hover {
-  background: #e7f1f7;
-  border-color: var(--accent);
-  color: var(--accent-hover);
-}
 
-.btn-fonte .icone-fonte {
-  display: block;
-}
 
-.defeso-actions {
-  flex-wrap: wrap;
-  gap: 8px;
-}
 
-.defeso-pacote-box {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  background: var(--surface-soft, #f3f8fc);
-}
 
-.defeso-pacote-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 12px;
-  margin-bottom: 10px;
-}
 
-.defeso-pacote-head strong {
-  font-size: 13px;
-  color: var(--primary, #0a2f52);
-}
 
 .defeso-pacote-checks {
   display: flex;
@@ -751,7 +620,6 @@ body { overflow: hidden; }
 }
 
 @media (max-width: 900px) {
-  .defeso-form .defeso-grid { grid-template-columns: 1fr; }
 }
 
 /* ---- Forms ---- */
@@ -780,6 +648,8 @@ body { overflow: hidden; }
   border-radius: 4px;
   font-size: 13px;
 }
+
+.modal-body input:not([type="checkbox"], [type="radio"], [type="color"]), .modal-body textarea, .modal-body select { padding: 9px 12px; border-radius: 11px; font-size: 14px; }
 
 .form-panel textarea { min-height: 80px; font-family: monospace; }
 
@@ -856,25 +726,27 @@ body { overflow: hidden; }
 
 .modal {
   background: #fff;
-  border-radius: 6px;
+  border-radius: 22px;
   max-width: 560px;
   width: 100%;
   max-height: 88vh;
   overflow: auto;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+  box-shadow: 0 30px 80px rgba(9, 38, 63, .32);
 }
 
 .modal-head {
-  padding: 12px 14px 6px;
+  padding: 20px 24px 8px;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 700;
 }
 
-.modal-body { padding: 4px 14px 10px; }
+.modal-body { padding: 6px 24px 14px; }
+.modal .btn { border-radius: 99px; padding: 8px 17px; font-weight: 600; }
+.modal .btn-sm { padding: 6px 13px; }
 
 .modal-foot {
-  padding: 8px 14px 12px;
+  padding: 12px 24px 20px;
   display: flex;
   justify-content: flex-end;
   gap: 6px;
@@ -1018,32 +890,9 @@ body { overflow: hidden; }
   .lote-head, .lote-row {
     grid-template-columns: minmax(100px, 1fr) 120px minmax(80px, 0.8fr) minmax(80px, 0.8fr) 36px;
   }
-  .defeso-reap-info { grid-template-columns: 1fr; }
-  .parcela-row { grid-template-columns: 1fr; }
 }
 
 /* Atalhos telefone/e-mail na ficha Defeso */
-.defeso-atalhos-contato {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-soft);
-  background: #F7FBFE;
-}
-.defeso-atalhos-contato summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--primary);
-  font-size: 13px;
-}
-.atalho-bloco { margin-top: 8px; }
-.atalho-bloco strong { font-size: 12px; color: var(--muted); }
-.atalho-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-  margin-top: 4px;
-  align-items: center;
-}
 
 /* ---- Consulta RGP ---- */
 /* Header global igual aos outros módulos; só esconde abas REAP. */
@@ -1315,12 +1164,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   color: #fff;
 }
 .rgp-btn-primary:hover { background: #155A8C; }
-.ed-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 12px;
-}
-.ed-grid .span-2 { grid-column: 1 / -1; }
 .ed-escolha {
   display: grid;
   gap: 10px;
@@ -1336,9 +1179,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   font-size: 12px;
   color: #5c6b7a;
   line-height: 1.4;
-}
-@media (max-width: 720px) {
-  .ed-grid { grid-template-columns: 1fr; }
 }
 .rgp-btn-sync {
   background: #fff;
@@ -2102,10 +1942,6 @@ body.screen-rgp .footer-inner { max-width: none; }
   line-height: 1.1;
 }
 .agenda-data small { display: block; font-size: 10px; font-weight: 500; opacity: .8; }
-.ed-tamanho { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ed-tamanho select { width: auto; }
-.ed-tamanho-amostra { font-family: Arial, Helvetica, sans-serif; color: #1B3FA0; border-bottom: 1px solid #333; padding: 0 6px; }
-.ed-tamanho small { width: 100%; color: var(--muted); }
 .wa-body .pacote-check {
   display: inline-flex;
   flex-direction: row;

@@ -1,0 +1,73 @@
+/* Campos de um lado e a folha da declaração do outro: ficha do Defeso e EmitirDec (js/folha.js). */
+.fl-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 16px; }
+.fl-topo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 9px; }
+.fl-topo .page-meta { margin: 0; }
+
+.fl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 28px; align-items: start; }
+.fl-campos { background: #fff; border-radius: 22px; padding: 22px 26px 18px; box-shadow: 0 1px 2px rgba(16, 48, 74, .05), 0 10px 30px rgba(16, 48, 74, .07); }
+.fl-campos h3 { margin: 0 0 3px; font-size: 18px; }
+.fl-campos h4 { margin: 20px 0 10px; font-size: 15px; }
+.fl-campos section > :first-child { margin-top: 0; }
+.fl-campos .page-sub { margin: 0 0 12px; font-size: 13px; }
+.fl-linha { display: grid; grid-template-columns: var(--c, 1fr 1fr); gap: 13px 15px; margin-bottom: 13px; }
+.fl-linha > div { min-width: 0; }
+.fl-campos label { display: block; margin: 0 0 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.fl-campos :is(input:not([type]), input[inputmode], select, textarea) { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid #D3DFE6; border-radius: 12px; background: #fff; color: #17344C; font: 500 15px/1.4 var(--font); }
+.fl-campos :is(input, select, textarea):focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29, 106, 159, .16); }
+.fl-acesa .fl-campos .fl-campo:focus { background: #FFF8E1; border-color: #D9A92E; box-shadow: 0 0 0 3px rgba(255, 217, 107, .45); }
+.fl-campos ::placeholder { color: #7C909F; font-weight: 400; opacity: 1; }
+.fl-campos input[readonly] { background: #F3F7F9; border-color: transparent; }
+.fl-campos .btn-row { margin: 10px 0; }
+
+.fl-abas { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; background: #EAF1F5; }
+.fl-campos .fl-abas { margin-bottom: 18px; }
+.fl-abas button { padding: 8px 17px; border: 0; border-radius: 99px; background: none; color: var(--muted); font: 600 14px/1.3 var(--font); cursor: pointer; }
+.fl-abas .on { background: #fff; color: #17344C; box-shadow: 0 1px 5px rgba(16, 48, 74, .14); }
+.fl button:focus-visible, .fl-abas button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.fl-atalhos { font-size: 13px; color: var(--muted); }
+.fl-atalhos button, .fl-letra button { padding: 3px 7px; border: 0; border-radius: 8px; background: none; color: var(--accent); font: 600 13px/1.4 var(--font); cursor: pointer; }
+.fl-atalhos button:hover, .fl-letra button:hover { background: #EAF3F8; }
+.fl-campos details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.fl-campos summary { cursor: pointer; margin-bottom: 10px; }
+.atalho-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.fl-letra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid #E5EDF1; font-size: 13px; color: var(--muted); }
+.fl-campos .fl-letra :is(label, select) { width: auto; margin: 0; }
+.fl-campos .fl-letra select { min-height: 36px; padding: 5px 10px; font-size: 14px; }
+.fl-campos .fl-chave { display: flex; align-items: center; gap: 11px; margin: 18px 0; color: #17344C; font-size: 15px; font-weight: 600; cursor: pointer; }
+.fl-chave input { appearance: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 99px; background: #B9CBD6; cursor: pointer; transition: background .15s; }
+.fl-chave input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+.fl-chave input:checked { background: #1E7B57; }
+.fl-chave input:checked::after { left: 21px; }
+
+.fl-folha { min-width: 0; }
+.fl-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; margin-bottom: 10px; }
+.fl-barra label { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #33506A; cursor: pointer; }
+.fl-barra input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.fl-papel { position: relative; overflow: hidden; margin: 0 auto; background: #fff; border-radius: 4px; box-shadow: 0 2px 4px rgba(16, 48, 74, .08), 0 16px 40px rgba(16, 48, 74, .15); }
+.fl-papel img { position: absolute; left: 0; width: 100%; }
+.fl-papel i { position: absolute; border-radius: 3px; background: #FFE08A; mix-blend-mode: multiply; opacity: 0; transition: opacity .15s; }
+.fl-acesa .fl-papel i { opacity: .8; }
+.fl-papel p { margin: 0; padding: 60px 24px; text-align: center; color: var(--muted); }
+.fl-nota { display: block; margin-top: 9px; text-align: center; font-size: 12.5px; color: var(--muted); }
+.fl :is(p, i, img, section)[hidden] { display: none; }
+
+/* câmera «folha em cima»: só a parte preenchida, ampliada, por cima dos campos */
+.fl-em-cima { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.fl-em-cima .fl-folha { order: -1; }
+.fl-em-cima .fl-grade { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 12px 14px; }
+.fl-em-cima .fl-grade .fl-linha { display: contents; }
+.fl-em-cima .fl-grade .fl-linha > div { min-width: 0; grid-column: span var(--s); }
+.fl-em-cima .fl-atalhos { margin-top: 10px; }
+
+@media (max-width: 960px) {
+  .fl { grid-template-columns: minmax(0, 1fr); }
+  .fl:not(.fl-em-cima) .fl-folha { max-width: 440px; }
+  .fl-em-cima .fl-grade { display: block; }
+  .fl-em-cima .fl-grade .fl-linha { display: grid; }
+  .fl-em-cima .fl-grade .fl-linha > div { grid-column: auto; }
+}
+
+/* EmitirDec ocupa a janela toda */
+.modal.ed-tela { max-width: none; width: 100vw; height: 100vh; max-height: none; margin: -12px; border-radius: 0; background: linear-gradient(180deg, #E6F0F4 0, #F1F4F3 46%, #F6F4EF 100%); }
+.ed-dentro { width: 100%; max-width: 1160px; margin: 0 auto; padding: 22px 20px 28px; }

@@ -6,6 +6,20 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.17] — 2026-12-29 — Declaração ao vivo e visual novo
+
+**Tag:** [`v2.1.0.17`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.17)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.17/SinapescREAP-Windows-v2.1.0.17.zip
+
+- Ficha do Defeso e EmitirDec: a declaração aparece ao lado e muda enquanto a pessoa digita. É a mesma folha que sai no PDF
+- O campo que está sendo preenchido acende em amarelo, nele e na folha. A caixa «Acender o campo em amarelo» desliga
+- Botão «Folha em cima»: mostra só a parte preenchida, ampliada, com os campos embaixo. As duas escolhas ficam guardadas no computador
+- Ficha do Defeso em três abas (Dados, Seguro-defeso e Documentos), com os botões no alto. Os atalhos de telefone e e-mail viram um clique
+- EmitirDec em tela inteira: dá para trocar entre Residência e Filiação sem perder o que foi digitado
+- Visual «Rio e areia» dentro das ferramentas. A tela inicial e os temas continuam iguais
+
+---
+
 ## [v2.1.0.16] — 2026-12-28 — Controle da assinatura da presidente
 
 **Tag:** [`v2.1.0.16`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.16)  

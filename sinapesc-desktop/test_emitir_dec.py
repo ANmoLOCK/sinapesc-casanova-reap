@@ -191,6 +191,49 @@ class EmitirDecTest(unittest.TestCase):
         self.assertIn("Escolha", validar(v, []) or "")
         self.assertEqual(valores_de_payload({"nome": "Ana"})["data_filiacao"], "")
 
+    def test_folha_na_tela_igual_ao_pdf(self) -> None:
+        """A imagem ao lado dos campos é a folha do PDF, não grava nada e diz onde fica cada campo."""
+        import base64
+
+        import pymupdf as fitz
+        from controle import emitir_dec, previa_declaracao
+        from controle.defeso import FichaDefeso
+        from controle.defeso_declaracao import preencher_pdf
+
+        dados = {"nome": "Ana Lima", "cpf": "11144477735", "rg": "123", "bairro": "Centro", "municipio": "Remanso", "uf": "BA"}
+        with tempfile.TemporaryDirectory() as pasta:
+            with mock.patch.object(emitir_dec, "pasta_declaracoes", return_value=Path(pasta)):
+                previas = {k: previa_declaracao.gerar({**dados, "folha": k, "fonte": "allura"}) for k in ("defeso", "endereco", "filiacao")}
+                self.assertEqual(list(Path(pasta).iterdir()), [])
+                pdfs = {k: emitir_dec.gerar_pdf(dados, quais=[k]).read_bytes() for k in ("endereco", "filiacao")}
+            pdfs["defeso"] = preencher_pdf(FichaDefeso(**dados), destino=Path(pasta) / "d.pdf").read_bytes()
+        for k, r in previas.items():
+            with fitz.open(stream=pdfs[k], filetype="pdf") as doc:
+                igual = doc[0].get_pixmap(dpi=previa_declaracao.DPI, alpha=False).tobytes("jpeg", jpg_quality=82)
+            self.assertEqual(base64.b64decode(r["imagem"].split(",", 1)[1]), igual, k)
+            y0, y1 = r["faixa"]
+            for nome, (x, y, larg, alt) in r["campos"].items():
+                self.assertTrue(0 <= x and x + larg <= 1 and y0 <= y and y + alt <= y1, (k, nome))
+        # campo vazio não atrapalha: a folha aparece desde o começo
+        self.assertTrue(previa_declaracao.gerar({"folha": "endereco"})["imagem"])
+        with self.assertRaises(ValueError):
+            previa_declaracao.gerar({"folha": "../outra"})
+
+    def test_folha_nas_duas_telas(self) -> None:
+        folha, app, dec, html = (
+            (ROOT / "web" / x).read_text(encoding="utf-8") for x in ("js/folha.js", "js/app.js", "js/emitir_dec.js", "index.html")
+        )
+        self.assertIn("Acender o campo em amarelo", folha)
+        self.assertIn("Folha em cima", folha)
+        for js in (app, dec):
+            self.assertIn("SinapescFolha.ligar(", js)
+        self.assertLess(html.index("js/folha.js"), html.index("js/emitir_dec.js"))
+        from webapp.api import PREFS_TELA
+
+        for chave in ("sinapesc_folha_acesa", "sinapesc_folha_camera"):  # a escolha fica guardada no computador
+            self.assertIn(chave, PREFS_TELA)
+            self.assertIn(chave, app)
+
     def test_tela_tem_o_botao(self) -> None:
         app = (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
         js = (ROOT / "web" / "js" / "emitir_dec.js").read_text(encoding="utf-8")

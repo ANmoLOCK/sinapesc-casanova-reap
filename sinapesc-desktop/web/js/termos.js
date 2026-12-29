@@ -61,6 +61,7 @@
     emitirdec: ["EmitirDec", [
       ["Cadastro automático", "Quem recebe declaração entra na Consulta RGP com nome e CPF, se ainda não estiver lá."],
       ["Letra e tamanho", "Sai em Arial. Nome comprido aperta só na largura, para não passar do traço."],
+      ["Folha na tela", "É a mesma montagem do PDF. Muda cerca de meio segundo depois que você para de digitar."],
       ["Assinatura da presidente", "A folha assinada vem trancada no programa. O operador pede e espera; o admin libera aquela impressão ou abre um prazo. Um pedido liberado vale uma impressão, por até 12 horas. Tudo fica na Auditoria do Defeso."],
     ], "O PDF fica neste computador. A emissão é anotada na aba <b>EmitirDecAuditoria</b>."],
     tarrafa: ["Ficha", [

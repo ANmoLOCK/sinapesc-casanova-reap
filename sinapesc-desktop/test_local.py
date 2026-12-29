@@ -277,7 +277,6 @@ def test_js_tem_mes_instantaneo_e_cpf_formatado() -> None:
     assert "defeso_declaracao_fonte" in js
     assert "window.open(\"\")" not in js
     assert "df-fonte-gear" not in js
-    assert "btn-fonte" in js
     assert "id=\"df-fonte-btn\"" in js
     assert "qr-url" not in js
     assert "000.000.000-00" in js
@@ -486,7 +485,7 @@ def test_defeso_relatorio_html() -> None:
     assert "15/05/2026" in html
     assert "Gabriel Lourran" not in html
     assert "df-parcela-1" in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
-    assert "entrada-check" in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'id="df-entrada"' in (ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
     # Rodapé de crédito permanece na UI do app
     assert "footer-legal" in (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     css = (ROOT / "web" / "css" / "app.css").read_text(encoding="utf-8")
@@ -974,7 +973,7 @@ def test_js_filtros_defeso_e_sync_planilhas() -> None:
     assert "card-contact" in js
     assert "df-parcela-1" in js
     assert "df-entrada" in js
-    assert "entrada-check" in js
+    assert 'type="checkbox" id="df-entrada"' in js
     assert "df-tel-reap" in js
     assert "df-mun-reap" in js
     assert 'municipio: ($("#df-mun")?.value || "").trim()' in js

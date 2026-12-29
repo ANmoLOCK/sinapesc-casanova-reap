@@ -1,0 +1,162 @@
+/* Rio e areia: a aparência de dentro das ferramentas. Só cores, cantos e espaços; nenhum botão ou filtro muda.
+   Fica desligado na tela inicial e no login (quem manda lá é o tema): ver navigate() em js/app.js. */
+@font-face { font-family: "Inter"; src: url(../temas/fontes/inter.woff2) format("woff2"); font-weight: 100 900; }
+
+:root {
+  --font: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+  --page-width: 1160px;
+  --texto-forte: #17344C;
+  --border: #D3DFE6;
+  --border-soft: #E5EDF1;
+  --muted: #5B7080;
+  --accent: #1D6A9F;
+  --accent-hover: #175882;
+  --success: #1E7B57;
+  --success-bg: #DDF1E8;
+  --sombra: 0 1px 2px rgba(16, 48, 74, .05), 0 10px 30px rgba(16, 48, 74, .07);
+  --aba-sombra: 0 1px 5px rgba(16, 48, 74, .13);
+}
+html, body { font-size: 15px; color: var(--texto-forte); }
+
+/* ---- fundo e topo (a cor do topo é a do tema) ---- */
+.workspace { background: linear-gradient(180deg, #E6F0F4 0, #F1F4F3 46%, #F6F4EF 100%); }
+.app-watermark img { width: min(560px, 60%); opacity: .09; }
+.header { background-image: linear-gradient(100deg, transparent, rgba(47, 143, 196, .22)); }
+.header-top { padding: 14px 20px 12px; }
+.logo-wrap { width: 54px; height: 54px; border: 0; border-radius: 16px; }
+.brand-short { font-size: 18px; }
+.brand-full, .header-email { font-size: 12.5px; color: #B4CBDC; }
+.tab-inner { gap: 2px; padding: 6px 14px; }
+.tab-cell { padding: 7px 13px; border-radius: 99px; }
+.tab-cell.active { background: rgba(255, 255, 255, .16); }
+.tab-label { font-size: 13.5px; color: #C2D5E3; }
+.tab-underline { display: none; }
+.content { padding: 26px 24px 30px; }
+.page-title { font-size: 27px; letter-spacing: -.015em; }
+.page-meta, .page-sub { font-size: 14px; }
+
+/* ---- botões e campos ---- */
+.btn, .rgp-btn, .im-card-acao { border-radius: 99px; padding: 8px 16px; font-size: 13.5px; font-weight: 600; transition: background .16s, border-color .16s; }
+.btn-sm, .btn-ghost { padding: 7px 14px; font-size: 13px; }
+.btn-outline { border-color: rgba(255, 255, 255, .3); }
+.btn-outline-dark, .btn-ghost, .rgp-btn, .rgp-btn-ghost, .rgp-btn-sync { background: #fff; border: 1px solid var(--border); color: #24506F; }
+:is(.btn-outline-dark, .btn-ghost, .rgp-btn):hover { background: #EAF3F8; border-color: #B5CFDF; }
+.btn-primary, .rgp-btn-primary { background: var(--accent); border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(29, 106, 159, .24); }
+:is(.btn-primary, .rgp-btn-primary):hover { background: var(--accent-hover); border-color: transparent; }
+.page :is(input[type="text"], input[type="search"], input[type="number"], input[type="date"], input:not([type]), select, textarea):not(.fl-campos *) { padding: 9px 13px; border: 1px solid var(--border); border-radius: 12px; background-color: #fff; color: var(--texto-forte); font-size: 14px; font-weight: 500; }
+.page .search-wrap input:not(.fl-campos *) { padding: 12px 16px 12px 40px; border-radius: 14px; font-size: 15px; }
+.search-icon { left: 15px; font-size: 15px; }
+.filter-wrap { font-size: 13.5px; }
+
+/* ---- lotes, filtros e abas ---- */
+.lote-bar { gap: 10px; margin: 16px 0 4px; padding: 0; border: 0; background: none; }
+.lote-help { font-size: 13.5px; }
+.toolbar { gap: 10px 12px; margin: 12px 0 18px; }
+.btn-row { gap: 8px; }
+.sub-menu, .im-tabs, .rgp-mod-tabs, .tf-abas { display: flex; flex-wrap: wrap; align-self: flex-start; gap: 4px; width: fit-content; margin: 0 0 18px; padding: 4px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, .65); }
+:is(.sub-menu-item, .im-tab, .rgp-mod-tab, .tf-abas button) { margin: 0; padding: 8px 18px; border: 0; border-radius: 99px; background: none; color: var(--muted); font-size: 14px; font-weight: 600; }
+.tf-abas button:is(:first-child, :last-child) { border: 0; border-radius: 99px; }
+:is(.sub-menu-item.active, .im-tab.active, .rgp-mod-tab.active, .tf-abas .on) { margin: 0; background: #fff; color: var(--texto-forte); box-shadow: var(--aba-sombra); }
+
+/* ---- lista de pessoas: uma folha só, com linhas ---- */
+#admin-list, #defeso-list, #lista-cards { border-radius: 20px; }
+.card { margin: 0; padding: 15px 22px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; background: #fff; transition: background .16s; }
+.card:hover { background: #F6FAFC; }
+.card:first-child, :not(.card) + .card { border-radius: 20px 20px 0 0; }
+.card:last-child, .card:has(+ :not(.card)) { border-bottom: 0; border-radius: 0 0 20px 20px; box-shadow: 0 14px 26px -14px rgba(16, 48, 74, .16); }
+.card:only-child, :not(.card) + .card:last-child, :not(.card) + .card:has(+ :not(.card)), .card:first-child:has(+ :not(.card)) { border-radius: 20px; }
+.card-head { gap: 16px; }
+.avatar, .tf-av { width: 44px; height: 44px; background: #DCEBF4; color: #1B5E8C; font-size: 14px; }
+.card-name { font-size: 16px; }
+.card-cpf { margin-top: 3px; font-size: 13.5px; }
+.card-actions { gap: 6px; }
+.icon-btn { padding: 7px 11px; border-radius: 99px; color: #456880; font-size: 13px; }
+.icon-btn:hover { background: #E6F0F6; color: var(--accent-hover); }
+.icon-btn.danger { color: #8F4A43; }
+.icon-btn.danger:hover { background: #F8E7E4; color: var(--danger); }
+.chevron { font-size: 15px; }
+.card-detail { margin: 14px 0 4px; padding: 16px 18px; border-top: 0; border-radius: 16px; background: #F5F9FB; }
+.year-label { font-size: 14px; }
+.pills { gap: 8px; }
+.pill { min-width: 66px; padding: 9px 12px; font-size: 12.5px; }
+.pill.off { background: #FBF1DF; color: #83560F; }
+.lote-chip { padding: 2px 11px; border: 0; border-radius: 99px; background: #E4EFF6; color: #24506F; font-size: 12.5px; }
+.defeso-sel { margin: 0 8px 0 2px; accent-color: var(--accent); transform: scale(1.35); }
+
+/* ---- Informe Mensal ---- */
+.im-bar { padding: 4px 0 12px; }
+.im-bar-title { display: block; flex: 1; }
+.im-bar-title .page-meta { display: block; margin: 4px 0 0; }
+.im-table-wrap, .rgp-table-wrap { border: 0; border-radius: 20px; background: #fff; box-shadow: var(--sombra); }
+.im-table, .rgp-table { font-size: 14px; }
+:is(.im-table, .rgp-table) th { padding: 14px 10px; border-bottom: 1px solid var(--border-soft); background: #fff; color: #61798B; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+:is(.im-table, .rgp-table) td { padding: 12px 10px; border-bottom: 1px solid var(--border-soft); }
+.im-table :is(th, td):first-child { padding-left: 22px; }
+.im-table tr:last-child td { border-bottom: 0; }
+.im-mono { font-family: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.im-iguais { margin-bottom: 14px; padding: 11px 16px; border: 0; border-radius: 14px; font-size: 13.5px; }
+.im-card-acao { min-width: 0; border: 1px solid transparent; background: #EEF5F9; }
+.im-card-titulo { font-size: 13px; }
+.im-card-tabela { background: #E8F4EE; }
+.im-card-acao:hover:not(:disabled) { border-color: transparent; background: #DFECF4; }
+
+/* ---- Consulta RGP ---- */
+body.screen-rgp .content { background: none; }
+body.screen-rgp .page { max-width: 1338px; margin: 0 auto; padding: 24px 12px 0; }
+body.screen-rgp .rgp-shell, .rgp-body-scroll { background: none; }
+.rgp-body-scroll { padding: 2px 12px 26px; } /* a rolagem é aqui dentro: a sobra deixa a sombra aparecer */
+.rgp-main, .rgp-kpis { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+.rgp-mod-tabs, .rgp-action-bar { margin-left: 12px; margin-right: 12px; }
+.rgp-action-bar { padding: 4px 0 14px; border: 0; background: none; }
+.rgp-kpis { gap: 0; margin-bottom: 18px; padding: 6px 0; border-radius: 20px; background: #fff; box-shadow: var(--sombra); }
+.rgp-kpi { padding: 9px 24px; border: 0; border-right: 1px solid var(--border-soft); border-radius: 0; background: none; box-shadow: none; }
+.rgp-kpi:last-child { border-right: 0; }
+.rgp-kpi-ico { border-radius: 50%; }
+.rgp-kpi-label { font-size: 13.5px; }
+.rgp-toolbar { padding: 20px 22px 10px; border: 0; }
+.rgp-chips { padding-left: 22px; border: 0; }
+.rgp-chip { padding: 7px 14px; border: 0; border-radius: 99px; background: #EEF4F7; color: #3F5F75; font-size: 13px; }
+.rgp-chip.active, .rgp-chip.on { background: var(--accent); color: #fff; }
+.page .rgp-search-wrap input:not(.fl-campos *) { padding-left: 38px; }
+.rgp-td-nome { font-size: 14.5px; }
+.rgp-table tr.alt { background: none; }
+.rgp-table tbody tr:hover { background: #F6FAFC; }
+.rgp-badge { padding: 4px 12px; border: 0; border-radius: 99px; font-size: 12.5px; white-space: nowrap; }
+.rgp-footer { padding: 16px 22px; border-top: 0; border-radius: 0 0 20px 20px; background: #fff; }
+
+/* ---- Ficha do pescador ---- */
+.tf-topo { gap: 16px; margin-bottom: 18px; padding: 20px 24px; border: 0; border-radius: 22px; box-shadow: var(--sombra); }
+.tf-quem b { font-size: 23px; letter-spacing: -.01em; }
+.tf-quem small { font-size: 14px; }
+.tf-topo .tf-av { width: 62px; height: 62px; font-size: 19px; }
+.tf-lista { border: 0; border-radius: 20px; box-shadow: var(--sombra); }
+.tf-res { padding: 14px 22px; border-color: var(--border-soft); }
+.tf-grid { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 0; border-radius: 22px; overflow: hidden; background: #fff; box-shadow: var(--sombra); }
+.tf-card { padding: 22px 24px; border: 0; border-radius: 0; font-size: 14px; }
+.tf-grid .tf-card { box-shadow: 0 0 0 .5px var(--border-soft); }
+.tf-impr > .tf-card { border-radius: 20px; box-shadow: var(--sombra); }
+.tf-card h3 { margin-bottom: 12px; font-size: 16px; }
+.tf-kv { padding: 5px 0; border-bottom: 0; }
+.tf-meses { gap: 5px; }
+.tf-meses i { height: 10px; border-radius: 6px; background: #F0DDB8; }
+.tf-meses i.f { background: #3C9A76; }
+.tf-tag { padding: 4px 12px; border: 0; border-radius: 99px; background: #EEF3F6; font-size: 12.5px; }
+.tf-tag.ok { background: #DDF1E8; }
+.tf-tag.aviso { background: #FBF1DF; }
+.tf-tag.ruim { background: #F8E7E4; }
+.tf-acoes { gap: 8px; margin-top: 16px; }
+.tf-grid .btn-primary { background: #E7F1F7; color: var(--accent-hover); box-shadow: none; }
+.tf-grid .btn-primary:hover { background: var(--accent); color: #fff; }
+
+.form-panel { padding: 20px 24px; border: 0; border-radius: 22px; box-shadow: var(--sombra); }
+.atalho-card { padding: 20px 24px; border: 0; border-radius: 20px; box-shadow: var(--sombra); }
+.audit-card, .rgp-audit-card { padding: 12px 18px; border: 0; border-radius: 14px; }
+.temas { border: 0; border-radius: 22px; box-shadow: var(--sombra); }
+
+/* ---- Documentos em Lote, Defeso em Massa e Assinaturas ---- */
+.sb-vazio { border-radius: 20px; }
+.sb-monte { padding: 8px 16px; border-radius: 99px; }
+.sb-monte.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.sb-item, .ms-li, .ms-pacote, .ms-arqs, .sb-resumo { border-radius: 16px; }
+.ms-pacote { padding: 14px 20px; border: 0; box-shadow: var(--sombra); }

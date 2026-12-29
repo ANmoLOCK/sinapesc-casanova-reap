@@ -38,9 +38,15 @@
     setTimeout(() => el.remove(), 3600);
   }
 
+  // largura de cada campo na câmera «folha em cima» (a linha tem 24)
+  const LARGURA = {
+    "ed-nome": 8, "ed-cpf": 4, "ed-rg": 4, "ed-nac": 4, "ed-prof": 6, "ed-cep": 3, "ed-end-rua": 8, "ed-num": 3, "ed-bairro": 4,
+    "ed-mun": 6, "ed-uf": 2, "ed-tel": 6, "ed-email": 10, "ed-residente": 16, "ed-filiacao": 8,
+  };
+
   function campo(id, label, value, extra) {
     return `
-      <div><label for="${id}">${label}</label>
+      <div style="--s:${LARGURA[id]}"><label for="${id}">${label}</label>
       <input id="${id}" value="${esc(value || "")}" ${extra || ""} /></div>`;
   }
 
@@ -100,38 +106,46 @@
     });
   }
 
+  const linha = (colunas, ...campos) => `<div class="fl-linha" style="--c:${colunas}">${campos.join("")}</div>`;
+
   function camposResidencia(r) {
     const civis = ["", "Solteiro(a)", "Casado(a)", "Divorciado(a)", "Viúvo(a)", "União estável"];
-    return `
-      <div class="span-2">${campo("ed-nome", "Nome completo", r.nome)}</div>
-      ${campo("ed-cpf", "CPF", r.cpf, 'inputmode="numeric"')}
-      ${campo("ed-rg", "RG", "")}
-      ${campo("ed-nac", "Nacionalidade", "Brasileira")}
-      <div>
+    return linha("2fr 1fr", campo("ed-nome", "Nome completo", r.nome), campo("ed-cpf", "CPF", r.cpf, 'inputmode="numeric"'))
+      + linha("1fr 1fr 1fr", campo("ed-rg", "RG", ""), campo("ed-nac", "Nacionalidade", "Brasileira"), `
+      <div style="--s:4">
         <label for="ed-civil">Estado civil</label>
         <select id="ed-civil">${civis.map((c) => `<option value="${esc(c)}">${esc(c || "Selecionar")}</option>`).join("")}</select>
-      </div>
-      <div class="span-2">${campo("ed-prof", "Profissão", "Pescador profissional")}</div>
-      ${campo("ed-end-rua", "Endereço", "")}
-      ${campo("ed-num", "Número", "")}
-      ${campo("ed-bairro", "Bairro", "")}
-      ${campo("ed-mun", "Município", r.municipio)}
-      ${campo("ed-uf", "UF", "BA", 'maxlength="2"')}
-      ${campo("ed-cep", "CEP", "")}
-      ${campo("ed-tel", "Telefone", r.telefone)}
-      <div class="span-2">${campo("ed-email", "E-mail", "")}</div>`;
+      </div>`)
+      + linha("1.7fr 1fr", campo("ed-prof", "Profissão", "Pescador profissional"), campo("ed-cep", "CEP", ""))
+      + linha("3fr 1fr", campo("ed-end-rua", "Endereço", ""), campo("ed-num", "Número", ""))
+      + linha("1.2fr 1.2fr .5fr", campo("ed-bairro", "Bairro", ""), campo("ed-mun", "Município", r.municipio), campo("ed-uf", "UF", "BA", 'maxlength="2"'))
+      + linha("1fr 1.3fr", campo("ed-tel", "Telefone", r.telefone), campo("ed-email", "E-mail", ""));
   }
 
   function camposFiliacao(r) {
-    return `
-      <div class="span-2">${campo("ed-nome", "Nome completo", r.nome)}</div>
-      ${campo("ed-cpf", "CPF", r.cpf, 'inputmode="numeric"')}
-      ${campo("ed-rg", "RG", "")}
-      <div class="span-2">${campo("ed-residente", "Residente em", "", 'placeholder="Rua, número, bairro, Casa Nova-BA"')}</div>
-      <div class="span-2">${campo("ed-filiacao", "Data de filiação", "", 'placeholder="Ex.: 15 de março de 2019"')}</div>`;
+    return linha("2fr 1fr", campo("ed-nome", "Nome completo", r.nome), campo("ed-cpf", "CPF", r.cpf, 'inputmode="numeric"'))
+      + linha("1fr 2.4fr", campo("ed-rg", "RG", ""), campo("ed-residente", "Residente em", "", 'placeholder="Rua, número, bairro, Casa Nova-BA"'))
+      + linha("1fr", campo("ed-filiacao", "Data de filiação", "", 'placeholder="Ex.: 15 de março de 2019"'));
   }
 
-  function abrirFormulario(tipo, reg) {
+  // campo da tela -> campo da folha (os mesmos nomes que vão para o Python)
+  const NA_FOLHA = {
+    "ed-nome": "nome", "ed-cpf": "cpf", "ed-rg": "rg", "ed-nac": "nacionalidade", "ed-civil": "estado_civil", "ed-prof": "profissao",
+    "ed-end-rua": "endereco", "ed-num": "numero", "ed-bairro": "bairro", "ed-mun": "municipio", "ed-uf": "uf", "ed-cep": "cep",
+    "ed-tel": "telefone", "ed-email": "email", "ed-residente": "residente", "ed-filiacao": "data_filiacao",
+  };
+
+  /** O que está preenchido, com os nomes da folha. */
+  function valores(backdrop) {
+    const v = {};
+    Object.entries(NA_FOLHA).forEach(([id, k]) => { if (backdrop.querySelector("#" + id)) v[k] = val(backdrop, id); });
+    return v;
+  }
+
+  const letra = (backdrop) => Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO);
+
+  /** digitado: { id: valor } do que já foi preenchido na outra declaração. */
+  function abrirFormulario(tipo, reg, digitado) {
     const meta = TIPOS[tipo];
     if (!meta) return;
     const r = {
@@ -141,33 +155,57 @@
       municipio: reg.municipio || "Casa Nova",
     };
     const backdrop = modal(`
-      <div class="modal modal-wide">
-        <div class="modal-head">${esc(meta.titulo)}</div>
-        <div class="modal-body">
-          <p class="ed-hint">${esc(meta.dica)}</p>
-          ${tipo === "filiacao" ? '<p class="ed-hint" id="ed-assinatura"></p>' : ""}
-          <div class="ed-grid">${tipo === "endereco" ? camposResidencia(r) : camposFiliacao(r)}</div>
-          <label for="ed-tamanho">Tamanho da letra</label>
-          <div class="ed-tamanho">
-            <select id="ed-tamanho">
-              ${TAMANHOS.map((n) => `<option value="${n}" ${n === tamanhoSalvo() ? "selected" : ""}>${n}${n === TAMANHO_PADRAO ? " (padrão)" : ""}</option>`).join("")}
-            </select>
-            <span class="ed-tamanho-amostra" id="ed-tamanho-amostra">Joaquim Pereira 123</span>
-            <small>Nome muito comprido aperta sozinho para não passar do traço.</small>
+      <div class="modal ed-tela">
+        <div class="ed-dentro">
+        <div class="fl-topo">
+          <div><span class="page-title">EmitirDec</span>
+            <div class="fl-abas" role="tablist">
+              <button type="button" role="tab" data-ed-trocar="endereco" class="${tipo === "endereco" ? "on" : ""}" aria-selected="${tipo === "endereco"}">Residência</button>
+              <button type="button" role="tab" data-ed-trocar="filiacao" class="${tipo === "filiacao" ? "on" : ""}" aria-selected="${tipo === "filiacao"}">Filiação</button>
+            </div></div>
+          <div class="fl-acoes">
+            <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
+            <button type="button" class="btn btn-outline-dark" data-ed-voltar="">Voltar</button>
+            <button type="button" class="btn btn-primary" id="ed-gerar">Gerar PDF</button>
           </div>
         </div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-outline-dark" data-ed-voltar="">Voltar</button>
-          <button type="button" class="btn btn-outline-dark" data-ed-close="">Cancelar</button>
-          <button type="button" class="btn btn-primary" id="ed-gerar">Gerar PDF</button>
+        <div class="fl">
+          <div class="fl-campos">
+            <h3>${esc(meta.titulo)}</h3>
+            <p class="ed-hint">${esc(meta.dica)}</p>
+            ${tipo === "filiacao" ? '<p class="ed-hint" id="ed-assinatura"></p>' : ""}
+            <div class="fl-grade">${tipo === "endereco" ? camposResidencia(r) : camposFiliacao(r)}</div>
+            <div class="fl-letra">
+              <label for="ed-tamanho">Tamanho da letra</label>
+              <select id="ed-tamanho">
+                ${TAMANHOS.map((n) => `<option value="${n}" ${n === tamanhoSalvo() ? "selected" : ""}>${n}${n === TAMANHO_PADRAO ? " (padrão)" : ""}</option>`).join("")}
+              </select>
+              <small>Nome muito comprido aperta sozinho para não passar do traço.</small>
+            </div>
+          </div>
+          <div class="fl-folha"></div>
+        </div>
         </div>
       </div>`);
     if (!backdrop) return;
+    Object.entries(digitado || {}).forEach(([id, v]) => {
+      const el = backdrop.querySelector("#" + id);
+      if (!el || el.value === v) return;
+      el.value = v;
+      backdrop.dataset.mexida = "1"; // sair ainda pergunta antes de jogar fora
+    });
     backdrop.querySelector("[data-ed-voltar]")?.addEventListener("click", async () => {
       if (!(await podeSair(backdrop))) return;
       backdrop.remove();
       open(reg);
     });
+    backdrop.querySelectorAll("[data-ed-trocar]").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.edTrocar === tipo) return;
+      const levar = { ...digitado }; // nada do que foi digitado se perde na troca
+      Object.keys(NA_FOLHA).forEach((id) => { const el = backdrop.querySelector("#" + id); if (el) levar[id] = el.value; });
+      backdrop.remove();
+      abrirFormulario(b.dataset.edTrocar, reg, levar);
+    }));
     const masks = window.SinapescMasks;
     if (masks) {
       const nomeInput = backdrop.querySelector("#ed-nome");
@@ -175,16 +213,16 @@
       if (nomeInput && masks.bindNomeMask) masks.bindNomeMask(nomeInput);
       if (cpfInput && masks.bindCpfMask) masks.bindCpfMask(cpfInput);
     }
-    const amostra = () => {
-      const el = backdrop.querySelector("#ed-tamanho-amostra");
-      const n = Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO);
-      if (el) el.style.fontSize = `${Math.round(n * 1.33)}px`;
-    };
+    const folha = window.SinapescFolha.ligar({
+      raiz: backdrop.querySelector(".fl"),
+      campos: NA_FOLHA,
+      pedir: () => ({ ...valores(backdrop), folha: tipo, tamanho: letra(backdrop) }),
+      nota: tipo === "filiacao" ? "A assinatura da presidente só aparece no PDF." : "",
+    });
     backdrop.querySelector("#ed-tamanho")?.addEventListener("change", (e) => {
       localStorage.setItem(TAMANHO_KEY, String(e.target.value));
-      amostra();
+      folha();
     });
-    amostra();
     if (tipo === "filiacao") mostrarAssinatura(backdrop);
     backdrop.querySelector("#ed-gerar")?.addEventListener("click", () => gerar(backdrop, tipo));
     backdrop.querySelector("#ed-nome")?.focus();
@@ -219,34 +257,8 @@
       toast("Informe o nome completo.");
       return;
     }
-    const payload = {
-      nome,
-      cpf: val(backdrop, "ed-cpf"),
-      rg: val(backdrop, "ed-rg"),
-      quais: [tipo],
-      tamanho: Number(backdrop.querySelector("#ed-tamanho")?.value || TAMANHO_PADRAO),
-    };
-    if (tipo === "endereco") {
-      Object.assign(payload, {
-        nacionalidade: val(backdrop, "ed-nac"),
-        estado_civil: val(backdrop, "ed-civil"),
-        profissao: val(backdrop, "ed-prof"),
-        endereco: val(backdrop, "ed-end-rua"),
-        numero: val(backdrop, "ed-num"),
-        bairro: val(backdrop, "ed-bairro"),
-        municipio: val(backdrop, "ed-mun"),
-        uf: val(backdrop, "ed-uf"),
-        cep: val(backdrop, "ed-cep"),
-        telefone: val(backdrop, "ed-tel"),
-        email: val(backdrop, "ed-email"),
-      });
-    } else {
-      Object.assign(payload, {
-        residente: val(backdrop, "ed-residente"),
-        data_filiacao: val(backdrop, "ed-filiacao"),
-        assinada: Boolean(backdrop.querySelector("#ed-assinada")?.checked),
-      });
-    }
+    const payload = { ...valores(backdrop), quais: [tipo], tamanho: letra(backdrop) };
+    if (tipo === "filiacao") payload.assinada = Boolean(backdrop.querySelector("#ed-assinada")?.checked);
     const btn = backdrop.querySelector("#ed-gerar");
     if (btn) btn.disabled = true;
     if (payload.assinada && !(await window.SinapescLiberacao.garantir("filiacao", payload.cpf, nome))) {

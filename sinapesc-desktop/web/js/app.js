@@ -251,7 +251,7 @@
   const ajuda = (tela) => (window.SinapescTermos ? window.SinapescTermos.botao(tela) : "");
 
   /** Escolhas de tela: o navegador interno esquece ao fechar, então ficam no arquivo local. */
-  const PREFS = /^(sinapesc_sort|sinapesc_tema|sinapesc\.emitirdec\.tamanho|sinapesc_tarrafa_secoes|sinapesc_rel_[a-z_]+)$/;
+  const PREFS = /^(sinapesc_sort|sinapesc_tema|sinapesc\.emitirdec\.tamanho|sinapesc_tarrafa_secoes|sinapesc_folha_acesa|sinapesc_folha_camera|sinapesc_rel_[a-z_]+)$/;
   function ligarPrefs(salvas) {
     if (window.sinapescPrefsLigadas) return;
     window.sinapescPrefsLigadas = true;
@@ -333,6 +333,7 @@
       else if (alvo.editar) openConsultaSocioModal(reg);
       else openConsultaDetalheModal(reg, { tab: "resumo" });
     } else if (modulo === "documentos") {
+      abaDaFicha("documentos");
       document.querySelector("#df-drive-hint")?.scrollIntoView({ block: "center" });
     }
   }
@@ -707,6 +708,7 @@
     else state.fichaVoltaPara = "massa";
     state.screen = screen;
     document.body.dataset.tela = screen; // os temas mudam a tela inicial e o login por aqui
+    $("#css-modulos").media = ["home", "login"].includes(screen) ? "not all" : "all"; // Rio e areia: só dentro das ferramentas
     if (["home", "login", "tarrafa"].includes(screen)) { state.tarrafaAlvo = null; tarrafaRetorno(null); }
     window.SinapescTermos?.fechar();
     document.body.classList.toggle("screen-rgp", screen === "consulta_rgp");
@@ -4036,32 +4038,39 @@
   function renderDefesoFicha() {
     const ref = state.defesoFicha || {};
     setPage(`
-      <div>
-        <span class="page-title">Ficha Defeso</span>${ajuda("defeso")}
-        <span class="page-meta" id="defeso-ficha-meta">Carregando…</span>
+      <div class="fl-topo">
+        <div><span class="page-title">Ficha Defeso</span>${ajuda("defeso")}
+          <span class="page-meta" id="defeso-ficha-meta">Carregando…</span></div>
+        <div class="fl-acoes">
+          <button type="button" class="btn btn-outline-dark" id="df-back">← Lista</button>
+          <button type="button" class="btn btn-outline-dark" id="df-pacote" title="Junta num único PDF o que está marcado em Documentos">Juntar PDF</button>
+          <button type="button" class="btn btn-outline-dark" id="df-print">Gerar declaração</button>
+          <button type="button" class="btn btn-primary" id="df-save">Salvar na planilha</button>
+        </div>
       </div>
-      <div class="form-panel defeso-form" id="defeso-form-wrap">
+      <div class="fl" id="defeso-form-wrap">
         <input type="hidden" id="df-id" />
         <input type="hidden" id="df-person" />
-        <div class="defeso-grid">
-          <div><label>Nome completo</label><input id="df-nome" /></div>
-          <div><label>CPF</label><input id="df-cpf" /></div>
-          <div><label>RG / CIN</label><input id="df-rg" /></div>
-          <div><label>Nacionalidade</label><input id="df-nac" value="Brasileira" /></div>
-          <div><label>Profissão</label><input id="df-prof" value="Pescador profissional" /></div>
-          <div><label>CEP</label><input id="df-cep" placeholder="00000-000" /></div>
-          <div class="span-2"><label>Endereço / rua</label><input id="df-end" /></div>
-          <div><label>Número</label><input id="df-num" /></div>
-          <div><label>Bairro</label><input id="df-bairro" /></div>
-          <div><label>Município</label><input id="df-mun" /></div>
-          <div><label>UF</label><input id="df-uf" maxlength="2" placeholder="BA" /></div>
-          <div><label>Telefone (declaração)</label><input id="df-tel" /></div>
-          <div><label>E-mail</label><input id="df-email" /></div>
-          <div class="span-2 defeso-atalhos-contato">
-            <details open>
-              <summary>Atalhos rápidos — até 3 telefones e 3 e-mails (valem em todos os computadores)</summary>
-              <div class="atalho-bloco">
-                <strong>Telefones</strong>
+        <div class="fl-campos">
+          <div class="fl-abas" role="tablist">
+            <button type="button" role="tab" data-df-aba="dados">Dados</button>
+            <button type="button" role="tab" data-df-aba="seguro">Seguro-defeso</button>
+            <button type="button" role="tab" data-df-aba="documentos">Documentos</button>
+          </div>
+          <section data-df-parte="dados">
+            <div class="fl-grade">
+            <div class="fl-linha" style="--c:2fr 1fr"><div style="--s:10"><label for="df-nome">Nome completo</label><input id="df-nome" /></div><div style="--s:5"><label for="df-cpf">CPF</label><input id="df-cpf" /></div></div>
+            <div class="fl-linha"><div style="--s:5"><label for="df-rg">RG / CIN</label><input id="df-rg" /></div><div style="--s:4"><label for="df-nac">Nacionalidade</label><input id="df-nac" value="Brasileira" /></div></div>
+            <div class="fl-linha" style="--c:1.7fr 1fr"><div style="--s:6"><label for="df-prof">Profissão</label><input id="df-prof" value="Pescador profissional" /></div><div style="--s:3"><label for="df-cep">CEP</label><input id="df-cep" placeholder="00000-000" /></div></div>
+            <div class="fl-linha" style="--c:3fr 1fr"><div style="--s:8"><label for="df-end">Endereço / rua</label><input id="df-end" /></div><div style="--s:3"><label for="df-num">Número</label><input id="df-num" /></div></div>
+            <div class="fl-linha" style="--c:1.2fr 1.2fr .5fr"><div style="--s:4"><label for="df-bairro">Bairro</label><input id="df-bairro" /></div><div style="--s:6"><label for="df-mun">Município</label><input id="df-mun" /></div><div style="--s:2"><label for="df-uf">UF</label><input id="df-uf" maxlength="2" placeholder="BA" /></div></div>
+            <div class="fl-linha" style="--c:1fr 1.3fr"><div style="--s:6"><label for="df-tel">Telefone (declaração)</label><input id="df-tel" /></div><div style="--s:10"><label for="df-email">E-mail</label><input id="df-email" /></div></div>
+            </div>
+            <div class="fl-atalhos" id="df-atalhos-usar"></div>
+            <details id="df-atalhos">
+              <summary>Editar atalhos: até 3 telefones e 3 e-mails, em todos os computadores</summary>
+              <div class="fl-linha">
+                <div>
                 <div class="atalho-row">
                   <input id="df-atalho-tel-0" placeholder="Telefone 1" />
                   <button type="button" class="btn btn-ghost btn-sm" data-usar-tel="0">Usar</button>
@@ -4074,9 +4083,8 @@
                   <input id="df-atalho-tel-2" placeholder="Telefone 3" />
                   <button type="button" class="btn btn-ghost btn-sm" data-usar-tel="2">Usar</button>
                 </div>
-              </div>
-              <div class="atalho-bloco">
-                <strong>E-mails</strong>
+                </div>
+                <div>
                 <div class="atalho-row">
                   <input id="df-atalho-email-0" placeholder="E-mail 1" />
                   <button type="button" class="btn btn-ghost btn-sm" data-usar-email="0">Usar</button>
@@ -4089,77 +4097,55 @@
                   <input id="df-atalho-email-2" placeholder="E-mail 3" />
                   <button type="button" class="btn btn-ghost btn-sm" data-usar-email="2">Usar</button>
                 </div>
+                </div>
               </div>
-              <div class="form-actions" style="margin-top:8px">
-                <button type="button" class="btn btn-outline-dark btn-sm" id="df-atalhos-gravar">Gravar atalhos</button>
-              </div>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="df-atalhos-gravar">Gravar atalhos</button>
             </details>
-          </div>
-        </div>
-        <div class="defeso-controle-box">
-          <h4>Controle Defeso</h4>
-          <p class="page-sub">Município/telefone REAP só para conferir e no relatório. Na declaração entra o município da ficha acima.</p>
-          <div class="defeso-reap-info">
-            <div><label>Município (REAP)</label><input id="df-mun-reap" readonly title="Só conferência e relatório — não entra na declaração" /></div>
-            <div><label>Telefone (REAP)</label><input id="df-tel-reap" readonly placeholder="Cadastre no módulo Sócios / REAP" /></div>
-          </div>
-          <div class="parcelas-box">
-            <p class="parcelas-title">Parcelas recebidas</p>
-            <div class="parcela-row"><span>1° parcela</span><input id="df-parcela-1" placeholder="15/05/2026" maxlength="12" /></div>
-            <div class="parcela-row"><span>2° parcela</span><input id="df-parcela-2" placeholder="__/__/____" maxlength="12" /></div>
-            <div class="parcela-row"><span>3° parcela</span><input id="df-parcela-3" placeholder="__/__/____" maxlength="12" /></div>
-            <div class="parcela-row"><span>4° parcela</span><input id="df-parcela-4" placeholder="__/__/____" maxlength="12" /></div>
-          </div>
-          <label class="entrada-check" for="df-entrada">
-            <input type="checkbox" id="df-entrada" />
-            <span>Entrada confirmada</span>
-          </label>
-          <div class="defeso-obs-box" style="margin-top:12px">
+          </section>
+          <section data-df-parte="seguro">
+            <p class="page-sub">Município e telefone do REAP são só para conferir e para o relatório. Na declaração entra o município da aba Dados.</p>
+            <div class="fl-linha"><div><label for="df-mun-reap">Município (REAP)</label><input id="df-mun-reap" readonly title="Só conferência e relatório — não entra na declaração" /></div><div><label for="df-tel-reap">Telefone (REAP)</label><input id="df-tel-reap" readonly placeholder="Cadastre no módulo Sócios / REAP" /></div></div>
+            <h4>Parcelas recebidas</h4>
+            <div class="fl-linha" style="--c:1fr 1fr">
+            <div><label for="df-parcela-1">1ª parcela</label><input id="df-parcela-1" placeholder="15/05/2026" maxlength="12" /></div>
+            <div><label for="df-parcela-2">2ª parcela</label><input id="df-parcela-2" placeholder="__/__/____" maxlength="12" /></div>
+            <div><label for="df-parcela-3">3ª parcela</label><input id="df-parcela-3" placeholder="__/__/____" maxlength="12" /></div>
+            <div><label for="df-parcela-4">4ª parcela</label><input id="df-parcela-4" placeholder="__/__/____" maxlength="12" /></div>
+            </div>
+            <label class="fl-chave" for="df-entrada"><input type="checkbox" id="df-entrada" /> Entrada confirmada</label>
             <label for="df-obs">Observação</label>
-            <textarea id="df-obs" rows="3" placeholder="Anotação interna da secretaria (aparece no relatório)" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:13px;font-family:var(--font);resize:vertical"></textarea>
-          </div>
+            <textarea id="df-obs" rows="3" placeholder="Anotação interna da secretaria (aparece no relatório)"></textarea>
+          </section>
+          <section data-df-parte="documentos">
+            <h4>Anexos</h4>
+            <p class="page-sub" id="df-drive-hint">Salve a ficha antes de anexar.</p>
+            <div class="btn-row">
+              <label class="btn btn-outline-dark btn-sm">Identidade<input type="file" id="df-file-id" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
+              <label class="btn btn-outline-dark btn-sm">Carteira pesca<input type="file" id="df-file-pesca" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
+              <label class="btn btn-outline-dark btn-sm">CAF<input type="file" id="df-file-caf" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
+            </div>
+            <ul id="df-anexo-list" class="defeso-anexo-list"></ul>
+            <div class="btn-row">
+              <button type="button" class="btn btn-outline-dark btn-sm" id="df-ler-docs" title="Lê a identidade e a carteira de pesca já anexadas">Ler documentos</button>
+              <button type="button" class="btn btn-outline-dark btn-sm" id="df-foto" title="Tira a foto do documento, aumenta e melhora">Foto do pescador</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="df-open-anexos">Abrir pasta</button>
+            </div>
+            <h4>O que entra no PDF único</h4>
+            <p class="page-sub">Vale para o botão «Juntar PDF».</p>
+            <div class="defeso-pacote-checks" id="df-pacote-checks">
+              <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="declaracao" checked /> Declaração</label>
+              <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="identidade" checked /> Identidade</label>
+              <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="pesca" checked /> Carteira de pescador</label>
+              <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="caf" checked /> CAF</label>
+            </div>
+          </section>
+          <div class="fl-letra"><span id="df-fonte-label"></span> <button type="button" id="df-fonte-btn">trocar</button></div>
         </div>
-        <div class="form-actions defeso-actions" style="margin-top:14px">
-          <button type="button" class="btn btn-outline-dark" id="df-back">← Lista</button>
-          <button type="button" class="btn btn-primary" id="df-save">Salvar na planilha</button>
-          <button type="button" class="btn btn-primary" id="df-print">Gerar declaração</button>
-          <button type="button" class="btn btn-primary" id="df-pacote" title="Junta declaração e anexos num único PDF">Juntar PDF</button>
-        </div>
-        <div class="defeso-pacote-box" id="df-pacote-box">
-          <div class="defeso-pacote-head">
-            <strong>Montar pacote PDF</strong>
-            <span class="page-sub">Marque o que entra no arquivo único</span>
-          </div>
-          <div class="defeso-pacote-checks" id="df-pacote-checks">
-            <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="declaracao" checked /> Declaração</label>
-            <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="identidade" checked /> Identidade</label>
-            <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="pesca" checked /> Carteira de pescador</label>
-            <label class="pacote-check"><input type="checkbox" name="df-pacote-item" value="caf" checked /> CAF</label>
-          </div>
-        </div>
-        <div class="defeso-anexos" id="df-anexos">
-          <h4>Anexos</h4>
-          <p class="page-sub" id="df-drive-hint">Salve a ficha antes de anexar.</p>
-          <div class="btn-row">
-            <label class="btn btn-outline-dark btn-sm">Identidade<input type="file" id="df-file-id" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
-            <label class="btn btn-outline-dark btn-sm">Carteira pesca<input type="file" id="df-file-pesca" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
-            <label class="btn btn-outline-dark btn-sm">CAF<input type="file" id="df-file-caf" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden /></label>
-            <button type="button" class="btn btn-outline-dark btn-sm" id="df-ler-docs" title="Lê a identidade e a carteira de pesca já anexadas">Ler documentos</button>
-            <button type="button" class="btn btn-outline-dark btn-sm" id="df-foto" title="Tira a foto do documento, aumenta e melhora">Foto do pescador</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="df-open-anexos">Abrir pasta</button>
-          </div>
-          <ul id="df-anexo-list" class="defeso-anexo-list"></ul>
-        </div>
-        <div class="defeso-fonte-bar">
-          <button type="button" class="btn-fonte" id="df-fonte-btn" title="Letra da declaração" aria-label="Letra da declaração">
-            <svg class="icone-fonte" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path fill="currentColor" d="M4 19h3.2l.7-2h4.2l.7 2H16l-4.1-11h-3.8L4 19zm4.6-4.2L10.3 10h.2l1.7 4.8H8.6zM17.2 8.2c1.7 0 2.9.8 2.9 2.1 0 1-.6 1.7-1.8 2.1l1.2 1.6H18l-1-1.4h-.4v1.4h-1.5V8.2h2.1zm0 1.3h-.5v1.8h.5c.7 0 1.1-.3 1.1-.9s-.4-.9-1.1-.9z"/>
-            </svg>
-          </button>
-          <span class="page-sub" id="df-fonte-label">Letra da declaração: Manuscrita (Allura)</span>
-        </div>
+        <div class="fl-folha"></div>
       </div>
     `);
+    document.querySelectorAll("[data-df-aba]").forEach((b) => b.addEventListener("click", () => abaDaFicha(b.dataset.dfAba)));
+    abaDaFicha("dados");
     $("#df-back").addEventListener("click", () => navigate(state.fichaVoltaPara || "defeso", { push: false }));
     $("#df-foto").addEventListener("click", () => window.SinapescFoto.abrir($("#df-id")?.value || ""));
     $("#df-ler-docs").addEventListener("click", () => api("ler_documentos_defeso", $("#df-id")?.value || ""));
@@ -4197,10 +4183,41 @@
     $("#df-fonte-btn")?.addEventListener("click", () => openDefesoFonteModal());
     refreshDefesoFonteLabel();
     bindDefesoAtalhosContato();
+    state.defesoFolha = window.SinapescFolha.ligar({
+      raiz: $("#defeso-form-wrap"),
+      campos: {
+        "df-nome": "nome", "df-cpf": "cpf", "df-rg": "rg", "df-nac": "nacionalidade", "df-prof": "profissao", "df-cep": "cep", "df-end": "endereco",
+        "df-num": "numero", "df-bairro": "bairro", "df-mun": "municipio", "df-uf": "uf", "df-tel": "telefone", "df-email": "email",
+      },
+      pedir: () => ({ ...collectDefesoPayload(), folha: "defeso", fonte: state.bootstrap?.defeso_declaracao_fonte || "allura" }),
+    });
     api("load_defeso_ficha", ref.person_id || "", ref.cpf || "", ref.ficha_id || "");
   }
 
+  /** Dados, Seguro-defeso ou Documentos. As três ficam na tela; só uma aparece. */
+  function abaDaFicha(aba) {
+    document.querySelectorAll("[data-df-aba]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.dfAba === aba);
+      b.setAttribute("aria-selected", String(b.dataset.dfAba === aba));
+    });
+    document.querySelectorAll("[data-df-parte]").forEach((p) => { p.hidden = p.dataset.dfParte !== aba; });
+  }
+
+  /** Os atalhos gravados, prontos para um clique embaixo do telefone e do e-mail. */
+  function pintarAtalhos() {
+    const de = (k) => (state.bootstrap?.[k] || []).filter(Boolean);
+    const bts = (lista, campo) => lista.map((v) => `<button type="button" data-atalho="${campo}">${esc(v)}</button>`).join("");
+    const el = $("#df-atalhos-usar");
+    const tudo = bts(de("defeso_atalhos_telefones"), "df-tel") + bts(de("defeso_atalhos_emails"), "df-email");
+    el.innerHTML = tudo && `Atalhos: ${tudo}`;
+    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      $("#" + b.dataset.atalho).value = b.textContent;
+      state.defesoFolha();
+    }));
+  }
+
   function bindDefesoAtalhosContato() {
+    pintarAtalhos();
     const tels = state.bootstrap?.defeso_atalhos_telefones || ["", "", ""];
     const emails = state.bootstrap?.defeso_atalhos_emails || ["", "", ""];
     for (let i = 0; i < 3; i++) {
@@ -4215,6 +4232,7 @@
         const v = ($(`#df-atalho-tel-${i}`)?.value || "").trim();
         if (!v) { toast("Preencha o atalho de telefone antes."); return; }
         if ($("#df-tel")) $("#df-tel").value = v;
+        state.defesoFolha();
         toast("Telefone aplicado na declaração.");
       });
     });
@@ -4224,6 +4242,7 @@
         const v = ($(`#df-atalho-email-${i}`)?.value || "").trim();
         if (!v) { toast("Preencha o atalho de e-mail antes."); return; }
         if ($("#df-email")) $("#df-email").value = v;
+        state.defesoFolha();
         toast("E-mail aplicado na declaração.");
       });
     });
@@ -4242,6 +4261,7 @@
         state.bootstrap.defeso_atalhos_telefones = telsSaved;
         state.bootstrap.defeso_atalhos_emails = mailsSaved;
       }
+      pintarAtalhos();
       toast("Contatos gravados para todos os computadores.");
     });
   }
@@ -4317,6 +4337,7 @@
       const saved = r.fonte || r.data?.fonte || chosen;
       if (state.bootstrap) state.bootstrap.defeso_declaracao_fonte = saved;
       refreshDefesoFonteLabel();
+      state.defesoFolha?.();
       toast(`Letra: ${fonteLabelFromId(saved)} — vale para todos os computadores.`);
       backdrop._close(true);
     });
@@ -4379,6 +4400,7 @@
       const el = document.getElementById(id);
       if (el.type === "checkbox") el.checked = v; else el.value = v;
     });
+    state.defesoFolha();
   }
 
   function pintarFichaDefeso(d) {
@@ -6085,7 +6107,7 @@
     window.sinapescJanelaMexida = janelaMexida;
     window.sinapescPaginar = paginar;
     // estes campos já foram para a planilha por outro caminho: não contam como «não salvo»
-    window.sinapescFichaGravada = (campos) => Object.entries(campos).forEach(([k, v]) => { if (v && state.defesoBase) state.defesoBase[k] = v; });
+    window.sinapescFichaGravada = (campos) => { state.defesoFolha?.(); Object.entries(campos).forEach(([k, v]) => { if (v && state.defesoBase) state.defesoBase[k] = v; }); };
     window.sinapescConfirm = confirmModal;
     window.sinapescAbrirTarrafa = goTarrafa;
     window.sinapescWhatsApp = openWhatsAppModal;

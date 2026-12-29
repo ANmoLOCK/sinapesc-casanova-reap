@@ -284,6 +284,30 @@ def quais_de(raw: Any) -> List[str]:
     return ordem
 
 
+MODELOS = {
+    "endereco": ("declaracao-endereco.pdf", CAMPOS_ENDERECO),
+    "filiacao": ("declaracao-filiacao.pdf", CAMPOS_FILIACAO),
+}
+
+
+def montar_folha(chave: str, valores: Dict[str, str], tamanho: int, codigo: str = "") -> Any:
+    """Uma das folhas preenchida, aberta na memória. Com o ``codigo``, a filiação já vem com a assinatura da presidente."""
+    import pymupdf as fitz
+
+    nome, campos = MODELOS[chave]
+    caminho = assets_dir() / nome
+    if not caminho.is_file():
+        raise ValueError(f"Modelo da declaração não encontrado: {nome}")
+    if chave == "filiacao" and codigo:
+        doc = _abrir_assinada(fitz, codigo)
+        if doc is None:
+            raise ValueError("O código da assinatura não abre a folha desta versão. O admin precisa colar o código novo.")
+    else:
+        doc = fitz.open(caminho)
+    _preencher(doc[0], fitz, campos, valores, float(tamanho))
+    return doc
+
+
 def gerar_pdf(
     payload: Dict[str, Any],
     *,
@@ -304,20 +328,9 @@ def gerar_pdf(
     if erro:
         raise ValueError(erro)
 
-    modelos = {
-        "endereco": (assets_dir() / "declaracao-endereco.pdf", CAMPOS_ENDERECO),
-        "filiacao": (assets_dir() / "declaracao-filiacao.pdf", CAMPOS_FILIACAO),
-    }
     saida = fitz.open()
     for chave in escolhidos:
-        caminho, campos = modelos[chave]
-        if not caminho.is_file():
-            raise ValueError(f"Modelo da declaração não encontrado: {caminho.name}")
-        doc = _abrir_assinada(fitz, codigo) if chave == "filiacao" and codigo else None
-        if doc is None and chave == "filiacao" and codigo:
-            raise ValueError("O código da assinatura não abre a folha desta versão. O admin precisa colar o código novo.")
-        doc = doc or fitz.open(caminho)
-        _preencher(doc[0], fitz, campos, valores, float(tam))
+        doc = montar_folha(chave, valores, tam, codigo)
         saida.insert_pdf(doc)
         doc.close()
 

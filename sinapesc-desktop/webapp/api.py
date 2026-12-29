@@ -196,7 +196,7 @@ def _abrir_no_navegador(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(alvo)])
 
 
-PREFS_TELA = ("sinapesc_sort", "sinapesc_tema", "sinapesc.emitirdec.tamanho", "sinapesc_tarrafa_secoes")
+PREFS_TELA = ("sinapesc_sort", "sinapesc_tema", "sinapesc.emitirdec.tamanho", "sinapesc_tarrafa_secoes", "sinapesc_folha_acesa", "sinapesc_folha_camera")
 
 
 def _prefs_validas(raw: Any) -> Dict[str, str]:
@@ -237,6 +237,7 @@ class SinapescApi:
         self._queue: List[tuple] = []
         self._lock = threading.Lock()
         self._js_lock = threading.Lock()
+        self._previa_lock = threading.Lock()
         self._prefs_lock = threading.Lock()
         self._fechando = False
         self._logged_in = False
@@ -5593,6 +5594,20 @@ class SinapescApi:
                 raise ValueError("Ação desconhecida.")
             self._auditar_modulo("defeso", "assinatura_presidente", feito)
             return {}
+
+        return self._tentar(fazer)
+
+    def previa_declaracao(self, payload: Any = None) -> Dict[str, Any]:
+        """A folha preenchida, em imagem, para mostrar ao lado dos campos. Não grava nada."""
+        data = _js_payload_to_dict(payload)
+
+        def fazer():
+            from controle.previa_declaracao import gerar
+
+            if data.get("folha") == "defeso" and not data.get("fonte"):
+                data["fonte"] = load_config().get("defeso_declaracao_fonte") or DEFAULT_FONTE
+            with self._previa_lock:
+                return gerar(data)
 
         return self._tentar(fazer)
 

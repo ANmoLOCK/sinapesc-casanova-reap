@@ -37,3 +37,7 @@ O `test_inicio_temas.py` confere se nada ficou faltando e se nenhum tema esconde
 
 - **Recadastramento feito** e **vence em 30 dias ou venceu:** contam a aba Recadastramento. Quem não tem data de nascimento não entra, nem quem já foi excluído. O número é igual ao da lista da Ficha.
 - **Pedidos da diretoria:** os que esperam resposta, do REAP e do Defeso.
+
+## Dentro das ferramentas
+
+O visual «Rio e areia» fica em `web/css/rio-areia.css`, igual em todos os temas. Ele é desligado na tela inicial e no login (`navigate()` em `web/js/app.js`). A cor do topo e do rodapé continua vindo do tema.
