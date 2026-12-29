@@ -5,7 +5,7 @@
   const CHAVE = "sinapesc_tema"; // vai para o config.json deste computador (salvar_pref_tela)
   const PADRAO = "padrao";
   const TEMAS = [
-    ["padrao", "Padrão", "A tela original"],
+    ["padrao", "Padrão", "A tela original, arredondada"],
     ["grupos", "Grupos", "Cartões brancos por área"],
     ["relevo", "Em relevo", "Papel com cartões saltados"],
     ["ouro", "Azul-noite e ouro", "Papel escuro com dourado"],

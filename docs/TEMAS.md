@@ -16,7 +16,7 @@ O tema muda **só o visual**. Os botões, os números, as permissões e o rodap�
 | `web/js/temas.js` | A lista de temas e a troca |
 | `web/temas/base.css` | Posição e tamanho de tudo nos temas novos |
 | `web/temas/<tema>.css` | As cores e os detalhes de um tema |
-| `web/temas/padrao.css` | A tela original. Não usa a base |
+| `web/temas/padrao.css` | A tela original, com cantos redondos e os botões nos mesmos lugares. Não usa a base |
 
 Só um arquivo de tema fica carregado por vez, então um não interfere no outro. Se o arquivo de um tema faltar, o programa abre no Padrão.
 
