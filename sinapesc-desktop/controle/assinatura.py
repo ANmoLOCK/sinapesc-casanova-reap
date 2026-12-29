@@ -333,11 +333,13 @@ def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> O
         forca = _emendar_na_linha(forca, preto, linha, alt)
     forca = _sem_linha(forca)
     fica = _so_assinatura(forca, linha, alt)
-    if not t.colorida:  # sujeira impressa perto da data e topo das letras do título
+    if not t.colorida:
+        vao = linha - teto if acima else 0  # entre a linha da data e a de assinar
         for y, x in _pedacos(forca > 0.22):
-            if y.min() > ty - 0.45 * alt and tx0 - alt < x.mean() < tx1 + alt:
-                fica[y, x] = False
-            if y.min() < teto + 0.5 * alt and y.max() < linha - 1.7 * alt and np.ptp(y) < 1.4 * alt:
+            topo_do_titulo = y.min() > ty - 0.45 * alt and tx0 - alt < x.mean() < tx1 + alt
+            # «Local», «data» e a sujeira da folha ficam coladas embaixo da linha da data; letra de assinatura desce mais
+            impresso = y.min() < teto + 0.42 * vao and y.max() < teto + 0.66 * vao
+            if topo_do_titulo or impresso:
                 fica[y, x] = False
     ys, xs = np.nonzero(fica & (forca > 0.35))
     # rabisco de scanner não é assinatura: precisa de largura e de tinta

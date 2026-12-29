@@ -240,6 +240,18 @@ class Captura(unittest.TestCase):
         for tipo in ("defeso", "endereco"):
             r = self.ler(tipo, assinada=False)
             self.assertEqual((r.png, r.motivo), (b"", "O lugar da assinatura está em branco."), tipo)
+            # cada leitor marca o título um pouco diferente e pode não reconhecer «Local» e «data»
+            for _giro, img, lidas in a._leituras(a.abrir_folha(r.folha)):
+                titulo = a.achar_titulo(lidas)
+                if not titulo:
+                    continue
+                x0, y0, x1, y1 = titulo
+                for sobe in (-0.3, 0, 0.3):
+                    for alto in (0.7, 1, 1.3):
+                        meio, alt = (y0 + y1) / 2 + sobe * (y1 - y0), (y1 - y0) * alto
+                        for com in (lidas, ()):
+                            self.assertIsNone(a.recortar(img, (x0, meio - alt / 2, x1, meio + alt / 2), com), (tipo, sobe, alto, bool(com)))
+                break
 
 
 class NoPrograma(Base):
