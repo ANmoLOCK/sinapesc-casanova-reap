@@ -285,11 +285,9 @@
 
   function imprimirHtml() {
     const m = secoesSalvas();
-    const pres = window.sinapescPresidente ? window.sinapescPresidente() : "";
     const permitidas = SECOES.filter(([id]) => ({ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id] ? S.ficha.modulos[{ rgp: "consulta_rgp", reap: "reap", defeso: "defeso", informe: "informe" }[id]] !== false : true));
     return `<div class="tf-impr"><div class="tf-card"><h3>O que entra na ficha</h3>
         ${permitidas.map(([id, rot]) => { const nao = id === "rubrica" && !S.rubrica; return `<label class="tf-op"><input type="checkbox" data-tf-sec="${id}" ${m.has(id) && !nao ? "checked" : ""} ${nao ? "disabled" : ""} /> ${rot}${nao && S.rubrica === false ? " <small>(não ativada)</small>" : ""}${id === "rubrica" && S.rubrica && !S.livre ? " <small>(o admin precisa liberar)</small>" : ""}</label>`; }).join("")}
-        ${!pres && window.sinapescIsAdmin && window.sinapescIsAdmin() ? `<p class="page-sub">Para o nome da presidente sair impresso, preencha em Configurações.</p>` : ""}
         <button type="button" class="btn btn-primary btn-sm" data-tf-imprimir="html" ${S.imprimindo ? "disabled" : ""}>Abrir para imprimir</button>
         <button type="button" class="btn btn-outline-dark btn-sm" data-tf-imprimir="pdf" ${S.imprimindo ? "disabled" : ""}>Salvar em PDF</button></div>
       <div class="tf-papel" id="tf-previa">${previa(new Set(permitidas.map(([id]) => id).filter((id) => m.has(id) && (id !== "rubrica" || S.rubrica))))}</div></div>`;

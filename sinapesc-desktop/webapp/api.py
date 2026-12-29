@@ -79,7 +79,7 @@ from ui.formatters import (
 from ui.public_link import ensure_site_qrs, urls_for
 from ui.qr_vault import normalize_public_base, preferred_public_base, qr_dir
 from ui.qrutil import make_qr_image
-from ui.theme import APP_VERSION, ORG_FULL, ORG_SHORT
+from ui.theme import APP_VERSION, ORG_FULL, ORG_SHORT, PRESIDENTE
 from webapp.serialize import err, ok, pessoa_to_dict
 
 try:
@@ -308,7 +308,7 @@ class SinapescApi:
                 "pode_solicitar": bool(self._pode_solicitar),
                 "pode_termos": bool(self._pode_termos),
                 "prefs_tela": _prefs_validas(cfg.get("prefs_tela")),
-                "presidente_nome": str(cfg.get("presidente_nome") or ""),
+                "presidente_nome": str(cfg.get("presidente_nome") or PRESIDENTE),
                 "permissoes": list(self._permissoes),
                 "papeis": list(usuarios_mod.PAPEIS),
                 "modulos_todos": list(usuarios_mod.MODULOS_TODOS),
@@ -562,7 +562,7 @@ class SinapescApi:
                 "public_site_url": normalize_public_base(
                     cfg.get("public_site_url") or cfg.get("public_base_url") or ""
                 ),
-                "presidente_nome": str(cfg.get("presidente_nome") or ""),
+                "presidente_nome": str(cfg.get("presidente_nome") or PRESIDENTE),
                 "admin_email": str(cfg.get("admin_email") or ""),
                 # Nunca devolver a senha em claro — UI envia só se for alterar
                 "admin_password": "",
@@ -957,7 +957,7 @@ class SinapescApi:
                 return (onde(nome), *tf.medir(imagens[nome])) if nome in imagens else None
 
             pagina = tf.montar_html(
-                ficha, org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or ""),
+                ficha, org_full=ORG_FULL, secoes=secoes, presidente=str(load_config().get("presidente_nome") or PRESIDENTE),
                 logo_src=onde("logo.png"), rubrica=tinta("presidente.png"), assinatura=tinta("pescador.png"), imprimir=not pdf,
             )
             if rubrica and permissao:

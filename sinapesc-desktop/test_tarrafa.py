@@ -174,6 +174,9 @@ class Ficha(Base):
         pasta = tf.pasta_fichas
         tf.pasta_fichas = lambda: self.pasta
         self.addCleanup(lambda: setattr(tf, "pasta_fichas", pasta))
+        from ui.theme import PRESIDENTE
+
+        self.assertEqual(self.api.get_settings()["data"]["presidente_nome"], PRESIDENTE)  # sem ninguém preencher
         self.assertTrue(self.api.save_settings({"presidente_nome": "Fulana  de Tal"})["ok"])
         pedido = {"cpf": CPF, "secoes": ["dados", "rgp", "reap", "defeso", "assinatura"]}
         self.ok(self.api.imprimir_tarrafa(json.dumps(pedido)))

@@ -31,6 +31,7 @@ COLORS = {
 
 ORG_SHORT = "Sinapesc"
 ORG_FULL = "Sindicato Dos Aquicultores E Pescadores De Casa Nova"
+PRESIDENTE = "Ana Maura Rodrigues Lubarino"  # na Ficha impressa, se não puserem outro nome em Configurações
 ORG_TITLE = f"{ORG_SHORT} — {ORG_FULL}"
 APP_TAGLINE = "Controle profissional de contribuição REAP · Casa Nova"
 
