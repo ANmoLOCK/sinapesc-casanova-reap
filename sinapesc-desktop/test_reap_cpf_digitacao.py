@@ -114,7 +114,7 @@ def test_masks_js_bind_still_safe() -> None:
 
 def test_version() -> None:
     theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "2.1.0.24"' in theme
+    assert 'APP_VERSION = "2.1.0.25"' in theme
 
 
 if __name__ == "__main__":

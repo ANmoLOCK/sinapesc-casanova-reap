@@ -6,6 +6,21 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.25] — 2026-12-29 — Declaração já assinada, conferência do documento e recadastramento por ano
+
+**Tag:** [`v2.1.0.25`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.25)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.25/SinapescREAP-Windows-v2.1.0.25.zip
+
+- Defeso: «Gerar declaração» procura a assinatura colhida do pescador e gera a folha já assinada, com a data da procuração. O aviso de que a assinatura foi reproduzida por procuração sai sempre no fim da folha. O operador pede e o admin libera, uma declaração por vez
+- Declaração do Defeso: o nome e o CPF não saem mais no pé da folha
+- Assinatura do pescador: captura melhor no scanner de mesa. RG e CNH também servem, e só são guardados com a autorização confirmada
+- Leitura de documentos: a conferência abre sempre, com o documento ao lado e CPF, nome, nascimento e RG para confirmar ou digitar. Lê o RG antigo, em que a data é impressa em cima do título, e papel escaneado em 150 dpi
+- Foto do pescador: mostra a da identidade e a da carteira de pesca, e a pessoa escolhe
+- Recadastramento: conta a partir do ano do RGP, e o de cada ano vence no aniversário dois anos depois. A Ficha tem um lote para cada ano
+- Recadastramento: dá para marcar vários de uma vez, corrigir o ano e desfazer. Corrigir é só do admin
+
+---
+
 ## [v2.1.0.24] — 2026-12-29 — Assinatura do pescador inteira e cadastro no REAP preenchido
 
 **Tag:** [`v2.1.0.24`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.24)  
