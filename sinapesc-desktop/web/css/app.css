@@ -648,6 +648,16 @@ body { overflow: hidden; }
 
 .form-panel textarea { min-height: 80px; font-family: monospace; }
 
+/* login: igual em todos os temas; cor e tamanho vêm do tema */
+.login-titulo { margin: 0 0 6px; font-size: 17px; }
+.login-senha { position: relative; }
+.form-panel .login-senha input { padding-right: 84px; }
+#login-ver { position: absolute; top: 50%; right: 6px; translate: 0 -50%; padding: 5px 9px; border: 0; background: none; color: var(--accent); font: 600 12.5px var(--font); cursor: pointer; }
+.form-panel .login-lembrar { display: flex; align-items: center; gap: 8px; margin-top: 12px; cursor: pointer; }
+.form-panel .login-lembrar input { width: auto; margin: 0; }
+.login-erro { margin: 12px 0 0; padding: 9px 13px; border-radius: 11px; background: #FBEAE8; color: #97281F; font-size: 13.5px; font-weight: 600; line-height: 1.4; }
+#login-btn { width: 100%; margin-top: 15px; }
+
 .form-actions { margin-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
 
 .cred-label {

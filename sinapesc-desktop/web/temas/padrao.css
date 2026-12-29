@@ -1,13 +1,13 @@
 /* Tema Padrão: a tela original do programa, com cantos redondos. Não usa a base.css.
    Os botões ficam nos MESMOS lugares da tela original: quem usa todo dia já vai com a mão certa. Mude aparência, não posição. */
 @font-face { font-family: "Inter"; src: url(fontes/inter.woff2) format("woff2"); font-weight: 100 900; }
-.in-marca, .in-relogio, .in-titulo, .in-ic .ic, .in-campo .ic, .footer-av, [data-tela="home"] .app-watermark { display: none; }
+[data-tela="home"] .in-marca, .in-relogio, .in-titulo, .in-ic .ic, .in-campo .ic, .footer-av, :is([data-tela="home"], [data-tela="login"]) .app-watermark, .login-org { display: none; }
 
-[data-tela="home"] { --font: "Inter", "Segoe UI", sans-serif; --font-display: var(--font); --sombra: 0 8px 26px rgba(16, 48, 74, .06); }
-[data-tela="home"] .workspace { background: linear-gradient(180deg, #E6F0F4 0, #F1F4F3 46%, #F6F4EF 100%); }
+:is([data-tela="home"], [data-tela="login"]) { --font: "Inter", "Segoe UI", sans-serif; --font-display: var(--font); --sombra: 0 8px 26px rgba(16, 48, 74, .06); }
+:is([data-tela="home"], [data-tela="login"]) .workspace { background: linear-gradient(180deg, #E6F0F4 0, #F1F4F3 46%, #F6F4EF 100%); }
 [data-tela="home"] .header { background: linear-gradient(100deg, #0A2F52, #124A74); }
 [data-tela="home"] .logo-wrap { border: 0; border-radius: 16px; }
-[data-tela="home"] .header .btn { border-color: rgba(255, 255, 255, .3); border-radius: 99px; font-family: var(--font); font-weight: 600; }
+:is([data-tela="home"], [data-tela="login"]) .header .btn { border-color: rgba(255, 255, 255, .3); border-radius: 99px; font-family: var(--font); font-weight: 600; }
 [data-tela="home"] .page { display: flex; flex-direction: column; }
 
 .in { display: grid; gap: 10px; font-family: var(--font); }
@@ -37,6 +37,22 @@
 .in-n { margin-left: 7px; min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--danger); font: 700 11px/16px var(--font); color: #fff; text-align: center; }
 .in-n[hidden] { display: none; }
 @media (max-width: 800px) { .in-grupos { grid-template-columns: 1fr; } }
+
+/* ---- login ---- */
+[data-tela="login"] .content { display: flex; }
+[data-tela="login"] .page { margin: auto; padding-bottom: 3vh; }
+[data-tela="login"] .in-marca { display: block; }
+.in-logo { display: block; width: 100%; height: min(150px, 20vh); background: url(img/logo-azul.webp) center / contain no-repeat; }
+.in-org { display: none; } /* o nome já está no topo */
+.form-panel.login { padding: 26px 30px 30px; border: 0; border-radius: 26px; box-shadow: 0 14px 44px rgba(16, 48, 74, .1); }
+.login-titulo { margin-bottom: 12px; font-size: 21px; letter-spacing: -.015em; color: #17344C; }
+.form-panel.login label { font-size: 14px; color: #4D6475; }
+.form-panel.login input:not([type="checkbox"]) { min-height: 46px; padding: 10px 16px; border: 1px solid #CBD9E2; border-radius: 14px; color: #17344C; font: 500 15px var(--font); }
+.form-panel.login .login-senha input { padding-right: 96px; }
+.form-panel.login input:not([type="checkbox"]):focus { outline: 0; border-color: #1D6A9F; box-shadow: 0 0 0 3px rgba(29, 106, 159, .18); }
+.form-panel.login .btn { min-height: 48px; border: 0; border-radius: 99px; background: #1D6A9F; font: 600 16px var(--font); }
+@media (max-height: 760px) { .in-logo { height: 84px; } .form-panel.login { padding: 18px 28px 22px; } }
+@media (max-height: 640px) { [data-tela="login"] .in-marca { display: none; } }
 
 /* rodapé em uma linha, com os créditos embaixo */
 .footer-inner { padding: 6px 20px 7px; }

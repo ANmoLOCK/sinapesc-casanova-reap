@@ -1045,20 +1045,35 @@
       ${window.SinapescInicio.marca(state.bootstrap?.org_full || state.bootstrap?.org_short)}
       <div class="form-panel login" style="max-width:400px;margin:28px auto">
         <p class="page-sub login-org" style="margin:0 0 12px">${esc(state.bootstrap?.org_full || state.bootstrap?.org_short || "Sinapesc")}</p>
-        <label>E-mail</label>
+        <h2 class="login-titulo">Entrar no programa</h2>
+        <label for="login-email">E-mail</label>
         <input type="email" id="login-email" value="${esc(email)}" autocomplete="off" placeholder="Digite seu e-mail" />
-        <label>Senha</label>
-        <input type="password" id="login-pass" />
-        <label style="display:flex;align-items:center;gap:7px;margin-top:10px;cursor:pointer">
-          <input type="checkbox" id="login-lembrar" style="width:auto;margin:0" ${email ? "checked" : ""} /> Salvar e-mail neste computador
-        </label>
-        <button type="button" class="btn btn-primary" id="login-btn" style="width:100%;margin-top:14px">Entrar</button>
+        <label for="login-pass">Senha</label>
+        <div class="login-senha">
+          <input type="password" id="login-pass" placeholder="Digite sua senha" />
+          <button type="button" id="login-ver" aria-pressed="false">Mostrar</button>
+        </div>
+        <label class="login-lembrar"><input type="checkbox" id="login-lembrar" ${email ? "checked" : ""} /> Salvar e-mail neste computador</label>
+        <p class="login-erro" id="login-erro" role="alert" hidden></p>
+        <button type="button" class="btn btn-primary" id="login-btn">Entrar</button>
       </div>
     `);
+    const erro = (msg) => { $("#login-erro").textContent = msg; $("#login-erro").hidden = !msg; };
+    const botao = $("#login-btn");
     const tryLogin = async () => {
-      const res = await api("login", $("#login-email").value, $("#login-pass").value, $("#login-lembrar").checked);
+      if (botao.disabled) return;
+      const falta = !$("#login-email").value.trim() ? ["#login-email", "Digite o seu e-mail."] : !$("#login-pass").value ? ["#login-pass", "Digite a sua senha."] : null;
+      if (falta) { erro(falta[1]); $(falta[0]).focus(); return; }
+      erro("");
+      botao.disabled = true;
+      botao.textContent = "Entrando…";
+      const res = await api("login", $("#login-email").value, $("#login-pass").value, $("#login-lembrar").checked)
+        .catch(() => ({ ok: false, error: "O programa não respondeu. Tente de novo." }));
       if (!res.ok) {
-        toast(res.error || "Erro no login");
+        botao.disabled = false;
+        botao.textContent = "Entrar";
+        erro(res.error || "Não consegui entrar. Tente de novo.");
+        $("#login-pass").select();
         if (res.redirect === "settings") navigate("settings");
         return;
       }
@@ -1095,7 +1110,14 @@
         maybeBackupReminder();
       }
     };
-    $("#login-btn").addEventListener("click", tryLogin);
+    botao.addEventListener("click", tryLogin);
+    $("#login-ver").addEventListener("click", () => {
+      const ver = $("#login-pass").type === "password";
+      $("#login-pass").type = ver ? "text" : "password";
+      $("#login-ver").textContent = ver ? "Esconder" : "Mostrar";
+      $("#login-ver").setAttribute("aria-pressed", String(ver));
+      $("#login-pass").focus();
+    });
     $("#login-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") tryLogin(); });
     $("#login-email").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#login-pass").focus(); });
     $(email ? "#login-pass" : "#login-email").focus();
