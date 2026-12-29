@@ -311,15 +311,19 @@ class GoogleSheetsClient:
         Células vazias no final da linha podem ser omitidas pela API.
         """
         renovar = cache_leitura.a_renovar(self.spreadsheet_id, range_a1)
-        if renovar:
-            try:
-                self._ler_e_guardar(renovar)
-            except Exception as exc:  # noqa: BLE001
-                if str(getattr(getattr(exc, "resp", None), "status", "")) != "400":
-                    cache_leitura.nao_renovou(self.spreadsheet_id, exc)
-                    raise  # sem internet: a tela avisa, e o que estava guardado continua
-                cache_leitura.esquecer(self.spreadsheet_id)  # uma aba sumiu: lê só a que foi pedida
-        lembrado = cache_leitura.pegar(self.spreadsheet_id, range_a1)
+        lembrado = None if renovar else cache_leitura.pegar(self.spreadsheet_id, range_a1)
+        if lembrado is None:
+            juntas = renovar or cache_leitura.que_faltam(self.spreadsheet_id, range_a1)
+            if juntas:
+                try:
+                    self._ler_e_guardar(juntas)
+                except Exception as exc:  # noqa: BLE001
+                    if str(getattr(getattr(exc, "resp", None), "status", "")) != "400":
+                        if renovar:
+                            cache_leitura.nao_renovou(self.spreadsheet_id, exc)
+                        raise  # sem internet: a tela avisa, e o que estava guardado continua
+                    cache_leitura.esquecer(self.spreadsheet_id, de_vez=True)  # uma aba sumiu: lê só a que foi pedida
+                lembrado = cache_leitura.pegar(self.spreadsheet_id, range_a1)
         if lembrado is not None:
             return lembrado
         antes = cache_leitura.versao(self.spreadsheet_id, range_a1)
@@ -346,9 +350,16 @@ class GoogleSheetsClient:
         return []
 
     def _ler_e_guardar(self, faixas: Sequence[str]) -> None:
+        """Um pedido só. Da Auditoria vêm apenas as linhas novas; se ela foi mexida, lê inteira."""
         antes = [cache_leitura.versao(self.spreadsheet_id, f) for f in faixas]
-        for f, v, linhas in zip(faixas, antes, self.get_varias(faixas)):
-            cache_leitura.guardar(self.spreadsheet_id, f, linhas, v)
+        pedidos = [cache_leitura.pedido(self.spreadsheet_id, f) for f in faixas]
+        vieram = self.get_varias([p for p, _ in pedidos])
+        juntos = [cache_leitura.juntar(base, v) for (_, base), v in zip(pedidos, vieram)]
+        de_novo = [i for i, j in enumerate(juntos) if j is None]
+        for i, linhas in zip(de_novo, self.get_varias([faixas[i] for i in de_novo])):
+            juntos[i] = linhas
+        for f, v, linhas in zip(faixas, antes, juntos):
+            cache_leitura.guardar(self.spreadsheet_id, f, linhas or [], v)
 
     def adiantar(self, faixas: Sequence[str]) -> None:
         """Guarda de uma vez, num pedido só, o que as telas vão precisar."""
@@ -431,7 +442,7 @@ class GoogleSheetsClient:
                     if incerto and self._ja_entrou(range_a1, linhas):
                         return
         finally:
-            cache_leitura.esquecer(self.spreadsheet_id, range_a1)
+            cache_leitura.esquecer(self.spreadsheet_id, range_a1, so_acrescentou=True)
 
     def _ja_entrou(self, range_a1: str, linhas: List[List[Any]]) -> bool:
         """As linhas já estão na aba? Se nem isso der para saber, levanta o erro."""

@@ -504,6 +504,7 @@ class SinapescApi:
         self._defeso_service = None
         self._consulta_rgp_service = None
         self._informe_service = None
+        cache_leitura.limpar()  # quem entra começa com a planilha de agora
         self._set_sessao(user)
         if lembrar is not None:
             self._lembrar_email_login(user.email, lembrar)

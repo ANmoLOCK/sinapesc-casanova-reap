@@ -17,6 +17,7 @@ from controle import tarrafa as tf
 from controle import usuarios as um
 from controle.consulta_rgp import normalizar_data_rgp
 from google_falso import GoogleFalso
+from sheets import cache_leitura
 
 um.PBKDF2_ROUNDS = 1000  # senha de teste: não precisa ser lenta
 G = GoogleFalso()
@@ -152,6 +153,7 @@ class Ficha(Base):
 
     def test_so_le(self) -> None:
         self.ficha()
+        cache_leitura.limpar()  # sem isto nem leitura haveria: está tudo guardado
         n = len(G.chamadas)
         self.ficha()
         self.api.load_tarrafa()

@@ -38,7 +38,7 @@ O robô (consultar selecionados / todos) **captura a situação real do MPA** e 
 | Operação | Antes | Agora |
 |----------|-------|-------|
 | Cadastro em lote ~500 | 1 write + audit por linha | `upsert_lote_batch` (poucas chamadas) |
-| Abrir as telas | lia a planilha de novo a cada 45 s | lê uma vez ao entrar (1 pedido por planilha); depois, só no «Atualizar» |
+| Abrir as telas | lia a planilha de novo a cada 45 s | lê uma vez ao entrar (1 pedido por planilha); depois, só no «Atualizar». Da Auditoria vêm só as linhas novas |
 | Consulta automática em lote | listar + salvar + audit por CPF | 1 mapa de linhas + 1 update/CPF + audit só no início/fim |
 
 Evita erros **429 / quota / rateLimitExceeded** (~60 writes/min).

@@ -193,6 +193,28 @@ class Lembranca(Pronto):
         self.api.load_pessoas()  # sem internet, o que estava guardado continua abrindo
         self.assertEqual(self.ok()[0]["telefone"], "74911112222")
 
+    def test_da_auditoria_vem_so_o_que_e_novo(self) -> None:
+        self.api.load_pessoas(), self.ok()
+        aud = G.aba("REAP", "Auditoria")
+        n = len(aud)
+        pedidos: list = []
+        ler = G._ler
+        with mock.patch.object(G, "_ler", lambda db, f: pedidos.append(f) or ler(db, f)):
+            self.ok(self.api.save_pessoa({"nome": "Josefa Lima Costa", "cpf": OUTRO}))
+            pedidos.clear()
+            self.assertEqual(self.contar(self.api.load_pessoas), (1, 0))  # depois de gravar: tudo num pedido
+            self.assertEqual([p for p in pedidos if p.startswith("Auditoria")], [f"Auditoria!A{n}:I"])
+            with cl.para_tela():
+                self.assertEqual(len(cl.pegar("REAP", "Auditoria!A2:I")), len(aud) - 1)
+            aud.append(["x", "2026-06-15T10:00:00Z", "outro@x.org", "toggle_mes", "jan"])  # outro computador
+            self.api.load_pessoas(True), self.ok()
+            with cl.para_tela():
+                self.assertEqual(cl.pegar("REAP", "Auditoria!A2:I")[-1][0], "x")
+            del aud[1]  # alguém apagou uma linha à mão: lê inteira de novo
+            self.assertEqual(self.contar(lambda: self.api.load_pessoas(True)), (2, 0))
+            with cl.para_tela():
+                self.assertEqual(len(cl.pegar("REAP", "Auditoria!A2:I")), len(aud) - 1)
+
     def test_arquivo_temporario_cifrado_e_apagado_ao_fechar(self) -> None:
         self.api.load_consulta_rgp(), self.ok()
         pasta = arq._pasta

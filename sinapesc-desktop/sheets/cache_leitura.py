@@ -5,6 +5,9 @@ do que está guardado. Quem busca de novo é o botão «Atualizar», com um pedi
 (o Google conta pedidos, não linhas). Fica em arquivos temporários cifrados, apagados ao
 fechar (ver arquivo_temporario).
 
+A Auditoria só cresce e é a aba mais pesada: dela buscamos só as linhas depois da última
+que já temos (``pedido`` e ``juntar``).
+
 Quem vai gravar sempre lê a planilha de novo: a linha pode ter mudado de lugar. Por isso o
 guardado só vale dentro de ``with para_tela():``. Uma gravação deste computador numa aba
 apaga o que estava guardado dela.
@@ -12,6 +15,7 @@ apaga o que estava guardado dela.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import Counter
@@ -25,6 +29,9 @@ Linhas = List[List[Any]]
 _lock = threading.Lock()
 _lido: Dict[Tuple[str, str], Tuple[float, arquivo_temporario.Guardado]] = {}
 _versao: Dict[Tuple[str, str], int] = {}
+_faltando: set = set()  # estavam guardadas e uma gravação daqui mudou: voltam juntas, num pedido só
+_incompletas: set = set()  # Auditoria que ganhou linha: o começo continua valendo
+_SO_CRESCE = re.compile(r"^(\w*Auditoria)!A2:([A-Z]+)$")
 _sessao = 0
 _local = threading.local()
 
@@ -65,10 +72,11 @@ def pegar(planilha: str, faixa: str) -> Optional[Linhas]:
     if b is None or not (b.usar or planilha in b.renovadas):
         return None
     with _lock:
-        achado = _lido.get((planilha, faixa))
+        achado = _lido.get((planilha, faixa)) if (planilha, faixa) not in _incompletas else None
         linhas = arquivo_temporario.ler(achado[1]) if achado else None
         if linhas is None:
-            _lido.pop((planilha, faixa), None)
+            if achado:
+                del _lido[(planilha, faixa)]
             return None
         b.lido_em = min(b.lido_em or achado[0], achado[0])
         return linhas
@@ -83,7 +91,36 @@ def a_renovar(planilha: str, faixa: str) -> List[str]:
         return []
     b.renovadas.add(planilha)
     with _lock:
-        return sorted({f for p, f in _lido if p == planilha} | {faixa})
+        return sorted({f for p, f in set(_lido) | _faltando if p == planilha} | {faixa})
+
+
+def que_faltam(planilha: str, faixa: str) -> List[str]:
+    """A faixa que a tela pediu e as outras que uma gravação daqui fez esquecer; vazio fora das telas."""
+    b = _bloco()
+    if b is None or not b.usar:
+        return []
+    with _lock:
+        return sorted({f for p, f in _faltando if p == planilha} | {faixa})
+
+
+def pedido(planilha: str, faixa: str) -> Tuple[str, Linhas]:
+    """O que pedir ao Google e o que já temos. Na Auditoria, a partir da última linha conhecida."""
+    m = _SO_CRESCE.match(faixa)
+    with _lock:
+        achado = _lido.get((planilha, faixa)) if m else None
+        base = arquivo_temporario.ler(achado[1]) if achado else None
+    if not base:
+        return faixa, []
+    return f"{m[1]}!A{len(base) + 1}:{m[2]}", base
+
+
+def juntar(base: Linhas, vieram: Linhas) -> Optional[Linhas]:
+    """``None`` se a última linha conhecida não está mais no lugar: aí é preciso ler a aba inteira."""
+    if not base:
+        return vieram
+    if not vieram or [str(c) for c in vieram[0]] != [str(c) for c in base[-1]]:
+        return None
+    return base[:-1] + vieram
 
 
 def nao_renovou(planilha: str, exc: Exception) -> None:
@@ -94,7 +131,7 @@ def nao_renovou(planilha: str, exc: Exception) -> None:
 
 def faltam(planilha: str, faixas: Sequence[str]) -> List[str]:
     with _lock:
-        return [f for f in faixas if (planilha, f) not in _lido]
+        return [f for f in faixas if (planilha, f) not in _lido or (planilha, f) in _incompletas]
 
 
 def versao(planilha: str, faixa: str) -> Tuple[int, int]:
@@ -111,6 +148,8 @@ def guardar(planilha: str, faixa: str, linhas: Linhas, versao_antes: Tuple[int, 
         velho = _lido.get((planilha, faixa))
         antes = arquivo_temporario.ler(velho[1]) if velho and b is not None and b.renovar else None
         _lido[(planilha, faixa)] = (time.time(), arquivo_temporario.gravar(linhas))
+        _faltando.discard((planilha, faixa))
+        _incompletas.discard((planilha, faixa))
         if velho:
             arquivo_temporario.apagar(velho[1])
     if b is None:
@@ -125,12 +164,19 @@ def _contar(linhas: Linhas) -> Counter:
     return Counter(tuple(str(c) for c in r) for r in linhas)
 
 
-def esquecer(planilha: str, faixa: str = "") -> None:
-    """Esquece uma aba, ou a planilha inteira se ``faixa`` for vazia."""
+def esquecer(planilha: str, faixa: str = "", *, so_acrescentou: bool = False, de_vez: bool = False) -> None:
+    """Esquece uma aba, ou a planilha inteira se ``faixa`` for vazia. ``de_vez``: nem tenta buscar junto depois."""
     aba = _aba(faixa) if faixa else ""
     with _lock:
         for k in [k for k in _lido if k[0] == planilha and (not aba or _aba(k[1]) == aba)]:
+            _faltando.add(k)
+            if so_acrescentou and _SO_CRESCE.match(k[1]):
+                _incompletas.add(k)
+                continue
+            _incompletas.discard(k)
             arquivo_temporario.apagar(_lido.pop(k)[1])
+        if de_vez:
+            _faltando.difference_update([k for k in _faltando if k[0] == planilha])
         abas = {aba} if aba else {a for p, a in _versao if p == planilha} | {""}
         for a in abas:
             _versao[(planilha, a)] = _versao.get((planilha, a), 0) + 1
@@ -140,6 +186,8 @@ def limpar() -> None:
     global _sessao
     with _lock:
         _lido.clear()
+        _faltando.clear()
+        _incompletas.clear()
         _sessao += 1
         arquivo_temporario.apagar_tudo()
 
