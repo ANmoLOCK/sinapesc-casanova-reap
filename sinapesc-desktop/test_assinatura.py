@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import shutil
 import tempfile
 import time
@@ -11,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import pymupdf
 from PIL import Image, ImageDraw
 
@@ -83,6 +85,57 @@ class Regras(unittest.TestCase):
         self.assertTrue(a.recortar_a_mao(img, (0.2, 0.4, 0.8, 0.6)))
         self.assertIsNone(a.recortar_a_mao(img, (0.2, 0.7, 0.8, 0.9)))
         self.assertIsNone(a.recortar_a_mao(img, (0.2, 0.4, 0.2, 0.4)))
+
+
+class LinhaDaFolha(unittest.TestCase):
+    """A letra encosta na linha de assinar: a linha sai, a letra fica."""
+
+    @staticmethod
+    def desenho(linha: int = 3, torto: float = 0.0, cor=fa.AZUL, fundo=(255, 255, 255, 0), forca: int = 255) -> Image.Image:
+        img = Image.new("RGBA", (1000, 220), fundo)
+        d = ImageDraw.Draw(img)
+        pontos = [(150 + t * 1.6 + 22 * math.sin(t * .19), 112 + 38 * math.sin(t * .13 + math.sin(t * .05))) for t in range(420)]
+        d.line(pontos, fill=(*cor, 255), width=5, joint="curve")
+        if linha:
+            y = Image.new("RGBA", img.size)
+            ImageDraw.Draw(y).line((20, 135, 980, 135), fill=(*cor, forca), width=linha)
+            img = Image.alpha_composite(img, y)
+        return img.rotate(torto, Image.BICUBIC, fillcolor=fundo)
+
+    @staticmethod
+    def alfa(img: Image.Image):
+        return np.asarray(img.getchannel("A"), np.int16)
+
+    def test_tira_a_linha_e_deixa_a_letra(self) -> None:
+        for linha, torto, forca in ((3, 0, 255), (4, 1.2, 255), (2, -2, 255), (6, 0.5, 255), (3, 0, 60), (3, 0.7, 30)):
+            with self.subTest(linha=linha, torto=torto, forca=forca):
+                letra, limpa = self.alfa(self.desenho(0, torto)), a.tirar_linha(self.alfa(self.desenho(linha, torto, forca=forca)).astype(np.uint8))
+                self.assertLess((limpa[:, :110] > 18).sum() + (limpa[:, 880:] > 18).sum(), 5)  # as pontas da linha
+                sobra = ((limpa > 90) & (letra < 20)).sum() / (letra > 90).sum()
+                falta = ((limpa < 60) & (letra > 200)).sum() / (letra > 200).sum()
+                self.assertLess(sobra, 0.03)
+                self.assertLess(falta, 0.03)
+                self.assertTrue((a.tirar_linha(limpa) == limpa).all())  # de novo não muda nada
+
+    def test_sem_linha_nao_mexe(self) -> None:
+        for img in (self.desenho(0), self.desenho(0, 2), Image.open(io.BytesIO(png())), Image.new("RGBA", (300, 80))):
+            b = io.BytesIO()
+            img.save(b, "PNG")
+            self.assertEqual(a.limpar_png(b.getvalue()), b.getvalue())
+        self.assertEqual(a.limpar_png(b"estragado"), b"estragado")
+
+    def test_sublinhado_a_mao_faz_parte_da_assinatura(self) -> None:
+        img = self.desenho(0)
+        ImageDraw.Draw(img).line([(60 + t * 17, 190 + 4 * math.sin(t * .2)) for t in range(51)], fill=(*fa.AZUL, 255), width=4)
+        alfa = self.alfa(img).astype(np.uint8)
+        self.assertTrue((a.tirar_linha(alfa) == alfa).all())
+
+    def test_marcada_a_mao_em_cima_da_linha(self) -> None:
+        for cor in (fa.PRETA, fa.AZUL):
+            folha_ = Image.new("RGB", (1400, 1000), "white")
+            folha_.paste(self.desenho(3, 0.4, cor), (200, 400), self.desenho(3, 0.4, cor))
+            w, _h = Image.open(io.BytesIO(a.recortar_a_mao(folha_, (0.16, 0.42, 0.84, 0.62)))).size
+            self.assertLess(w, 730)  # só a assinatura; com a linha seriam uns 950
 
 
 @unittest.skipUnless(leitor_ia.disponivel(), "falta: pip install --no-deps rapidocr==3.10.1")

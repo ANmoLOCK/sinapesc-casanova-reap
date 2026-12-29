@@ -954,7 +954,7 @@ class SinapescApi:
 
             imagens = {"logo.png": logo_png(), "presidente.png": rubrica}
             if "pescador" in secoes and ficha["assinatura"]:
-                imagens["pescador.png"] = assin.caminho(ficha["cpf"], load_config()).read_bytes()
+                imagens["pescador.png"] = assin.limpar_png(assin.caminho(ficha["cpf"], load_config()).read_bytes())
             imagens = {k: v for k, v in imagens.items() if v}
 
             def onde(nome: str) -> str:  # no PDF a imagem vai ao lado; na página, dentro dela
@@ -3846,11 +3846,11 @@ class SinapescApi:
 
     @staticmethod
     def _assinatura_salva(cpf: str) -> str:
-        from controle.assinatura import caminho
+        from controle.assinatura import caminho, limpar_png
 
         try:
             arq = caminho(cpf, load_config())
-            return _png_url(arq.read_bytes()) if arq.is_file() else ""
+            return _png_url(limpar_png(arq.read_bytes())) if arq.is_file() else ""
         except (OSError, ValueError):
             return ""
 

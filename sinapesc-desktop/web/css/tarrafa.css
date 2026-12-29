@@ -51,7 +51,7 @@
 .tf-papel table { width: 100%; border-collapse: collapse; }
 .tf-papel th, .tf-papel td { border: 1px solid #999; padding: 3px 7px; text-align: left; }
 .tf-papel th { background: #eee; }
-.tf-assina { margin: 54px auto 0; width: 60%; border-top: 1px solid #111; text-align: center; padding-top: 3px; }
+.tf-assina { position: relative; margin: 54px auto 0; width: 60%; border-top: 1px solid #111; text-align: center; padding-top: 3px; }
 .tf-assina b, .tf-assina span { display: block; }
 /* no topo da janela: visível mesmo com uma caixa aberta, sem cobrir o título dela */
 #tf-volta { position: sticky; top: 0; z-index: 2000; box-sizing: border-box; height: 32px; display: flex; justify-content: center; align-items: center; gap: 14px; background: #EAF6FC; border-bottom: 1px solid #B7D6EA; color: var(--primary); padding: 0 14px; font-size: 13px; }
@@ -187,7 +187,8 @@
 .as-area { position: relative; display: inline-block; cursor: crosshair; touch-action: none; user-select: none; line-height: 0; }
 .as-area img { max-width: 100%; border: 1px solid #C9D6DE; }
 .as-area i { position: absolute; border: 2px solid var(--accent); background: rgba(27, 108, 168, .14); pointer-events: none; }
-.tf-assina img { max-height: 46px; max-width: 80%; margin: -50px auto 2px; display: block; }
+/* apoiada na linha, seja alta ou comprida: o nome não sai do lugar */
+.tf-assina img { position: absolute; bottom: 100%; left: 50%; translate: -50% 0; max-height: 46px; max-width: 80%; }
 .tf-assina i { display: block; margin-top: -26px; margin-bottom: 11px; font-size: 11px; color: #1B3FA0; }
 @media (max-width: 900px) { .sb-item.as-item { grid-template-columns: 20px 160px 1fr; } }
 
