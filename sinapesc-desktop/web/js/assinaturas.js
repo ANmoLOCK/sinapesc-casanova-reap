@@ -20,8 +20,8 @@
     return r;
   }
   const papel = (img, alt) => `<div class="as-papel">${img ? `<img src="${esc(img)}" alt="${esc(alt)}" />` : "<span>nada achado</span>"}</div>`;
-  /** Assinatura que veio do RG ou da CNH só entra com a autorização dele, e isso fica na Auditoria. */
-  const autorizou = (n) => window.sinapescConfirm("Assinatura da identidade", `${n > 1 ? `${n} assinaturas foram tiradas da identidade.` : "Esta assinatura foi tirada da identidade."}\n\nO pescador autorizou guardar e usar? A sua confirmação fica registrada na Auditoria.`);
+  /** Assinatura que veio do RG, da CNH ou da ficha só entra com a autorização dele, e isso fica na Auditoria. */
+  const autorizou = (n) => window.sinapescConfirm("O pescador autorizou?", `${n > 1 ? `${n} assinaturas foram tiradas da identidade ou da ficha de inscrição.` : "Esta assinatura foi tirada da identidade ou da ficha de inscrição."}\n\nO pescador autorizou guardar e usar? A sua confirmação fica registrada na Auditoria.`);
   const motivos = (i) => i.motivos.map((m) => `<small class="sb-motivo">${esc(m)}</small>`).join("");
 
   // ---------------------------------------------------------------- marcar com o mouse

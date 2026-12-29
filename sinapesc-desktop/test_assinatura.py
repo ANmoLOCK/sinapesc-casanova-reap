@@ -17,6 +17,7 @@ import pymupdf
 from PIL import Image, ImageDraw, ImageFilter
 
 import folha_assinada_ficticia as fa
+from controle import achar_assinatura as caneta
 from controle import assinatura as a
 from controle import caneta_ia
 from controle import emitir_dec as dec
@@ -286,6 +287,59 @@ class RedeDaCaneta(unittest.TestCase):
                 alto = max(y for _, y in risco) - min(y for _, y in risco) + grossura
                 self.assertAlmostEqual((saida.height - 12) * k / alto, 1.0, delta=0.15)  # sem corte e sem sujeira embaixo
 
+    def conferir(self, png_: bytes, risco: list, folga: float = 0.15) -> None:
+        """O risco saiu inteiro e sem nada a mais: mesma proporção do que foi escrito."""
+        w, h = Image.open(io.BytesIO(png_)).size
+        xs, ys = zip(*risco)
+        self.assertAlmostEqual((w - 12) / (h - 12) / ((max(xs) - min(xs) + 6) / (max(ys) - min(ys) + 6)), 1.0, delta=folga)
+
+    def test_rg_sem_nenhum_titulo_lido(self) -> None:
+        """Pequeno no meio da folha A4, torto e com moldura: a caneta, a digital e a foto dizem onde é e para que lado."""
+        img, risco, f = self.rg(6, 200)
+        d = ImageDraw.Draw(img)
+        for x in range(0, img.width, 7):
+            d.line((x, 930 * f, x + 9, 1000 * f), fill=(45, 95, 70), width=3)
+        a4 = Image.new("RGB", (1654, 2339), (250, 250, 248))
+        a4.paste(img.rotate(3, Image.BICUBIC, expand=True, fillcolor=(250, 250, 248)), (300, 500))
+        for giro in (0, 180):
+            with self.subTest(giro=giro):
+                folha_ = a4.rotate(-giro)
+                g, fila = caneta.melhor_giro(folha_)
+                self.assertEqual(g, giro)
+                self.conferir(a._png(*caneta.recortar(folha_.rotate(g) if g else folha_, fila), pronta=True), risco, 0.2)
+        with mock.patch.object(caneta, "na_identidade", return_value=caneta.Fileira(nota=1.0)):
+            self.assertEqual(caneta.melhor_giro(a4, {0: 0, 180: 4})[0], 180)  # o lado em que se lê texto manda
+
+    def ficha(self, assinada: bool = True) -> tuple:
+        img = Image.new("RGB", (1700, 700), (236, 236, 232))
+        d = ImageDraw.Draw(img)
+        d.line((60, 60, 1650, 60), fill=(70, 70, 70), width=4)
+        d.line((200, 330, 1400, 330), fill=(90, 90, 90), width=4)
+        risco = [(260 + t * 1.8 + 22 * math.sin(t * .19), 296 + 34 * math.sin(t * .13 + math.sin(t * .05))) for t in range(560)]
+        recado = [(300 + t * 1.5 + 25 * math.sin(t * .17), 560 + 40 * math.sin(t * .15)) for t in range(600)]
+        if assinada:
+            d.line(risco, fill=(40, 52, 140), width=6, joint="curve")
+        d.line(recado, fill=(120, 120, 122), width=6, joint="curve")  # recado a lápis embaixo não é assinatura
+        return img.filter(ImageFilter.GaussianBlur(1)), risco, [[ld.Palavra("Ass.", 640, 352, 720, 384), ld.Palavra("Associado", 730, 352, 920, 384)]]
+
+    def test_ficha_de_inscricao(self) -> None:
+        img, risco, linhas_ = self.ficha()
+        self.assertTrue(a._serve(linhas_))
+        origem, png_ = a._pela_caneta(img, linhas_)
+        self.assertEqual(origem, "ficha")
+        self.conferir(png_, risco)
+        cor = np.asarray(Image.open(io.BytesIO(png_)))
+        self.assertGreater(int(cor[..., 2].max()), 100)  # caneta azul continua azul
+        self.assertIsNone(a._pela_caneta(*self.ficha(assinada=False)[::2])[1])
+        marcada = Image.open(io.BytesIO(a.recortar_a_mao(img, (0.1, 0.3, 0.9, 0.93))))  # as duas linhas, com o mouse
+        self.assertGreater(marcada.height / marcada.width, 0.25)
+
+    def test_palavra_impressa_e_palavra_a_mao(self) -> None:
+        def lidas(*t):
+            return caneta.impressas([[ld.Palavra(x, i * 300, 0, i * 300 + 90, 20)] for i, x in enumerate(t)])
+        self.assertEqual(len(lidas("CASA", "NOVAIBA", "Assoclado", "Ohs")), 4)
+        self.assertEqual(lidas("de", "da", "dos", "Emerson", "Simone", "Silva"), [])
+
     def test_papel_sem_caneta(self) -> None:
         for cor in ((255, 255, 255), (222, 226, 170), (190, 205, 190)):
             self.assertLess(float(caneta_ia.caneta(Image.new("RGB", (801, 203), cor)).max()), 0.5)
@@ -295,6 +349,7 @@ class RedeDaCaneta(unittest.TestCase):
         caixa = (130 * f, 660 * f, 1210 * f, 840 * f)
         with mock.patch.object(caneta_ia, "disponivel", return_value=False):
             self.assertTrue(a.recortar_da_identidade(img, caixa))
+            self.assertEqual(a._pela_caneta(img, []), ("", None))
         with mock.patch.object(caneta_ia, "caneta", side_effect=MemoryError):
             self.assertTrue(a.recortar_da_identidade(img, caixa))
 

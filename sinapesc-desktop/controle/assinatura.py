@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
+from controle import achar_assinatura as caneta
 from controle import caneta_ia
 from controle import dados_documento as dd
 from controle import leitor_documento as ld
@@ -38,7 +39,7 @@ class Achada:
     cpfs: Tuple[str, ...] = ()
     texto: str = ""
     motivo: str = ""
-    origem: str = ""  # «identidade»: não foi assinada na folha do sindicato
+    origem: str = ""  # «identidade» ou «ficha»: não foi assinada na declaração
 
 
 # ------------------------------------------------------------------ pasta
@@ -85,8 +86,11 @@ def abrir_folha(f: Folha, giro: int = 0) -> Any:
     return img.rotate(giro, expand=True) if giro else img
 
 
-def _leituras(img: Any) -> Iterator[Tuple[int, Any, List[List[ld.Palavra]]]]:
-    """(giro, folha em pé e reta, linhas nas medidas dela). O leitor do Windows primeiro, que é rápido."""
+def _leituras(img: Any, lidas: Optional[Dict[int, int]] = None) -> Iterator[Tuple[int, Any, List[List[ld.Palavra]]]]:
+    """(giro, folha em pé e reta, linhas nas medidas dela). O leitor do Windows primeiro, que é rápido.
+
+    ``lidas`` sai com quantas palavras impressas foram entendidas em cada giro, mesmo nos que não servem.
+    """
     from PIL import Image
 
     def virar(graus: float, base: Any = img) -> Any:
@@ -103,7 +107,8 @@ def _leituras(img: Any) -> Iterator[Tuple[int, Any, List[List[ld.Palavra]]]]:
                 reta = virar(torto, reta)
             k = reta.width / menor.width
             linhas = ld._agrupar([ld.Palavra(p.texto, p.x0 * k, p.y0 * k, p.x1 * k, p.y1 * k) for p in palavras])
-            if ld._pontos(linhas) >= 2:
+            _contar(lidas, g, linhas)
+            if _serve(linhas):
                 yield g, reta, linhas
                 break
     except ld.LeitorIndisponivel:
@@ -113,25 +118,66 @@ def _leituras(img: Any) -> Iterator[Tuple[int, Any, List[List[ld.Palavra]]]]:
     for g in leitor_ia.posicoes(img):
         palavras, _torto, usada = leitor_ia.ler_na_imagem(virar(g))
         linhas = ld._agrupar([ld.Palavra(*p) for p in palavras])
-        if ld._pontos(linhas) >= 2:
+        _contar(lidas, g, linhas)
+        if _serve(linhas):
             yield g, usada, linhas
-            if achar_titulo(linhas):
+            if achar_titulo(linhas) or achar_associado(linhas):
                 return
+
+
+def _contar(lidas: Optional[Dict[int, int]], giro: int, linhas: Sequence[Sequence[Any]]) -> None:
+    if lidas is not None:
+        lidas[giro] = max(lidas.get(giro, 0), len(caneta.impressas(linhas)))
+
+
+def _serve(linhas: Sequence[Sequence[Any]]) -> bool:
+    """A folha está em pé: leu duas marcas de documento, ou o próprio título da assinatura."""
+    return ld._pontos(linhas) >= 2 or bool(achar_titulo(linhas) or achar_associado(linhas) or achar_na_identidade(linhas))
+
+
+def achar_associado(linhas: Sequence[Sequence[Any]]) -> Optional[Caixa]:
+    """«Ass. Associado», embaixo do traço da ficha de inscrição do sindicato."""
+    notas = [(dd.semelhanca(dd._nome_chave(t["txt"]), "ASS ASSOCIADO"), t) for t in dd._trechos(linhas)]
+    nota, t = max(notas, key=lambda x: x[0], default=(0.0, None))
+    return (t["x0"], t["y0"], t["x1"], t["y1"]) if t is not None and nota >= 0.72 else None
+
+
+def _pela_caneta(img: Any, linhas: Sequence[Sequence[Any]]) -> Tuple[str, Optional[bytes]]:
+    """(de onde, assinatura) na ficha de inscrição e na identidade, procurando a caneta e não o texto."""
+    if not caneta_ia.disponivel():
+        return "", None
+    palavras = caneta.impressas(linhas)
+    associado = achar_associado(linhas)
+    if associado:
+        fila = caneta.em_cima_do_titulo(img, associado, palavras)
+    else:
+        titular = max(dd._trechos(linhas), key=lambda t: dd.semelhanca(dd._nome_chave(t["txt"]), "ASSINATURA DO TITULAR"), default=None)
+        if titular and dd.semelhanca(dd._nome_chave(titular["txt"]), "ASSINATURA DO TITULAR") < 0.75:
+            titular = None
+        fila = caneta.na_identidade(img, (titular["x0"], titular["y0"], titular["x1"], titular["y1"]) if titular else None, palavras)
+    achada = caneta.recortar(img, fila, palavras) if fila else None
+    return "ficha" if associado else "identidade", _png(*achada, pronta=True) if achada else None
 
 
 def ler(f: Folha) -> Achada:
     """Acha a assinatura e o CPF. Erro fica anotado: uma folha ruim não para a pilha."""
     a = Achada(f, motivo="Não achei o lugar da assinatura nesta folha.")
     cpfs: List[str] = []
+    lidas: Dict[int, int] = {}
     try:
-        for giro, img, linhas in _leituras(abrir_folha(f)):
+        for giro, img, linhas in _leituras(abrir_folha(f), lidas):
             a.texto += " " + dd._nome_chave(" ".join(p.texto for li in linhas for p in li))
             cpfs += [c for c in cpfs_do_pescador(linhas) if c not in cpfs]
             if not a.png:
                 a.giro = giro
                 titulo = achar_titulo(linhas)
                 caixa = None if titulo else achar_na_identidade(linhas)
-                if caixa:
+                cnh = any(dd.semelhanca(dd._nome_chave(t["txt"]), "ASSINATURA DO PORTADOR") >= 0.8 for t in dd._trechos(linhas))  # tem lugar certo
+                if not titulo and not cnh and (caixa or achar_associado(linhas)):
+                    a.origem, png = _pela_caneta(img, linhas)
+                    a.png = png or b""
+                    a.motivo = "" if png else "Não vi caneta em cima de «Ass. Associado». Marque com o mouse." if a.origem == "ficha" else a.motivo
+                if caixa and not a.png:
                     a.origem = "identidade"
                     a.png = recortar_da_identidade(img, caixa) or b""
                     a.motivo = "" if a.png else "Achei a identidade, mas não a assinatura. Marque com o mouse."
@@ -140,6 +186,13 @@ def ler(f: Folha) -> Achada:
                     a.motivo = "" if a.png else "O lugar da assinatura está em branco."
             if cpfs and (a.png or not a.motivo.startswith("Não achei")):
                 break
+        if not a.png and a.motivo.startswith("Não achei") and caneta_ia.disponivel():
+            # nenhum título lido: RG torto, apagado ou recortado. A caneta e a digital dizem onde é e para que lado
+            folha = abrir_folha(f)
+            giro, fila = caneta.melhor_giro(folha, lidas)
+            achada = caneta.recortar(folha.rotate(giro, expand=True) if giro else folha, fila) if fila else None
+            if achada:
+                a.giro, a.origem, a.motivo, a.png = giro, "identidade", "", _png(*achada, pronta=True)
     except Exception as exc:  # noqa: BLE001
         a.motivo = str(exc)[:160] or type(exc).__name__
     a.cpfs = tuple(cpfs)
@@ -648,6 +701,13 @@ def recortar_a_mao(img: Any, caixa: Caixa) -> Optional[bytes]:
     if x1 - x0 < 0.01 or y1 - y0 < 0.005:
         return None
     cor = img.crop((round(x0 * img.width), round(y0 * img.height), round(x1 * img.width), round(y1 * img.height)))
+    if caneta_ia.disponivel():
+        try:
+            marcada = caneta.recortar_marcada(img, (x0 * img.width, y0 * img.height, x1 * img.width, y1 * img.height))
+            if marcada:
+                return _png(*marcada, pronta=True)
+        except Exception:  # noqa: BLE001 — computador sem memória: valem as contas de cor
+            pass
     if fundo_de_documento(cor):
         achada = recortar_da_identidade(img, (x0 * img.width, y0 * img.height, x1 * img.width, y1 * img.height))
         if achada:
@@ -903,7 +963,9 @@ def montar(achadas: Sequence[Achada], nomes: Dict[str, str], tem: Set[str], *, f
         if a.motivo:
             motivos.append(a.motivo)
         if a.origem and a.png:
-            motivos.append("Tirada da identidade. Só guarde se o pescador autorizou.")
+            motivos.append(f"Tirada da {'ficha de inscrição' if a.origem == 'ficha' else 'identidade'}. Só guarde se o pescador autorizou.")
+        if a.origem == "ficha" and a.png:
+            motivos.append("Se o nome continua na linha de baixo, marque tudo com o mouse.")
         if cpf and cpf in usados and not fixo:
             motivos.append("Há outra folha deste pescador nesta pilha.")
         if cpf and cpf in tem:

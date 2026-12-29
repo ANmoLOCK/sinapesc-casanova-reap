@@ -4148,7 +4148,7 @@ class SinapescApi:
             return err("Marque pelo menos uma assinatura.")
         da_identidade = [c for c, a in escolhidos.items() if a.origem]
         if da_identidade and not data.get("autorizado"):
-            return err("Confirme que o pescador autorizou usar a assinatura da identidade dele.")
+            return err("Confirme que o pescador autorizou usar a assinatura do documento dele.")
 
         def work():
             feitos, falhas = [], []
@@ -4163,7 +4163,9 @@ class SinapescApi:
                 raise ValueError("Nada foi guardado. " + "; ".join(falhas[:3]))
             nomes = [pilha["nomes"][c] for c in feitos]
             n_id = sum(c in da_identidade for c in feitos)
-            de_id = f". {'Tirada' if n_id == len(feitos) == 1 else f'{n_id} tirada(s)'} da identidade, com a autorização do pescador confirmada" if n_id else ""
+            origens = {escolhidos[c].origem for c in feitos if c in da_identidade}
+            de_onde = "da ficha de inscrição" if origens == {"ficha"} else "da identidade" if origens == {"identidade"} else "da identidade ou da ficha de inscrição"
+            de_id = f". {'Tirada' if n_id == len(feitos) == 1 else f'{n_id} tirada(s)'} {de_onde}, com a autorização do pescador confirmada" if n_id else ""
             quem = f"{nomes[0]} (CPF {format_cpf(feitos[0])})" if len(feitos) == 1 else f"{len(feitos)} pescadores: {', '.join(nomes)}"[:900]
             self._auditar_modulo("defeso", "assinatura_pescador", f"Guardou a assinatura de {quem}{de_id}", nome=nomes[0] if len(nomes) == 1 else "")
             return {**self._assinaturas_itens(pilha), "guardados": feitos, "falhas": falhas}

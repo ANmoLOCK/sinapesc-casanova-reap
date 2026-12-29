@@ -14,6 +14,7 @@ on:
       - "sinapesc-desktop/test_sambura.py"
       - "sinapesc-desktop/controle/assinatura.py"
       - "sinapesc-desktop/controle/caneta_ia.py"
+      - "sinapesc-desktop/controle/achar_assinatura.py"
       - "sinapesc-desktop/assets/modelos/**"
       - "sinapesc-desktop/test_assinatura.py"
       - "sinapesc-desktop/controle/foto_*.py"

@@ -25,6 +25,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 ## Novidades da v2.1.0.26
 
 - Assinatura do pescador: uma inteligência artificial treinada para isto separa a caneta do papel, dentro do computador. O traço sai com a grossura da caneta, com as letras abertas, inclusive em 150 dpi. No RG, o nome não perde mais o começo
+- Assinatura do pescador: o lugar da assinatura agora é achado pela caneta, e não só pelo título. Serve para RG torto, apagado, manchado ou recortado, RG de outro estado e a ficha de inscrição («Ass. Associado»). Quem marca com o mouse pode pegar um nome em duas linhas
 - Recadastramento: prazo corrigido. O primeiro é o primeiro aniversário depois da data do RGP, e daí em diante um por ano. RGP de 24/04/2025 e aniversário em 15/11: vence em 15/11/2025, 15/11/2026 e assim por diante. A v2.1.0.25 dava dois anos a mais
 - Recadastramento: o admin marca o ano que quiser, em «Outro ano»
 - Recadastramento: só marca quem o admin autorizar, em Usuários. Trocar uma data de nascimento já informada segue a mesma regra. Desmarcar continua só com o admin: os outros pedem
