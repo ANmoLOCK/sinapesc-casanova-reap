@@ -22,6 +22,7 @@ from controle.sambura import Folha, guardar_arquivo
 ARQUIVO = "assinatura.png"
 TITULO = "ASSINATURA DO PESCADOR PROFISSIONAL"
 _IMPRESSO = {"LOCAL", "DATA", "DE", "ASSINATURA", "DO", "PESCADOR", "PROFISSIONAL", "PRESIDENTE", "OU", "RESPONSAVEL", "PELA", "ENTIDADE", "LOCALDATA"}
+MARCA = "a-limpo-2"  # dentro do PNG: esta já saiu sem a linha e com o traço firme
 _LADO = 3300  # A4 em 280 dpi: letra de caneta não precisa de mais
 Caixa = Tuple[float, float, float, float]
 
@@ -163,24 +164,107 @@ def achar_titulo(linhas: Sequence[Sequence[Any]]) -> Optional[Caixa]:
 # ------------------------------------------------------------------ tinta
 
 
-def _tinta(cor: Any) -> Tuple[Any, Any]:
-    """(pontos azuis de caneta, pontos escuros)."""
+@dataclass
+class Tinta:
+    """Quanto de caneta há em cada ponto (0 a 1) e a cor dela."""
+
+    forca: Any
+    cor: Tuple[int, int, int]
+    colorida: bool  # caneta azul: a cor já separa do que é impresso em preto
+
+
+def _borrar(m: Any) -> Any:
+    """Média de cada ponto com os oito vizinhos."""
     import numpy as np
 
-    a = np.asarray(cor, np.int16)
-    luz = a.mean(2)
-    papel = float(np.percentile(luz, 90))
-    azul = (a[..., 2] - a[..., 0] > 28) & (a[..., 2] >= a[..., 1]) & (luz < papel - 25)
-    return azul, luz < min(papel - 60, 165)
+    p = np.pad(m, 1, "edge")
+    p = p[:-2] + p[1:-1] + p[2:]
+    return (p[:, :-2] + p[:, 1:-1] + p[:, 2:]) / 9
+
+
+def _sem_sombra(img: Any) -> Any:
+    """Cada ponto dividido pela cor do papel em volta: some a sombra, o amarelado e a dobra."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    k = max(1, round(max(img.size) / 220))
+    papel = img.resize((max(1, img.width // k), max(1, img.height // k)), Image.BOX)
+    papel = papel.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(5)).resize(img.size, Image.BICUBIC)
+    return np.clip(np.asarray(img, np.float32) / np.maximum(np.asarray(papel, np.float32), 40), 0, 1.1)
+
+
+def _suave(x: Any, de: float, ate: float) -> Any:
+    import numpy as np
+
+    t = np.clip((x - de) / (ate - de), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _medir_tinta(img: Any, onde: Any = None) -> Tuple[Any, Any, float]:
+    """(escuro, colorido, quanto a caneta é colorida). ``onde``: máscara de onde a assinatura costuma estar."""
+    import numpy as np
+
+    n = _sem_sombra(img)
+    escuro = 1 - n.mean(2)
+    # a foto guarda a cor com menos detalhe que a luz: olhar um pouco em volta
+    cor = _borrar(n[..., 2] - (n[..., 0] + n[..., 1]) / 2)
+    zona = (escuro > 0.16) if onde is None else (escuro > 0.16) & onde
+    azuis = zona & (cor > 0.07)
+    if azuis.sum() < max(80, 0.12 * zona.sum()):
+        return escuro, cor, 0.0
+    return escuro, cor, float(np.percentile(cor[azuis], 80))
+
+
+def _tinta(img: Any, onde: Any = None) -> Tinta:
+    import numpy as np
+
+    escuro, cor, ref = _medir_tinta(img, onde)
+    if ref:
+        # o escuro dá o contorno nítido; a cor diz o que é caneta. Onde ela cruza a linha preta, os dois valem
+        forca = escuro * _suave(cor, 0.2 * ref, 0.5 * ref)
+    else:
+        forca = np.where(escuro > 0.1, escuro, 0)
+    cheio = forca > 0.2
+    normal = float(np.percentile(forca[cheio], 88)) if cheio.any() else 1.0
+    if cheio.any():
+        meio = cheio & (forca > 0.8 * normal)
+        tom = np.median(np.asarray(img, np.float32)[meio if meio.any() else cheio], axis=0)
+        tom = tom * min(1.0, 45 / max(float(tom.mean()), 1.0))  # tinta firme, não o cinza do scanner
+        if ref:  # e com a cor da caneta, que a foto desbota
+            tom = np.array([30, 44, 140])
+    else:
+        tom = np.zeros(3)
+    return Tinta(np.clip(forca / max(normal, 0.15), 0, 1), tuple(int(v) for v in np.clip(tom, 0, 255)), bool(ref))
+
+
+def _inclinacao(escuro: Any) -> float:
+    """Graus que a linha impressa mais comprida está torta."""
+    import numpy as np
+
+    ys, xs = np.nonzero(escuro)
+    if len(ys) < 200:
+        return 0.0
+    larg = escuro.shape[1]
+    melhor, certa = 0, 0.0
+    for inclina in np.linspace(-0.05, 0.05, 101):
+        n = np.bincount(np.round(ys - inclina * (xs - larg / 2)).astype(int) + larg)
+        soma = int(np.convolve(n, [1, 1, 1], "same").max())
+        if soma > melhor:
+            melhor, certa = soma, float(inclina)
+    return float(np.degrees(np.arctan(certa))) if melhor > 0.25 * larg else 0.0
 
 
 def _tracos(escuro: Any, minimo: float) -> List[Tuple[int, int, int]]:
-    """Traços impressos: (linha, começo, fim) de cada fileira escura e comprida."""
+    """Traços impressos: (linha, começo, fim) de cada fileira escura e comprida. Aceita papel levemente curvo."""
     import numpy as np
 
+    grosso = escuro.copy()
+    for d in (1, 2):
+        grosso[d:] |= escuro[:-d]
+        grosso[:-d] |= escuro[d:]
     achados = []
-    for y in range(len(escuro)):
-        x = np.nonzero(escuro[y])[0]
+    for y in range(len(grosso)):
+        x = np.nonzero(grosso[y])[0]
         if len(x) < minimo * 0.8:
             continue
         for g in np.split(x, np.nonzero(np.diff(x) > 6)[0] + 1):
@@ -192,73 +276,147 @@ def _tracos(escuro: Any, minimo: float) -> List[Tuple[int, int, int]]:
 def recortar(img: Any, titulo: Caixa, linhas: Sequence[Sequence[Any]] = ()) -> Optional[bytes]:
     """A tinta em cima do traço que fica acima do título, em PNG transparente. None: ninguém assinou."""
     import numpy as np
+    from PIL import Image
 
     x0, y0, x1, y1 = titulo
     alt, larg = max(y1 - y0, 4.0), x1 - x0
-    esq, topo = max(0, int(x0 - 0.9 * larg)), max(0, int(y0 - 11 * alt))
-    dir_, base = min(img.width, int(x1 + 0.9 * larg)), min(img.height, int(y1 + 1.5 * alt))
+    esq, topo = max(0, int(x0 - 1.1 * larg)), max(0, int(y0 - 11 * alt))
+    dir_, base = min(img.width, int(x1 + 0.9 * larg)), min(img.height, int(y1 + 2.5 * alt))
     cor = img.crop((esq, topo, dir_, base))
-    azul, escuro = _tinta(cor)
-    ty = y0 - topo
-    tracos = _tracos(escuro | azul, 0.5 * larg)
+
+    # endireita pela linha impressa; as palavras lidas giram junto
+    escuro0, colorido0, _ = _medir_tinta(cor)
+    graus = _inclinacao((escuro0 > 0.3) & (colorido0 < 0.05))
+    cx, cy, s, c = cor.width / 2, cor.height / 2, np.sin(np.radians(graus)), np.cos(np.radians(graus))
+    if abs(graus) > 0.05:
+        cor = cor.rotate(graus, Image.BICUBIC, fillcolor=tuple(int(v) for v in np.percentile(np.asarray(cor).reshape(-1, 3), 80, axis=0)))
+
+    def girar(q: Caixa) -> Caixa:
+        x, y = (q[0] + q[2]) / 2 - esq - cx, (q[1] + q[3]) / 2 - topo - cy
+        nx, ny = cx + x * c + y * s, cy - x * s + y * c
+        return nx - (q[2] - q[0]) / 2, ny - (q[3] - q[1]) / 2, nx + (q[2] - q[0]) / 2, ny + (q[3] - q[1]) / 2
+
+    tx0, ty, tx1, _ = girar(titulo)
+    escuro, colorido, _ = _medir_tinta(cor)
+    preto = (escuro > 0.28) & (colorido < 0.07)
+    todo = escuro > 0.28
+    tracos = _tracos(todo, 0.45 * larg)
     perto = [t for t in tracos if ty - 3.2 * alt <= t[0] <= ty + 0.3 * alt]
+    comprido = max((t[2] - t[1] for t in perto), default=0)
+    perto = [t for t in perto if t[2] - t[1] >= 0.85 * comprido]  # a linha de assinar, não uma palavra do título
     linha = max((t[0] for t in perto), default=int(ty - 1.2 * alt))
-    acima = [t[0] for t in tracos if t[0] < linha - 1.6 * alt]
-    teto = max(max(acima, default=0) + 0.2 * alt, linha - 5.8 * alt)
-    ini = min((t[1] for t in perto), default=int(x0 - esq - 0.3 * larg)) - 0.5 * alt
-    fim = max((t[2] for t in perto), default=int(x1 - esq + 0.3 * larg)) + 0.5 * alt
+    acima = [t[0] for t in _tracos(preto, 0.3 * larg) if t[0] < linha - 1.6 * alt]
+    teto = int(max(max(acima, default=-alt) + 0.12 * alt, linha - 5.8 * alt, 0))
+    ini = min((t[1] for t in perto), default=int(tx0 - 0.3 * larg)) - 0.8 * alt
+    fim = max((t[2] for t in perto), default=int(tx1 + 0.3 * larg)) + 0.8 * alt
+    chao = int(min(len(escuro), linha + 3.2 * alt))
 
-    # o que é impresso: o título, as palavras conhecidas e o próprio traço
-    impresso = np.zeros(escuro.shape, bool)
-    for p in [ld.Palavra("ASSINATURA", *titulo), *(p for li in linhas for p in li)]:
-        if dd.sem_acento(re.sub(r"[^\w]", "", p.texto)) in _IMPRESSO:
-            impresso[max(0, int(p.y0 - topo - 2)):max(0, int(p.y1 - topo + 2)), max(0, int(p.x0 - esq - 2)):max(0, int(p.x1 - esq + 2))] = True
-    grossura = [t[0] for t in perto if linha - 0.7 * alt <= t[0]]
-    if grossura:
-        a, b = max(1, min(grossura) - 2), min(len(escuro) - 2, linha + 2)
-        cruza = escuro[a - 1] | escuro[b + 1]  # a caneta passa por cima do traço: ali ele fica
-        escuro[a:b + 1] &= cruza
-
-    def juntar(m: Any) -> Any:
-        fica = np.zeros(m.shape, bool)
-        for y, x in _pedacos(m):
-            if np.ptp(y) < 1.2 * alt and np.ptp(x) < 5 * alt and len(y) < 1.6 * alt * alt:
-                continue  # palavra impressa ou sujeira
-            if teto <= y.mean() <= linha + 1.6 * alt and ini <= x.mean() <= fim and impresso[y, x].mean() < 0.6:
-                fica[y, x] = True
-        return fica & m
-
-    so_azul, tudo = juntar(azul), juntar(escuro | azul)
-    fica = so_azul if so_azul.sum() > 0.35 * max(tudo.sum(), 1) else tudo
-    ys, xs = np.nonzero(fica)
+    zona = np.zeros(escuro.shape, bool)
+    zona[teto:chao, max(0, int(ini)):max(0, int(fim))] = True
+    t = _tinta(cor, zona)
+    forca = np.where(zona, t.forca, 0)
+    if not t.colorida:
+        for p in [ld.Palavra("ASSINATURA", *titulo), *(p for li in linhas for p in li)]:
+            if dd.sem_acento(re.sub(r"[^\w]", "", p.texto)) in _IMPRESSO:
+                a, b, d, e = girar((p.x0, p.y0, p.x1, p.y1))
+                forca[max(0, int(b - 3)):max(0, int(e + 3)), max(0, int(a - 3)):max(0, int(d + 3))] = 0
+    elif perto:
+        forca = _emendar_na_linha(forca, preto, linha, alt)
+    forca = _sem_linha(forca)
+    fica = _so_assinatura(forca, linha, alt)
+    if not t.colorida:  # sujeira impressa perto da data
+        for y, x in _pedacos(forca > 0.22):
+            if y.min() < teto + 0.5 * alt and y.max() < linha - 1.7 * alt and np.ptp(y) < 1.4 * alt:
+                fica[y, x] = False
+    ys, xs = np.nonzero(fica & (forca > 0.35))
     # rabisco de scanner não é assinatura: precisa de largura e de tinta
-    if len(ys) < 1.2 * alt * alt or np.ptp(xs) < 0.16 * larg:
+    if len(ys) < 0.8 * alt * alt or np.ptp(xs) < 0.16 * larg:
         return None
-    return _png(cor, fica)
+    return _png(np.where(fica, forca, 0), t.cor)
+
+
+def _emendar_na_linha(forca: Any, preto: Any, linha: int, alt: float) -> Any:
+    """Em cima da linha preta não se vê a caneta azul: liga o que entra com o que sai."""
+    import numpy as np
+
+    a, b = max(0, int(linha - 0.6 * alt)), int(linha + 0.4 * alt) + 1
+    m = preto[a:b]
+    quantos = m.sum(0)
+    fino = (quantos > 0) & (quantos <= max(2, 1.5 * np.median(quantos[quantos > 0]))) if quantos.any() else quantos > 0
+    xs = np.arange(forca.shape[1])
+    if fino.sum() < 30:
+        return forca
+    centro = (m * np.arange(a, b)[:, None]).sum(0)[fino] / quantos[fino]
+    certo = np.abs(centro - np.median(centro)) < 0.35 * alt
+    onde, centro = xs[fino][certo], centro[certo]
+    eixo = np.polyval(np.polyfit(onde / len(xs), centro, 3), xs / len(xs))
+    grossa = float(np.median(quantos[fino]))
+    volta, _faixa = _emendar(forca > 0.2, eixo, grossa / 2 + 0.5, grossa, so_atravessa=True)
+    return np.where(volta, np.maximum(forca, 0.9), forca)
+
+
+def _emendar_na_mais_comprida(forca: Any, preto: Any) -> Any:
+    tracos = _tracos(preto, 0.45 * preto.shape[1])
+    if not tracos:
+        return forca
+    linha = max(tracos, key=lambda t: t[2] - t[1])[0]
+    return _emendar_na_linha(forca, preto, linha, max(12.0, 0.03 * preto.shape[1]))
+
+
+def _sem_linha(forca: Any) -> Any:
+    import numpy as np
+
+    return tirar_linha(np.round(forca * 255).astype(np.uint8)).astype(np.float32) / 255
+
+
+def _so_assinatura(forca: Any, linha: float, alt: float) -> Any:
+    """Tira pinta de scanner e sobra da linha. Letra solta, pingo e corte do «t» ficam."""
+    import numpy as np
+
+    m = forca > 0.22
+    fica = np.zeros(m.shape, bool)
+    for y, x in _pedacos(m):
+        altura, largura = np.ptp(y) + 1, np.ptp(x) + 1
+        if forca[y, x].max() < 0.45 or max(altura, largura) < 0.16 * alt:
+            continue  # pinta
+        if altura < 0.22 * alt and abs(y.mean() - linha) < 0.35 * alt:
+            continue  # pedacinho da linha impressa
+        if y.min() > linha + 0.5 * alt:
+            continue  # já é o título
+        fica[y, x] = True
+    return fica
 
 
 def recortar_a_mao(img: Any, caixa: Caixa) -> Optional[bytes]:
     """O pedaço que a pessoa marcou (frações da folha). Serve também para a digital de quem não assina."""
     import numpy as np
+    from PIL import Image
 
     x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in caixa)
     if x1 - x0 < 0.01 or y1 - y0 < 0.005:
         return None
     cor = img.crop((round(x0 * img.width), round(y0 * img.height), round(x1 * img.width), round(y1 * img.height)))
-    azul, escuro = _tinta(cor)
-    m = azul if azul.sum() > 0.35 * max((azul | escuro).sum(), 1) else azul | escuro
-    fica = np.zeros(m.shape, bool)
-    for y, x in _pedacos(m):
-        if np.ptp(x) < 0.9 * m.shape[1] or np.ptp(y) > 0.08 * m.shape[0]:  # traço de ponta a ponta é do formulário
+    escuro, colorido, _ = _medir_tinta(cor)
+    graus = _inclinacao((escuro > 0.3) & (colorido < 0.05))
+    if abs(graus) > 0.05:
+        cor = cor.rotate(graus, Image.BICUBIC, fillcolor=tuple(int(v) for v in np.percentile(np.asarray(cor).reshape(-1, 3), 80, axis=0)))
+        escuro, colorido, _ = _medir_tinta(cor)
+    t = _tinta(cor)
+    forca = _sem_linha(_emendar_na_mais_comprida(t.forca, (escuro > 0.28) & (colorido < 0.07)) if t.colorida else t.forca)
+    fica = np.zeros(forca.shape, bool)
+    for y, x in _pedacos(forca > 0.22):
+        if forca[y, x].max() >= 0.45 and len(y) >= 6 and (np.ptp(x) < 0.9 * forca.shape[1] or np.ptp(y) > 0.08 * forca.shape[0]):
             fica[y, x] = True
-    fica &= m
-    return _png(cor, fica) if fica.sum() >= 60 else None
+    return _png(np.where(fica, forca, 0), t.cor) if (fica & (forca > 0.35)).sum() >= 60 else None
 
 
 def so_caneta_azul(img: Any) -> Optional[bytes]:
     """Assinatura azul em cima de texto preto."""
-    azul = _tinta(img)[0]
-    return _png(img, azul) if azul.sum() >= 60 else None
+    t = _tinta(img)
+    if not t.colorida or (t.forca > 0.35).sum() < 60:
+        return None
+    escuro, colorido, _ = _medir_tinta(img)
+    return _png(_emendar_na_mais_comprida(t.forca, (escuro > 0.28) & (colorido < 0.07)), t.cor)
 
 
 # ------------------------------------------------------------------ linha da folha
@@ -326,10 +484,21 @@ def _tirar_linha(alfa: Any, corte: int) -> Any:
     eixo = np.interp(xs, xs[so_linha], centro)
     k = min(31, 2 * (int(so_linha.sum()) // 8) + 1)
     eixo = np.convolve(np.pad(eixo, k // 2, "edge"), np.ones(k) / k, "valid")
-    metade = grossa / 2 + 2
+    volta, faixa = _emendar(tem, eixo, grossa / 2 + 2, grossa)
+    macia = np.asarray(Image.fromarray(volta).convert("L").filter(ImageFilter.GaussianBlur(0.8)), np.float32) / 255
+    limpa = alfa.copy()
+    limpa[faixa] = np.round(alfa * np.clip(macia * 1.25, 0, 1))[faixa].astype(alfa.dtype)
+    return limpa
+
+
+def _emendar(tem: Any, eixo: Any, metade: float, grossa: float, so_atravessa: bool = False) -> Tuple[Any, Any]:
+    """(por onde a caneta atravessa a linha, faixa da linha): liga a tinta que chega em cima com a que sai embaixo."""
+    import numpy as np
+
+    alt, larg = tem.shape
+    xs = np.arange(larg)
     desvio = np.arange(alt)[:, None] - eixo[None, :]  # distância de cada ponto ao meio da linha
-    faixa = np.abs(desvio) <= metade
-    volta = np.zeros(alfa.shape, bool)
+    volta = np.zeros(tem.shape, bool)
 
     def encostam(sinal: int) -> List[Tuple[int, int]]:
         """Onde há tinta de letra logo acima (-1) ou logo abaixo (1) da linha."""
@@ -344,49 +513,46 @@ def _tirar_linha(alfa: Any, corte: int) -> Any:
         dentro &= (xs >= de[0] + (ate[0] - de[0]) * t - 0.5) & (xs <= de[1] + (ate[1] - de[1]) * t + 0.5)
         volta[dentro] = True
 
-    cima_, baixo_ = encostam(-1), encostam(1)
+    cima, baixo = encostam(-1), encostam(1)
     longe = 2.5 * grossa + 4  # quanto um risco inclinado anda enquanto atravessa a linha
-    pares = set()
-    for i, r in enumerate(cima_):
-        for j, q in enumerate(baixo_):
-            if max(r[0], q[0]) - min(r[1], q[1]) <= longe:
-                pares.add((i, j))
-    perto_de = lambda i, j: abs(sum(cima_[i]) - sum(baixo_[j]))  # noqa: E731
-    fica = {min((x for x in pares if x[0] == i), key=lambda x: perto_de(*x)) for i in {x[0] for x in pares}}
-    fica |= {min((x for x in pares if x[1] == j), key=lambda x: perto_de(*x)) for j in {x[1] for x in pares}}
+    pares = {(i, j) for i, r in enumerate(cima) for j, q in enumerate(baixo) if max(r[0], q[0]) - min(r[1], q[1]) <= longe}
+
+    def vao(p: Tuple[int, int]) -> int:
+        return abs(sum(cima[p[0]]) - sum(baixo[p[1]]))
+
+    fica = {min((x for x in pares if x[0] == i), key=vao) for i in {x[0] for x in pares}}
+    fica |= {min((x for x in pares if x[1] == j), key=vao) for j in {x[1] for x in pares}}
     for i, j in fica:
-        manter(cima_[i], baixo_[j], -metade, metade)
-    # letra que para na linha: vai até o meio dela, e a barriga do «a» continua fechada
-    param = [r for i, r in enumerate(cima_) if i not in {x[0] for x in fica}]
+        manter(cima[i], baixo[j], -metade, metade)
+    if so_atravessa:
+        return volta, np.abs(desvio) <= metade
+    # letra que para na linha: entra um pouco nela, e a barriga do «a» continua fechada
+    param = [r for i, r in enumerate(cima) if i not in {x[0] for x in fica}]
     for r in param:
         meia = (r[1] - r[0]) * 0.2  # arredonda a ponta
         manter(r, (r[0] + meia, r[1] - meia), -metade, grossa * 0.3)
     for r, q in zip(param, param[1:]):
         if q[0] - r[1] <= 2.5 * grossa + 2:
             manter((r[1] - 1, q[0] + 1), (r[1], q[0]), -grossa / 2, grossa * 0.3)
-    macia = np.asarray(Image.fromarray(volta).convert("L").filter(ImageFilter.GaussianBlur(0.8)), np.float32) / 255
-    limpa = alfa.copy()
-    limpa[faixa] = np.round(alfa * np.clip(macia * 1.25, 0, 1))[faixa].astype(alfa.dtype)
-    return limpa
+    return volta, np.abs(desvio) <= metade
 
 
 def limpar_png(png: bytes) -> bytes:
-    """Assinatura já guardada, sem a linha da folha. O arquivo da pasta não muda."""
+    """Assinatura guardada por versão antiga: sem a linha da folha e com o traço firme. O arquivo da pasta não muda."""
     import numpy as np
     from PIL import Image
 
     try:
-        a = np.array(Image.open(io.BytesIO(png)).convert("RGBA"))
-        limpa = tirar_linha(a[..., 3])
-        if (limpa == a[..., 3]).all():
+        img = Image.open(io.BytesIO(png))
+        if img.info.get("sinapesc") == MARCA:
             return png
-        a[..., 3] = limpa
-        ys, xs = np.nonzero(limpa > 45)
-        m = 6
-        a = a[max(0, ys.min() - m):ys.max() + m, max(0, xs.min() - m):xs.max() + m]
-        buf = io.BytesIO()
-        Image.fromarray(a, "RGBA").save(buf, "PNG", optimize=True)
-        return buf.getvalue()
+        a = np.array(img.convert("RGBA"))
+        forca = tirar_linha(a[..., 3]).astype(np.float32) / 255
+        firme = forca > 0.5
+        if not firme.any():
+            return png
+        tom = np.median(a[..., :3][firme], axis=0)
+        return _png(forca, tuple(int(v) for v in tom))
     except Exception:  # noqa: BLE001 — na dúvida, a assinatura como está
         return png
 
@@ -401,31 +567,48 @@ def _pedacos(m: Any) -> List[Tuple[Any, Any]]:
     return leitor_ia._manchas(gordo.astype(np.float32))
 
 
-def _png(cor: Any, fica: Any) -> bytes:
-    """Fundo transparente, na cor da caneta."""
+def _a_limpo(forca: Any) -> Any:
+    """O mesmo risco, firme e contínuo, com o dobro do tamanho: sem borrão e sem falha onde a caneta passou de leve."""
     import numpy as np
     from PIL import Image, ImageFilter
 
-    ys, xs = np.nonzero(fica)
+    f = Image.fromarray(np.round(np.clip(forca, 0, 1) * 255).astype(np.uint8))
+    vezes = 2 if f.width <= 1100 else 1.5 if f.width <= 1600 else 1
+    f = f.resize((round(f.width * vezes), round(f.height * vezes)), Image.BICUBIC)
+    f = f.filter(ImageFilter.UnsharpMask(3, 90, 0))  # abre a barriga das letras em escaneamento pequeno
+    # traço fraco sobe até o forte que está perto dele
+    maior = f.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(5))
+    x = np.asarray(f, np.float32) / np.maximum(np.asarray(maior, np.float32), 90)
+    g = Image.fromarray(np.round(np.clip(x, 0, 1) * 255).astype(np.uint8))
+    # fecha falha pequena no meio do risco
+    fechado = g.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+    y = np.asarray(fechado.filter(ImageFilter.GaussianBlur(1.1)), np.float32) / 255
+    return _suave(y, 0.38, 0.66)
+
+
+def _png(forca: Any, tom: Tuple[int, int, int]) -> bytes:
+    """Fundo transparente, na cor da caneta."""
+    import numpy as np
+    from PIL import Image
+
     m = 6
-    a, b, c, d = max(0, ys.min() - m), ys.max() + m, max(0, xs.min() - m), xs.max() + m
-    rgb, fica = np.asarray(cor, np.float32)[a:b, c:d], fica[a:b, c:d]
-    luz = rgb.mean(2)
-    papel = float(np.percentile(luz[~fica], 80)) if (~fica).any() else 255.0
-    fundo = float(np.percentile(luz[fica], 15))
-    perto = np.asarray(Image.fromarray(fica).convert("L").filter(ImageFilter.MaxFilter(3))) > 0  # a borda macia da letra
-    forca = np.clip((papel - 8 - luz) / max(papel - 8 - fundo, 20), 0, 1) * perto
-    tom = np.median(rgb[fica & (luz <= np.percentile(luz[fica], 40))], axis=0)
-    saida = np.empty((*fica.shape, 4), np.uint8)
-    saida[..., :3] = np.clip(tom * 0.9, 0, 255)
-    saida[..., 3] = tirar_linha(np.round(forca * 255).astype(np.uint8))
-    ys, xs = np.nonzero(saida[..., 3] > 45)
-    if len(ys):
-        saida = saida[max(0, ys.min() - m):ys.max() + m, max(0, xs.min() - m):xs.max() + m]
+    ys, xs = np.nonzero(forca > 0.22)
+    alfa = _a_limpo(np.pad(forca[ys.min():ys.max() + 1, xs.min():xs.max() + 1], m))
+    saida = np.empty((*alfa.shape, 4), np.uint8)
+    saida[..., :3] = tom
+    saida[..., 3] = np.round(alfa * 255)
     img = Image.fromarray(saida, "RGBA")
-    img.thumbnail((1000, 500), Image.LANCZOS)
+    img.thumbnail((1800, 800), Image.LANCZOS)
+    return _gravar(img)
+
+
+def _gravar(img: Any) -> bytes:
+    from PIL.PngImagePlugin import PngInfo
+
+    marca = PngInfo()
+    marca.add_text("sinapesc", MARCA)
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    img.save(buf, "PNG", optimize=True, pnginfo=marca)
     return buf.getvalue()
 
 

@@ -14,7 +14,7 @@ from unittest import mock
 
 import numpy as np
 import pymupdf
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 import folha_assinada_ficticia as fa
 from controle import assinatura as a
@@ -121,7 +121,14 @@ class LinhaDaFolha(unittest.TestCase):
         for img in (self.desenho(0), self.desenho(0, 2), Image.open(io.BytesIO(png())), Image.new("RGBA", (300, 80))):
             b = io.BytesIO()
             img.save(b, "PNG")
-            self.assertEqual(a.limpar_png(b.getvalue()), b.getvalue())
+            alfa = self.alfa(img).astype(np.uint8)
+            self.assertTrue((a.tirar_linha(alfa) == alfa).all())
+        nova = a.limpar_png(png())
+        self.assertNotEqual(nova, png())
+        self.assertEqual(a.limpar_png(nova), nova)  # uma vez só
+        vazia = io.BytesIO()
+        Image.new("RGBA", (300, 80)).save(vazia, "PNG")
+        self.assertEqual(a.limpar_png(vazia.getvalue()), vazia.getvalue())
         self.assertEqual(a.limpar_png(b"estragado"), b"estragado")
 
     def test_sublinhado_a_mao_faz_parte_da_assinatura(self) -> None:
@@ -134,8 +141,51 @@ class LinhaDaFolha(unittest.TestCase):
         for cor in (fa.PRETA, fa.AZUL):
             folha_ = Image.new("RGB", (1400, 1000), "white")
             folha_.paste(self.desenho(3, 0.4, cor), (200, 400), self.desenho(3, 0.4, cor))
-            w, _h = Image.open(io.BytesIO(a.recortar_a_mao(folha_, (0.16, 0.42, 0.84, 0.62)))).size
-            self.assertLess(w, 730)  # só a assinatura; com a linha seriam uns 950
+            w, h = Image.open(io.BytesIO(a.recortar_a_mao(folha_, (0.16, 0.42, 0.84, 0.62)))).size
+            self.assertLess(w, 9 * h)  # só a assinatura; com a linha de ponta a ponta seriam 12
+
+
+class CanetaAzulNaLinhaPreta(unittest.TestCase):
+    """Como na folha de verdade: papel cinza e torto, data à caneta em cima, letra que cruza e encosta na linha."""
+
+    TITULO = (700, 800, 1300, 834)
+
+    def folha(self, cor=fa.AZUL, torto: float = 0.0, assinada: bool = True):
+        img = Image.new("RGB", (2000, 1100), (206, 208, 200))
+        d = ImageDraw.Draw(img)
+        self.risco = [(330 + t * 2.6 + 26 * math.sin(t * .19), 716 + 42 * math.sin(t * .13 + math.sin(t * .05))) for t in range(420)]
+        d.line([(300 + t * 3, 590 + 20 * math.sin(t * .3)) for t in range(150)], fill=cor, width=6)  # a data
+        if assinada:
+            d.line(self.risco, fill=cor, width=6, joint="curve")
+        d.line((300, 640, 1700, 640), fill=(60, 60, 58), width=6)
+        d.line((260, 745, 1800, 745), fill=(60, 60, 58), width=6)
+        d.rectangle(self.TITULO, fill=(60, 60, 58))
+        img = img.rotate(torto, Image.BICUBIC, fillcolor=(206, 208, 200)).filter(ImageFilter.GaussianBlur(1))
+        b = io.BytesIO()
+        img.save(b, "JPEG", quality=80)
+        return Image.open(b).convert("RGB")
+
+    def test_sai_inteira_sem_linha_nem_data(self) -> None:
+        self.folha()
+        xs, ys = zip(*self.risco)
+        for torto in (0.0, 0.9, -0.7):
+            with self.subTest(torto=torto):
+                tinta = a.recortar(self.folha(torto=torto), self.TITULO)
+                img = Image.open(io.BytesIO(tinta))
+                k = (img.width - 12) / (max(xs) - min(xs) + 6)
+                self.assertAlmostEqual(img.height / k, max(ys) - min(ys) + 6, delta=20)  # nada de cima nem de baixo
+                alfa = np.asarray(img.getchannel("A"))
+                if not torto:
+                    dx, dy = min(xs) - 3 - 12 / k / 2, min(ys) - 3 - 12 / k / 2
+                    tem = [alfa[max(0, int((y - dy) * k) - 3):int((y - dy) * k) + 4, max(0, int((x - dx) * k) - 3):int((x - dx) * k) + 4].max() > 150
+                           for x, y in self.risco]
+                    self.assertGreater(sum(tem) / len(tem), 0.98)  # sem falha no caminho da caneta
+                meio = ((alfa > 40) & (alfa < 215)).sum() / (alfa > 40).sum()
+                self.assertLess(meio, 0.3)  # borda firme, sem borrão
+
+    def test_sem_assinatura(self) -> None:
+        for torto in (0.0, 1.1):
+            self.assertIsNone(a.recortar(self.folha(torto=torto, assinada=False), self.TITULO))
 
 
 @unittest.skipUnless(leitor_ia.disponivel(), "falta: pip install --no-deps rapidocr==3.10.1")
