@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from controle import consulta_rgp_mpa as mpa
-from controle.consulta_rgp import CONSULTA_RGP_TAB
+from controle.consulta_rgp import CONSULTA_RGP_TAB, data_rgp_do_mpa
 from controle.consulta_rgp_funcoes import caderno
 from google_falso import GoogleFalso
 from sheets.client import GoogleSheetsClient
@@ -161,6 +161,24 @@ class TestCaderno(unittest.TestCase):
         self.assertEqual([p["registro"]["situacao_rgp"] for p in self.passos if p.get("fase") == "ok"], ["Ativo"] * 3)  # a tela não espera
         self.assertFalse(self.arq.exists())  # entregue: não sobra CPF no computador
         self.assertIn("Situação: Rascunho → Ativo", self.svc.listar()[0].timeline)
+
+    def test_data_do_primeiro_rgp_vem_na_consulta(self) -> None:
+        casos = {
+            "2019-03-14": "14/03/2019", "2019-03-14T00:00:00": "14/03/2019", "14/03/2019": "14/03/2019", "2019-03-14 08:30:00": "14/03/2019",
+            "2019-03-14T03:00:00.000Z": "14/03/2019", "2019-01-14T02:00:00Z": "14/01/2019", "2019-03-14T00:00:00Z": "14/03/2019",
+            "2019-03-15T01:20:00Z": "14/03/2019", "": "", None: "", "-": "", "2999-01-01": "",
+        }
+        for veio, certo in casos.items():
+            self.assertEqual(data_rgp_do_mpa({"dataPrimeiroRgp": veio, "dataNascimento": "1980-01-01"}), certo, veio)
+        self.svc.salvar({**self.svc.por_cpf(CPFS[1]).to_dict(), "data_rgp": "01/01/2000"})
+        self.svc.salvar({**self.svc.por_cpf(CPFS[2]).to_dict(), "data_rgp": "05/05/2015"})
+        datas = {CPFS[0]: "2019-03-14", CPFS[1]: "2018-02-10"}  # do terceiro o MPA não manda a data
+        with mock.patch.object(ext, "consultar_cpf_isolado", lambda cpf: {
+            "ok": True, "situacao": "Ativo", "data": {"situacao": "Ativo", "cpf": cpf, "dataPrimeiroRgp": datas.get(cpf)}}):
+            self.fila()
+        self.assertEqual([self.svc.por_cpf(c).data_rgp for c in CPFS], ["14/03/2019", "10/02/2018", "05/05/2015"])
+        self.assertIn("Data do RGP: 01/01/2000 → 10/02/2018 (MPA)", self.svc.por_cpf(CPFS[1]).timeline)
+        self.assertNotIn("Data do RGP", self.svc.por_cpf(CPFS[0]).timeline)
 
     def test_respeita_o_que_mudou_na_planilha_durante_a_fila(self) -> None:
         def mexer(cpf: str) -> None:

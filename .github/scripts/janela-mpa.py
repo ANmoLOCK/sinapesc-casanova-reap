@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, ".")
 from controle import consulta_rgp_mpa as mpa  # noqa: E402
+from controle.consulta_rgp import data_rgp_do_mpa as mpa_data  # noqa: E402
 
 PAGINA = """<!doctype html><title>MPA de mentira</title><p>teste</p><script>
 setTimeout(() => { window.grecaptcha = { ready: (f) => f(), execute: () => Promise.resolve("t") }; }, 1500);
@@ -27,7 +28,7 @@ class Site(BaseHTTPRequestHandler):
             time.sleep(0.4)
             cpf = self.path.split("cpf=")[1][:11]
             ruim = cpf == CPFS[2] and len(aberturas) == 1  # um erro no meio: tem que reabrir a página e seguir
-            corpo, tipo = json.dumps({"error": "fora do ar"} if ruim else {"situacao": "Ativo", "cpf": cpf}), "application/json"
+            corpo, tipo = json.dumps({"error": "fora do ar"} if ruim else {"situacao": "Ativo", "cpf": cpf, "dataPrimeiroRgp": "2019-03-14T00:00:00"}), "application/json"
             self.send_response(500 if ruim else 200)
         else:
             if self.path.startswith("/acesso"):
@@ -61,6 +62,7 @@ fila = [medir(c) for c in CPFS]
 certos = [r.get("ok") for r, _ in fila]
 assert certos == [True, True, False, True, True], fila
 assert [r["cpf"] for r, _ in fila] == CPFS, fila
+assert mpa_data(fila[0][0]["data"]) == "14/03/2019", fila
 assert len(aberturas) == 2, aberturas  # abriu uma vez, e outra depois do erro
 assert fila[1][1] < 3 and fila[4][1] < 3, fila
 r, _ = medir(CPFS[0], guardar=True)  # avulsa: minimiza e continua respondendo

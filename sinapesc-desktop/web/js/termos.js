@@ -39,7 +39,7 @@
       ["Consulta no MPA", "Abre o site do governo em uma janela oculta, um CPF por vez. Até 130 segundos por CPF."],
       ["Vencidos", "Não consultados, ou consultados há mais de N dias."],
       ["Histórico", "As últimas ações do sócio. Fica na própria linha dele. Apagar não muda a situação."],
-      ["Data do RGP", "Dia em que o pescador foi registrado. É digitada; o programa não busca no MPA."],
+      ["Data do RGP", "Dia do primeiro registro do pescador. Vem do MPA a cada consulta; também dá para digitar."],
       ["Senha Gov.br", "Uma por sócio, na planilha, sem criptografia. Quem abre a planilha consegue ler."],
     ], "Planilha Consulta RGP, aba <b>ConsultaRGP</b>. Se o ID dela estiver vazio, usa a do REAP."],
     informe: ["Informe Mensal", [

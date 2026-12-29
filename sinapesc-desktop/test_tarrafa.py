@@ -8,6 +8,7 @@ import time
 import unittest
 from datetime import date, datetime
 from pathlib import Path
+from unittest import mock
 
 import config as cfgmod
 import ui  # noqa: F401  (evita import circular)
@@ -145,6 +146,16 @@ class Ficha(Base):
         self.assertNotIn("senhaGov1", json.dumps(f))
         self.api.load_tarrafa_ficha("39053344705")
         self.assertIn("não encontrado", self.eventos[-1][1]["error"])
+
+    def test_consultar_um_pescador_salva_a_data_do_rgp(self) -> None:
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "Josefa Lima Costa", "cpf": OUTRO}))
+        resp = {"ok": True, "situacao": "Ativo", "data": {"situacao": "Ativo", "cpf": OUTRO, "dataPrimeiroRgp": "2017-08-09"}}
+        with mock.patch("controle.consulta_rgp_mpa.consultar_cpf_isolado", lambda *a, **k: resp), \
+                mock.patch.object(api_mod, "consultar_cpf_isolado", lambda *a, **k: resp, create=True):
+            r = self.ok(self.api.consultar_rgp_pessoa("", OUTRO))
+        self.assertEqual((r["registro"]["data_rgp"], r["registro"]["situacao_rgp"]), ("09/08/2017", "Ativo"))
+        self.api.load_tarrafa_ficha(OUTRO)
+        self.assertEqual(self.ok()["rgp"]["data_rgp"], "09/08/2017")
 
     def test_clonar_para_a_consulta_rgp(self) -> None:
         self.assertIsNone(self.ficha()["clone_rgp"])  # já está lá

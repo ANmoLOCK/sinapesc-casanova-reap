@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from ui.formatters import (
@@ -486,6 +486,27 @@ def resumo_kpis(registros: List[RegistroConsultaRgp]) -> Dict[str, Any]:
     }
 
 
+def data_rgp_do_mpa(flat: Dict[str, Any]) -> str:
+    """«Data do 1º RGP» da consulta pública, em dd/mm/aaaa; vazio se não veio ou não é data."""
+    v = flat.get("dataPrimeiroRgp")
+    if isinstance(v, (list, tuple)) and len(v) >= 3:  # [2019, 3, 14]
+        txt = "-".join(str(x).zfill(2) for x in v[:3])
+    else:
+        txt = str(v or "").strip()
+        try:
+            d = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+            # hora de verdade em UTC vira a daqui; 0h, 2h e 3h redondas são só o jeito de escrever o dia
+            if d.tzinfo and (d.hour not in (0, 2, 3) or d.minute or d.second):
+                d = d.astimezone(timezone(timedelta(hours=-3)))
+            txt = d.strftime("%Y-%m-%d")
+        except ValueError:
+            txt = txt[:10]  # 14/03/2019
+    try:
+        return normalizar_data_rgp(txt)
+    except ValueError:
+        return ""
+
+
 def aplicar_resultado_mpa(
     reg: RegistroConsultaRgp,
     data: Dict[str, Any],
@@ -524,6 +545,11 @@ def aplicar_resultado_mpa(
         reg.codigo_rgp = str(
             flat.get("codigoRGP") or flat.get("codigo_rgp") or flat.get("rgp") or ""
         ).strip()
+    data_rgp = data_rgp_do_mpa(flat)
+    if data_rgp and data_rgp != reg.data_rgp:
+        if reg.data_rgp:
+            reg.append_timeline(f"Data do RGP: {reg.data_rgp} → {data_rgp} (MPA)", ator=ator, em=em)
+        reg.data_rgp = data_rgp
     if flat.get("categoria"):
         reg.categoria = str(flat.get("categoria") or "").strip()
     if flat.get("email"):

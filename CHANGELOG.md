@@ -6,6 +6,16 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.23] — 2026-12-29 — Data do RGP vem na consulta do MPA
+
+**Tag:** [`v2.1.0.23`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.23)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.23/SinapescREAP-Windows-v2.1.0.23.zip
+
+- Consulta RGP: a «Data do 1º RGP» que o MPA mostra passa a ser salva no pescador, na consulta de um só e na fila. Antes, só dava para digitar
+- Se a data do MPA for diferente da que estava salva, vale a do MPA, e a troca fica no histórico do pescador. Se o MPA não mandar a data, a que estava salva continua
+
+---
+
 ## [v2.1.0.22] — 2026-12-29 — Cadastro na Consulta RGP já preenchido
 
 **Tag:** [`v2.1.0.22`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.22)  
