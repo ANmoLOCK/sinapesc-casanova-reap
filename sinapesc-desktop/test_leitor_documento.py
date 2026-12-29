@@ -139,6 +139,23 @@ class RgAntigo(unittest.TestCase):
         r = self.ext((8, 40, 10, "NATURALID CASA NOVA BA"), (600, 41, 14, "06-04-1980", True), (600, 5, 14, "12-03-2004"))
         self.assertEqual((r["nascimento"], r["nascimento_certo"]), ("06/04/1980", False))  # lida com dúvida
 
+    def test_expedicao_nao_vira_nascimento(self) -> None:
+        """Duas leituras da mesma data de expedição, uma com número trocado."""
+        r = self.ext((8, 10, 10, "12-03-2004"), (8, 60, 10, "12-08-2004"), (8, 90, 10, "12-03-2002"))
+        self.assertEqual(r["nascimento"], "")
+
+    def test_so_fica_a_data_em_que_duas_leituras_concordam(self) -> None:
+        def folha(*datas):
+            return [[ld.Palavra(d, 0, i * 30, 90, i * 30 + 10)] for i, d in enumerate(("12-03-2004", *datas))]
+        def sobra(*leituras):
+            r = dd.extrair(ld._juntar(ld._datas_que_concordam([folha(*x) for x in leituras])), nome="", hoje=HOJE)
+            return r["nascimento"], r["nascimento_certo"]
+        self.assertEqual(sobra(("06-04-1980",), ("06-04-1980",)), ("06/04/1980", False))
+        self.assertEqual(sobra(("06-04-1986",), ("06-04-1980",), ("06-04-1980",)), ("", False))
+        self.assertEqual(sobra(("06-04-1986",), ("06-04-1980",), ("06-04-1980",), ("06-04-1980",)), ("06/04/1980", False))
+        self.assertEqual(sobra(("06-04-1986",), ("06-04-1980",)), ("", False))
+        self.assertEqual(sobra(("06-04-1986",), ()), ("", False))
+
     def test_titulo_grudado_no_nome(self) -> None:
         self.assertEqual(self.ext((8, 10, 10, "NQME JOSE DA SILVA"), nome="José da Silva")["nome"], "JOSE DA SILVA")
 
@@ -272,7 +289,9 @@ class InteligenciaArtificial(unittest.TestCase):
                 linhas, _ = ld.ler(b.getvalue(), "x.jpg", insistir=True, em_pe=em_pe)
                 r = dd.extrair(linhas, nome="", hoje=HOJE)
                 print(f"rg {nome}: {time.time() - t:.1f}s {r}")
-                self.assertEqual((r["cpfs"], r["nascimento"], r["rg"]), ([CPF], rg.NASC, rg.RG))
+                self.assertEqual((r["cpfs"], r["rg"]), ([CPF], rg.RG))
+                # no pior papel a data pode não sair, e a pessoa digita; errada, nunca
+                self.assertIn(r["nascimento"], (rg.NASC,) if nome == "150 dpi" else (rg.NASC, ""))
                 self.assertGreater(dd.semelhanca(dd._nome_chave(r["nome"]), rg.NOME), 0.9)
                 self.assertGreater(em_pe[0].width, em_pe[0].height)  # em pé para a pessoa conferir
 

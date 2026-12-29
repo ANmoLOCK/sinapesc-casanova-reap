@@ -112,12 +112,17 @@ def _datas(txt: str) -> List[date]:
     return achadas
 
 
+def datas_do_texto(txt: str) -> List[date]:
+    """As datas do texto, menos a da lei que vem impressa no RG."""
+    return [] if re.search(r"\bLEI", sem_acento(txt)) else _datas(txt)
+
+
 def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[date], bool]:
     """(data, certeza). Certeza = está junto do rótulo e é a mais antiga do documento."""
     def plausivel(d: date) -> bool:
         return 14 <= hoje.year - d.year <= 115
 
-    todas = [d for t in trechos if not re.search(r"\bLEI\b", sem_acento(t["txt"])) for d in _datas(t["txt"])]
+    todas = [d for t in trechos for d in datas_do_texto(t["txt"])]
     antiga = min(todas, default=None)
     seguras = {d for t in trechos if not t["duvida"] for d in _datas(t["txt"])}
     junto_do_titulo: List[date] = []
@@ -143,7 +148,8 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
                 return antiga, len(set(todas)) >= 2 and antiga in seguras
     # título ilegível (a data costuma ser impressa em cima dele): o nascimento é a data
     # mais antiga, mas só com outra para comparar; vai como dúvida, para conferir no papel
-    if antiga and len(set(todas)) >= 2 and plausivel(antiga):
+    # as duas com anos de distância, senão são duas leituras da mesma data de expedição
+    if antiga and max(todas).year - antiga.year >= 3 and plausivel(antiga):
         return antiga, False
     return None, False
 

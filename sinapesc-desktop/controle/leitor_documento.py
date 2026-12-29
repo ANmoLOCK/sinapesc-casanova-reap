@@ -136,7 +136,7 @@ def _ler_foto(conteudo: bytes, insistir: bool = False, em_pe: Optional[List[Any]
 
 
 def _ler_com_ia(cor: Any, linhas: List[List[Palavra]], giro: List[int], insistir: bool) -> List[List[Palavra]]:
-    """Lê como está; se faltar dado, só a tinta preta, separada com mais e com menos rigor. ``giro`` sai com a posição achada."""
+    """Lê como está; se faltar dado, só a tinta preta, separada de jeitos diferentes. ``giro`` sai com a posição achada."""
     def chega(ls: List[List[Palavra]], com_certeza: bool = False) -> bool:
         return _tudo(ls, com_certeza) if insistir else _completo(ls)
 
@@ -150,13 +150,39 @@ def _ler_com_ia(cor: Any, linhas: List[List[Palavra]], giro: List[int], insistir
         return _juntar(leituras)
     reta = cor.rotate(giro[0], expand=True) if giro[0] else cor
     # a frente do RG não tem dado nenhum: em lote nem relê, e no documento avulso só uma vez
-    for n, teto in enumerate((0.62, 0.72, 0.54, 0.8) if insistir else (0.62, 0.72)):
+    dobro = _ate(reta, min(2 * max(reta.size), max(3600, max(reta.size))))
+    modos = ((dobro, 0.0), (reta, 0.62), (reta, 0.0), (dobro, 0.62))
+    for n, (fonte, teto) in enumerate(modos if insistir else modos[:2]):
         if (n or not insistir) and not _algum(leituras):
             break
-        leituras.append(_ler_em_pe(_so_tinta_preta(reta, teto), datas_em_duvida=True))
-        if chega(_juntar(leituras)):
+        leituras.append(_ler_em_pe(_so_tinta_preta(fonte, teto), datas_em_duvida=True))
+        if chega(_juntar(_datas_que_concordam(leituras))):
             break
-    return _juntar(leituras)
+    return _juntar(_datas_que_concordam(leituras))
+
+
+def _datas_que_concordam(leituras: List[List[List[Palavra]]]) -> List[List[List[Palavra]]]:
+    """A data mais antiga sem título só fica se duas leituras deram a mesma: 1980 e 1986 se confundem no papel fraco."""
+    from controle.dados_documento import datas_do_texto
+
+    def texto(li: List[Palavra]) -> str:
+        return " ".join(p.texto for p in li)
+
+    por_leitura = [{d for li in linhas for d in datas_do_texto(texto(li))} for linhas in leituras]
+    nova = max((d for ds in por_leitura for d in ds), default=None)
+    if nova is None:
+        return leituras
+    antigas = {d for ds in por_leitura for d in ds if nova.year - d.year >= 3}
+
+    def briga(a: Any, b: Any) -> bool:
+        return a != b and sum(x != y for x, y in zip(a.strftime("%d%m%Y"), b.strftime("%d%m%Y"))) <= 2
+
+    # quando outra leitura deu quase a mesma data, só três iguais convencem
+    fora = {d for d in antigas if sum(d in ds for ds in por_leitura) < (3 if any(briga(d, e) for e in antigas) else 2)}
+    return [
+        [[p for p in li if not any(c.isdigit() for c in p.texto)] if fora & set(datas_do_texto(texto(li))) else li for li in linhas]
+        for linhas in leituras
+    ]
 
 
 def _algum(leituras: List[List[List[Palavra]]]) -> bool:
@@ -165,19 +191,43 @@ def _algum(leituras: List[List[List[Palavra]]]) -> bool:
     return any(lido["cpfs"] or lido["nome"] or lido["rg"] for lido in (extrair(li, nome="") for li in leituras))
 
 
-def _so_tinta_preta(img: Any, teto: float = 0.62) -> Any:
+def _so_tinta_preta(img: Any, teto: float = 0.0) -> Any:
     """Apaga o que é impresso em cor: no RG antigo, a data sai em cima do título verde e os dois se misturam.
 
-    A tinta preta é escura nas três cores; a verde é clara em uma. ``teto``: do quanto do fundo para cima vira branco.
+    Sem ``teto``, separa as duas tintas pela cor: a preta escurece igual as três cores, a do título não.
+    Letra fina e borrada continua inteira. Com ``teto``, corta pelo claro: acima dele, em relação ao papel, vira branco.
     """
     import numpy as np
     from PIL import Image, ImageFilter
 
-    v = np.asarray(img.convert("RGB"), np.float32).max(2)
-    pequena = Image.fromarray(v.astype("uint8")).resize([max(8, round(t / 6)) for t in img.size], Image.BOX)
-    fundo = pequena.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(4))
-    fundo = np.maximum(np.asarray(fundo.resize(img.size, Image.BILINEAR), np.float32), 40)
-    claro = np.clip((v / fundo - 0.36) / (teto - 0.36), 0, 1)
+    a = np.asarray(img.convert("RGB"), np.float32)
+
+    def papel(canal: Any) -> Any:
+        pequena = Image.fromarray(canal.astype("uint8")).resize([max(8, round(t / 6)) for t in img.size], Image.BOX)
+        fundo = pequena.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(4))
+        return np.maximum(np.asarray(fundo.resize(img.size, Image.BILINEAR), np.float32), 40)
+
+    if teto:
+        v = a.max(2)
+        claro = np.clip((v / papel(v) - 0.36) / (teto - 0.36), 0, 1)
+        return Image.fromarray((claro * 255).astype("uint8")).convert("RGB")
+    escuro = np.clip(1 - a / np.stack([papel(a[..., c]) for c in range(3)], 2), 0, 1)
+    colorido = escuro.max(2) - escuro.min(2)
+    amostra = escuro[(colorido > 0.15) & (escuro.max(2) < 0.75)]
+    if len(amostra) < 200:
+        return _so_tinta_preta(img, 0.62)
+    titulo = np.median(amostra, axis=0)
+    titulo /= np.linalg.norm(titulo)
+    preta = np.full(3, 3 ** -0.5)
+    junto = float(titulo @ preta)
+    if junto > 0.995:  # não há segunda cor
+        return _so_tinta_preta(img, 0.62)
+    # quanto de cada tinta há no ponto (mínimos quadrados, sem tinta negativa)
+    na_preta, no_titulo = escuro @ preta, escuro @ titulo
+    quanto = (na_preta - junto * no_titulo) / (1 - junto ** 2)
+    quanto = np.where(no_titulo - junto * na_preta <= 0, na_preta, np.maximum(quanto, 0))
+    cheia = max(float(np.percentile(quanto[quanto > 0.25], 80)) if (quanto > 0.25).any() else 1.0, 0.4)
+    claro = 1 - np.clip((quanto / cheia - 0.15) / 0.75, 0, 1)
     return Image.fromarray((claro * 255).astype("uint8")).convert("RGB")
 
 
