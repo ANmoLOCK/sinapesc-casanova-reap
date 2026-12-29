@@ -50,14 +50,39 @@ class RecadastramentoService:
         linha, reg = achado or (0, Recadastramento(cpf))
         reg.nome = nome or reg.nome
         mudar(reg)
-        if (reg.anos or reg.pedido_ano) and not self._cabecalho:  # planilha criada antes destas colunas
-            self.client.update_values(f"{RECADASTRAMENTO_TAB}!J1", [RECADASTRAMENTO_HEADER[9:]])
-            self._cabecalho = True
+        self._por_cabecalho([reg])
         if linha:
             self.client.update_values(f"{RECADASTRAMENTO_TAB}!A{linha}", [reg.to_row()])
         else:
             self.client.append_values(f"{RECADASTRAMENTO_TAB}!A2", [reg.to_row()])
         return reg
+
+    def _por_cabecalho(self, regs: List[Recadastramento]) -> None:
+        if not self._cabecalho and any(r.anos or r.pedido_ano for r in regs):  # planilha criada antes destas colunas
+            self.client.update_values(f"{RECADASTRAMENTO_TAB}!J1", [RECADASTRAMENTO_HEADER[9:]])
+            self._cabecalho = True
+
+    def alterar_varios(
+        self, pessoas: Dict[str, str], mudar: Callable[[Recadastramento], None]
+    ) -> Tuple[Dict[str, Recadastramento], Dict[str, str]]:
+        """{cpf: nome} de uma vez: uma leitura e uma gravação. Devolve (mudados, {cpf: por que não})."""
+        linhas: Dict[str, Tuple[int, Recadastramento]] = {}
+        for n, r in self._linhas():
+            linhas.setdefault(r.cpf, (n, r))
+        gravar, mudados, recusados = [], {}, {}
+        for cpf, nome in pessoas.items():
+            n, r = linhas.get(cpf, (0, Recadastramento(cpf)))
+            try:
+                mudar(r)
+            except ValueError as exc:
+                recusados[cpf] = str(exc)
+                continue
+            r.nome = nome or r.nome
+            mudados[cpf] = r
+            gravar.append({"range": f"{RECADASTRAMENTO_TAB}!A{n}", "values": [r.to_row()]})
+        self._por_cabecalho(list(mudados.values()))
+        self.client.batch_update_values(gravar)
+        return mudados, recusados
 
     def informar_nascimentos(self, dados: Dict[str, Tuple[str, str]], hoje: str) -> List[str]:
         """{cpf: (nome, nascimento)}: põe só em quem está sem. Devolve os CPFs preenchidos."""

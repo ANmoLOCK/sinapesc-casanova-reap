@@ -740,12 +740,13 @@ class SinapescApi:
                 "registros": ("consulta_rgp", "Consulta RGP", lambda: self._ensure_consulta_rgp().listar()),
                 "fichas": ("defeso", "Defeso Fácil", lambda: self._ensure_defeso().listar()),
                 "recad": ("", "Recadastramento", lambda: self._recadastramento().por_cpf()),
+                "datas_rgp": ("", "Consulta RGP", self._datas_rgp),
             })
-            if falhas and not partes:
+            if falhas and not {"pessoas", "registros", "fichas"} & set(partes):
                 raise ValueError("Não consegui ler as planilhas. Tente de novo em um minuto.")
             itens = tf.montar_indice(
                 pessoas=partes.get("pessoas"), registros=partes.get("registros"),
-                fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), ano=ano, obrigatorios=partes.get("calendario") or [],
+                fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), datas_rgp=partes.get("datas_rgp"), ano=ano, obrigatorios=partes.get("calendario") or [],
                 assinaturas=self._quem_assinou() if self._ve_assinatura() else None,
             )
             restos = []
@@ -779,6 +780,7 @@ class SinapescApi:
             "declaracoes": ("consulta_rgp", "EmitirDec", lambda: tf.ultimas_declaracoes(
                 self._ensure_defeso().auditoria_dec.listar(), alvo)),
             "recad": ("", "Recadastramento", lambda: self._recadastramento().por_cpf().get(alvo)),
+            "datas_rgp": ("", "Consulta RGP", self._datas_rgp),
         })
         pessoa, rgp, defeso = partes.get("reap"), partes.get("rgp"), partes.get("defeso")
         informe = None
@@ -829,7 +831,7 @@ class SinapescApi:
             "informe": informe,
             "foto": self._foto_salva(alvo) if self._pode_modulo("defeso") else "",
             "assinatura": self._assinatura_salva(alvo) if self._ve_assinatura() else None,
-            "recadastramento": situacao_recad(partes.get("recad")) if "recad" in partes else None,
+            "recadastramento": situacao_recad(partes.get("recad"), data_rgp=(partes.get("datas_rgp") or {}).get(alvo, "")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
 
@@ -850,8 +852,76 @@ class SinapescApi:
             self._recad_service = RecadastramentoService(client)
         return self._recad_service
 
+    def _datas_rgp(self) -> Dict[str, str]:
+        """{cpf: data do RGP}. O prazo é o mesmo para todos, até para quem não abre a Consulta RGP."""
+        from controle.cruzamento import chave_cpf
+
+        saida: Dict[str, str] = {}
+        for x in self._ensure_consulta_rgp().listar():
+            if x.data_rgp:
+                saida.setdefault(chave_cpf(x.cpf), x.data_rgp)
+        return saida
+
+    def recadastramento_lote(self, payload: Any = None) -> Dict[str, Any]:
+        """Vários de uma vez. acao: marcar | desmarcar | trocar (marcado no ano errado). Corrigir é só do admin."""
+        from controle import recadastramento as rc
+        from controle.cruzamento import chave_cpf
+
+        try:
+            data = self._payload_dict(payload)
+            acao = str(data.get("acao") or "")
+            if acao not in ("marcar", "desmarcar", "trocar"):
+                return err("Ação desconhecida.")
+            ano = int(data.get("ano") or 0)
+            para = int(data.get("para") or 0)
+            if acao == "marcar":
+                self._require_perm(usuarios_mod.PERM_EDITAR)
+            else:
+                self._revalidar_sessao()
+                if self._papel != usuarios_mod.PAPEL_ADMIN:
+                    return err("Só o admin corrige. Na ficha, use «Pedir para desmarcar».")
+            pessoas = {chave_cpf(x.get("cpf")): display_nome(str(x.get("nome") or "")) for x in data.get("pessoas") or []}
+            pessoas.pop("", None)
+        except (SheetsConfigError, ValueError, TypeError, AttributeError) as exc:
+            return err(str(exc))
+        if not pessoas:
+            return err("Escolha pelo menos um pescador.")
+        if len(pessoas) > 1000:
+            return err("Escolha até 1000 de cada vez.")
+
+        def work():
+            datas = self._datas_rgp()
+            hoje, por = datetime.now().date(), self._admin_user
+
+            def mudar(r: Any) -> None:
+                rgp = datas.get(r.cpf, "")
+                if acao == "desmarcar":
+                    rc.desmarcar(r, ano)
+                    return
+                if rc.situacao(r, hoje)["estado"] == "sem_data":
+                    raise ValueError("Sem data de nascimento.")
+                if acao == "marcar":
+                    rc.marcar(r, ano, hoje=hoje, por=por, data_rgp=rgp)
+                else:
+                    rc.trocar_ano(r, ano, para, hoje=hoje, por=por, data_rgp=rgp)
+
+            mudados, recusados = self._recadastramento().alterar_varios(pessoas, mudar)
+            fez = {"marcar": f"marcou o recadastramento de {ano}", "desmarcar": f"desmarcou o recadastramento de {ano}",
+                   "trocar": f"trocou o recadastramento de {ano} para {para}"}[acao]
+            nomes = [f"{r.nome} (CPF {format_cpf(c)})" for c, r in mudados.items()]
+            for i in range(0, len(nomes), 200):  # cabe na célula
+                parte = nomes[i:i + 200]
+                self._auditar_modulo("defeso", "recadastramento", f"Em lote, {fez} de {len(parte)}: {'; '.join(parte)}")
+            return {
+                "acao": acao, "ano": ano, "para": para,
+                "mudados": {c: rc.situacao(r, data_rgp=datas.get(c, "")) for c, r in mudados.items()},
+                "recusados": [{"cpf": c, "nome": pessoas[c], "motivo": m} for c, m in recusados.items()],
+            }
+
+        return self._run_async("tarrafa_lote", work, "Salvando recadastramentos…")
+
     def recadastramento_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
-        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: este (padrão) ou o passado.
+        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: de 2025 até este (padrão).
 
         Marcar: quem pode editar. Desmarcar: só o admin; os outros pedem.
         """
@@ -882,6 +952,7 @@ class SinapescApi:
         motivo = " ".join(str(data.get("motivo") or "").split())[:200]
         ano = int(data["ano"]) if str(data.get("ano") or "").isdigit() else datetime.now().year
         detalhe: List[str] = []
+        data_rgp: List[str] = [""]
 
         def mudar(r: Any) -> None:
             estado = rc.situacao(r)["estado"]
@@ -892,7 +963,7 @@ class SinapescApi:
             if estado == "sem_data":
                 raise ValueError("Informe a data de nascimento primeiro.")
             if acao == "marcar":
-                rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user)
+                rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user, data_rgp=data_rgp[0])
                 detalhe.append(f"marcou o recadastramento de {ano} como realizado")
                 return
             if acao == "pedir_desmarcar":
@@ -906,19 +977,17 @@ class SinapescApi:
             if acao == "desmarcar":
                 rc.desmarcar(r, ano)
                 detalhe.append(f"desmarcou o recadastramento de {ano}")
-                if r.pedido_em and r.pedido_ano not in ("", str(ano)):
-                    return  # o pedido é do outro ano: continua esperando
-            else:
-                detalhe.append(f"recusou o pedido de {r.pedido_por} para desmarcar o recadastramento")
-            r.pedido_ano = ""
-            r.pedido_em = r.pedido_por = r.pedido_motivo = ""
+                return
+            detalhe.append(f"recusou o pedido de {r.pedido_por} para desmarcar o recadastramento")
+            r.pedido_em = r.pedido_por = r.pedido_motivo = r.pedido_ano = ""
 
         def work():
+            data_rgp[0] = self._datas_rgp().get(cpf, "")
             reg = self._recadastramento().alterar(cpf, nome, mudar)
             self._auditar_modulo(
                 "defeso", "recadastramento", f"{nome or reg.nome} (CPF {format_cpf(cpf)}): {'; '.join(detalhe)}", nome=nome or reg.nome
             )
-            return {"cpf": cpf, "acao": acao, "recadastramento": rc.situacao(reg)}
+            return {"cpf": cpf, "acao": acao, "recadastramento": rc.situacao(reg, data_rgp=data_rgp[0])}
 
         return self._run_async("tarrafa_recad", work, "Salvando recadastramento…")
 
@@ -1210,7 +1279,7 @@ class SinapescApi:
                 raise SheetsConfigError("Faça login.")
             registros = self._recadastramento().por_cpf()
             cadastrados = self._cpfs_cadastrados(set(registros))
-            return resumo_recadastramento(r for cpf, r in registros.items() if cpf in cadastrados)
+            return resumo_recadastramento((r for cpf, r in registros.items() if cpf in cadastrados), rgp=self._cadastro.get("rgp"))
 
         return self._run_async("inicio", self._para_tela(work, atualizar), "Conferindo os números…")
 
@@ -1229,7 +1298,7 @@ class SinapescApi:
             cpfs = {chave_cpf(x.cpf) for lista in partes.values() for x in lista}
             if falhas and not procurados <= cpfs:
                 raise ValueError("Não consegui ler: " + ", ".join(falhas))
-            c = self._cadastro = {"em": time.time(), "procurados": set(procurados), "cpfs": cpfs}
+            c = self._cadastro = {"em": time.time(), "procurados": set(procurados), "cpfs": cpfs, "rgp": self._datas_rgp()}
         return procurados & c["cpfs"]
 
     def list_pedidos(self, tipo: str = "") -> Dict[str, Any]:

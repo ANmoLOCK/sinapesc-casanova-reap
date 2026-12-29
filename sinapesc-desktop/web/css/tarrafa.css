@@ -19,6 +19,13 @@
 .tf-res-linha { display: flex; align-items: center; gap: 10px; padding-right: 13px; border-bottom: 1px solid #E3EDF4; }
 .tf-res-linha .tf-res { flex: 1; width: auto; min-width: 0; border-bottom: 0; }
 .tf-res-linha > .btn, .tf-sem-data { flex: none; }
+.tf-ck { width: 18px; height: 18px; margin: 0; flex: none; cursor: pointer; }
+.tf-res-linha > .tf-ck { margin-left: 13px; }
+.tf-lote { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 40px; margin: 6px 0; padding-left: 13px; font-size: 14px; }
+.tf-lote label { display: flex; align-items: center; gap: 10px; margin: 0 8px 0 0; font-size: 14px; cursor: pointer; }
+.tf-lote-feito { margin: 10px 0 0; padding: 10px 13px; border-radius: 12px; background: #DDF1E6; color: #14553A; font-size: 14px; }
+.tf-corrigir label { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 15px; cursor: pointer; }
+.tf-corrigir input { width: auto; margin: 0; }
 .tf-sem-data { color: var(--muted); font-size: 13px; }
 .tf-res small { display: block; color: var(--muted); }
 .tf-tags { display: flex; flex-wrap: wrap; gap: 5px; }

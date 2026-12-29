@@ -15,20 +15,20 @@ from test_tarrafa import Base, G
 
 WEB = Path(__file__).resolve().parent / "web"
 ler = lambda c: (WEB / c).read_text(encoding="utf-8")  # noqa: E731
-HOJE = date(2026, 6, 15)
+HOJE = date(2027, 6, 15)
 
 
-def pescador(dias: int, feito: str = "", desde: str = "2026-06-01") -> Recadastramento:
-    """Faz aniversário daqui a ``dias``."""
+def pescador(dias: int, feito: str = "", anos: str = "") -> Recadastramento:
+    """O de 2025 vence daqui a ``dias``."""
     d = HOJE + timedelta(days=dias)
-    return Recadastramento("1", "X", f"{d.day:02d}/{d.month:02d}/1980", desde, feito)
+    return Recadastramento("1", "X", f"{d.day:02d}/{d.month:02d}/1980", "", feito, anos=anos)
 
 
 class Numeros(unittest.TestCase):
     def test_conta_como_a_ficha(self) -> None:
         todos = [
-            pescador(100, feito="2026-06-10"), pescador(100), pescador(30), pescador(31), pescador(0),
-            pescador(-10, desde="2025-01-01"), Recadastramento("1", "Sem data"),
+            pescador(100, feito="2027-06-10", anos="2025:2026-12-29:a;2026:2026-12-29:a"), pescador(100), pescador(30), pescador(31), pescador(0),
+            pescador(-10), Recadastramento("1", "Sem data"),
         ]
         self.assertEqual([situacao(r, HOJE)["estado"] for r in todos], ["realizado", "pendente", "pendente", "pendente", "pendente", "atrasado", "sem_data"])
         self.assertEqual(resumo_recadastramento(todos, HOJE), {"feitos": 1, "vencendo": 3})

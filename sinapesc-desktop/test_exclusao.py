@@ -343,7 +343,7 @@ class Exclusao(Base):
         self.assertEqual((self.ok()["feitos"], len(G.chamadas)), (5, 0))
         self.api.load_tarrafa()
         d = self.ok()
-        self.assertEqual(sum(1 for x in d["itens"] if x["recad"]["estado"] == "realizado"), 5)
+        self.assertEqual(sum(1 for x in d["itens"] if x["recad"]["anos"][0]["feito"]), 5)
         self.assertEqual(d["restos"], [{"cpf": velho, "nome": "Resto Antigo"}])
         self.excluir(*d["restos"])
         self.api.load_tarrafa()

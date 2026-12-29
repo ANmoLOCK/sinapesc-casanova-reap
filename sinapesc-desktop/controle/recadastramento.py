@@ -1,8 +1,9 @@
-"""Recadastramento anual do pescador: um por ano, e o prazo é o aniversário.
+"""Recadastramento do pescador: um por ano, a partir do ano do RGP.
 
-Cada ano é marcado separado: dá para dizer quem fez o de 2026 e quem fez o de 2025. Quem fez o
-deste ano está «realizado» até 31/12; quem não fez fica pendente, com os dias que faltam para o
-aniversário. A contagem só existe depois que a data de nascimento é informada.
+O de cada ano vence no aniversário, dois anos depois: quem nasceu em março tem até março de 2027
+para o de 2025 e até março de 2028 para o de 2026. Conta-se sempre o ano mais antigo que falta;
+feito esse, passa ao seguinte. O programa controla de 2025 em diante: RGP mais velho, ou sem data,
+começa em 2025. O prazo só existe depois que a data de nascimento é informada.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ RECADASTRAMENTO_HEADER = [
     "cpf", "nome", "nascimento", "contaDesde", "feitoEm", "feitoPor", "pedidoEm", "pedidoPor", "pedidoMotivo",
     "anosAnteriores", "pedidoAno",
 ]
+
+PRIMEIRO_ANO = 2025  # antes disso o programa não controla
+ANOS_ATE_VENCER = 2
 
 
 @dataclass
@@ -87,9 +91,18 @@ def _guardar_anos(r: Recadastramento, anos: Dict[int, Tuple[str, str]]) -> None:
     r.anos = ";".join(f"{a}:{em}:{por}" for a, (em, por) in sorted(anos.items()) if a != ultimo)
 
 
-def marcar(r: Recadastramento, ano: int, *, hoje: date, por: str) -> None:
-    if ano not in (hoje.year, hoje.year - 1):
-        raise ValueError("Só dá para marcar este ano e o ano passado.")
+def ano_inicial(data_rgp: str, hoje: Optional[date] = None) -> int:
+    """Primeiro ano que a pessoa precisa fazer: o do RGP."""
+    hoje = hoje or date.today()
+    ano = str(data_rgp or "").strip()[-4:]
+    return min(max(int(ano), PRIMEIRO_ANO), hoje.year) if ano.isdigit() else PRIMEIRO_ANO
+
+
+def marcar(r: Recadastramento, ano: int, *, hoje: date, por: str, data_rgp: str = "") -> None:
+    if ano > hoje.year or ano < PRIMEIRO_ANO:
+        raise ValueError(f"Só dá para marcar de {PRIMEIRO_ANO} a {hoje.year}.")
+    if ano < ano_inicial(data_rgp, hoje):
+        raise ValueError(f"O RGP é de {data_rgp[-4:]}. Não há recadastramento de {ano}.")
     anos = anos_feitos(r)
     if ano in anos:
         raise ValueError(f"O recadastramento de {ano} já está marcado.")
@@ -102,6 +115,16 @@ def desmarcar(r: Recadastramento, ano: int) -> None:
         raise ValueError(f"O recadastramento de {ano} não está marcado.")
     del anos[ano]
     _guardar_anos(r, anos)
+    if r.pedido_em and r.pedido_ano in ("", str(ano)):  # pedido do outro ano continua esperando
+        r.pedido_em = r.pedido_por = r.pedido_motivo = r.pedido_ano = ""
+
+
+def trocar_ano(r: Recadastramento, de: int, para: int, *, hoje: date, por: str, data_rgp: str = "") -> None:
+    """Foi marcado no ano errado. Se o certo já estiver marcado, recusa sem mexer em nada."""
+    if de not in anos_feitos(r):
+        raise ValueError(f"O recadastramento de {de} não está marcado.")
+    marcar(r, para, hoje=hoje, por=por, data_rgp=data_rgp)
+    desmarcar(r, de)
 
 
 def _iso(txt: str) -> Optional[date]:
@@ -118,39 +141,45 @@ def _aniversario(nasc: date, ano: int) -> date:
         return date(ano, 2, 28)
 
 
-def situacao(r: Optional[Recadastramento], hoje: Optional[date] = None) -> Dict[str, Any]:
-    """estado: sem_data | realizado | pendente | atrasado."""
+def situacao(r: Optional[Recadastramento], hoje: Optional[date] = None, data_rgp: str = "") -> Dict[str, Any]:
+    """estado: sem_data | realizado | pendente | atrasado. O prazo é o do ano mais antigo que falta."""
     hoje = hoje or date.today()
     br = "%d/%m/%Y"
     feitos = anos_feitos(r)
+    try:
+        nasc = datetime.strptime(r.nascimento, "%d/%m/%Y").date() if r else None
+    except ValueError:
+        nasc = None
+    inicio = ano_inicial(data_rgp, hoje)
 
-    def do_ano(ano: int) -> Dict[str, Any]:
+    def prazo_de(ano: int) -> Optional[date]:
+        return _aniversario(nasc, ano + ANOS_ATE_VENCER) if nasc else None
+
+    anos = []
+    for ano in sorted({*range(inicio, hoje.year + 1), *feitos}, reverse=True):
         em, por = feitos.get(ano, ("", ""))
-        return {"ano": ano, "feito": ano in feitos, "em": _iso(em).strftime(br) if _iso(em) else "", "por": por}
-
-    anos = [do_ano(hoje.year), do_ano(hoje.year - 1)]
+        prazo = prazo_de(ano)
+        anos.append({
+            "ano": ano, "feito": ano in feitos, "em": _iso(em).strftime(br) if _iso(em) else "", "por": por,
+            "prazo": prazo.strftime(br) if prazo else "",
+        })
     pedido = None
     if r and r.pedido_em:
         pedido = {"em": r.pedido_em, "por": r.pedido_por, "motivo": r.pedido_motivo, "ano": int(r.pedido_ano) if r.pedido_ano.isdigit() else hoje.year}
     base = {
         "nascimento": r.nascimento if r else "", "pedido": pedido, "anos": anos,
+        "inicio": inicio, "tem_rgp": bool(data_rgp), "ano": None,
         "prazo": "", "dias": None, "feito_em": "", "feito_por": "",
     }
-    try:
-        nasc = datetime.strptime(r.nascimento, "%d/%m/%Y").date() if r else None
-    except ValueError:
-        nasc = None
     if nasc is None:
         return {**base, "estado": "sem_data"}
-    if anos[0]["feito"]:
-        prazo = _aniversario(nasc, hoje.year + 1)
-        return {**base, "estado": "realizado", "prazo": prazo.strftime(br), "dias": (prazo - hoje).days, "feito_em": anos[0]["em"], "feito_por": anos[0]["por"]}
-    prazo = _aniversario(nasc, hoje.year)
+    faltam = [a["ano"] for a in anos if not a["feito"]]
+    ano = min(faltam, default=hoje.year + 1)
+    prazo = prazo_de(ano)
+    base.update(ano=ano, prazo=prazo.strftime(br), dias=(prazo - hoje).days)
+    if not faltam:
+        em, por = feitos.get(hoje.year, ("", ""))
+        return {**base, "estado": "realizado", "feito_em": _iso(em).strftime(br) if _iso(em) else "", "feito_por": por}
     if prazo < hoje:
-        prazo = _aniversario(nasc, hoje.year + 1)
-    anterior = _aniversario(nasc, prazo.year - 1)
-    base.update(prazo=prazo.strftime(br), dias=(prazo - hoje).days)
-    desde = _iso(r.conta_desde)
-    if desde and desde <= anterior and anterior.year not in feitos:
-        return {**base, "estado": "atrasado", "venceu": anterior.strftime(br), "dias_atraso": (hoje - anterior).days}
+        return {**base, "estado": "atrasado", "venceu": prazo.strftime(br), "dias_atraso": (hoje - prazo).days}
     return {**base, "estado": "pendente"}

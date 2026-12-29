@@ -69,6 +69,7 @@ def montar_indice(
     obrigatorios: Sequence[str],
     recadastramentos: Optional[Dict[str, Any]] = None,
     assinaturas: Optional[Iterable[str]] = None,
+    datas_rgp: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Uma linha por CPF com o que cada módulo sabe. ``None`` = módulo não lido."""
     por: Dict[str, Dict[str, Any]] = {}
@@ -108,7 +109,7 @@ def montar_indice(
     assinaram = set(assinaturas or ())
     for k, x in por.items():
         x["assinatura"] = k in assinaram if assinaturas is not None else None
-        x["recad"] = situacao_recad(recadastramentos.get(k)) if recadastramentos is not None else None
+        x["recad"] = situacao_recad(recadastramentos.get(k), data_rgp=(datas_rgp or {}).get(k, "")) if recadastramentos is not None else None
     return sorted(por.values(), key=lambda x: x["nome"].casefold())
 
 
@@ -224,14 +225,14 @@ def montar_html(
         rec = ficha.get("recadastramento") or {}
         estado = rec.get("estado")
         if estado == "realizado":
-            linha = [("Situação", "REALIZADO"), ("Feito em", rec["feito_em"])]
+            linha = [("Situação", "REALIZADO"), ("Próximo prazo", rec["prazo"])]
         elif estado == "atrasado":
-            linha = [("Situação", "FALTA"), ("Prazo vencido em", rec["venceu"])]
+            linha = [("Situação", f"FALTA O DE {rec['ano']}"), ("Prazo vencido em", rec["venceu"])]
         elif estado == "pendente":
-            linha = [("Situação", "FALTA"), ("Prazo (aniversário)", rec["prazo"])]
+            linha = [("Situação", f"FALTA O DE {rec['ano']}"), ("Prazo (aniversário)", rec["prazo"])]
         else:
             linha = [("Situação", "Sem data de nascimento")]
-        por_ano = [(f"Ano de {a['ano']}", "FEITO" if a["feito"] else "falta") for a in rec.get("anos") or []] if estado and estado != "sem_data" else []
+        por_ano = [(f"Ano de {a['ano']}", "FEITO" if a["feito"] else "falta") for a in (rec.get("anos") or [])[:3]] if estado and estado != "sem_data" else []
         blocos.append("<h2>Recadastramento</h2>" + tabela([linha] + ([por_ano] if por_ano else [])))
     if "reap" in secoes:
         titulo = f"<h2>REAP {esc(ficha['ano'])}</h2>"

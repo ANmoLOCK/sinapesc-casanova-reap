@@ -1,7 +1,7 @@
 /* Ficha (no código, «tarrafa»): tudo do pescador em uma tela. Só mostra; cada alteração é feita no módulo certo. */
 (function () {
   "use strict";
-  const S = { itens: [], restos: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false };
+  const S = { itens: [], restos: [], ano: "", falhas: [], carregada: false, carregando: false, busca: "", cpf: "", ficha: null, erro: "", aba: "painel", imprimindo: false, filtro: "", salvandoRecad: false, sel: new Set(), ultimo: "", lote: null, salvandoLote: false };
   const SECOES = [["dados", "Dados pessoais"], ["rgp", "Data e situação do RGP"], ["recadastramento", "Recadastramento"], ["reap", "REAP do ano"], ["defeso", "Defeso e documentos"], ["informe", "Informe Mensal"], ["assinatura", "Linha para a presidente assinar"], ["rubrica", "Já assinada pela presidente"], ["pescador", "Assinatura do pescador"]];
   const MAX = 60;
 
@@ -29,9 +29,9 @@
     const dias = (n) => (n === 1 ? "1 dia" : `${n} dias`);
     return {
       sem_data: ["neutro", "sem data de nascimento"],
-      realizado: ["ok", "realizado"],
-      atrasado: ["ruim", `atrasado há ${dias(r.dias_atraso)}`],
-      pendente: [r.dias <= 30 ? "ruim" : "aviso", r.dias === 0 ? "último dia: hoje" : `faltam ${dias(r.dias)}`],
+      realizado: ["ok", "em dia"],
+      atrasado: ["ruim", `${r.ano} atrasado há ${dias(r.dias_atraso)}`],
+      pendente: [r.dias <= 30 ? "ruim" : "aviso", r.dias === 0 ? `${r.ano} vence hoje` : r.dias <= 120 ? `${r.ano}: faltam ${dias(r.dias)}` : `${r.ano}: até ${r.prazo}`],
     }[r.estado];
   }
 
@@ -40,7 +40,7 @@
   /** Os lotes por ano: quem já fez e quem falta, deste ano e do passado. */
   const lotesDoAno = (ano) => ({
     [`fez${ano}`]: [`Recadastramento ${ano}: já fez`, (x) => doAno(x, ano)?.feito],
-    [`falta${ano}`]: [`Recadastramento ${ano}: falta marcar`, (x) => x.recad && !doAno(x, ano)?.feito],
+    [`falta${ano}`]: [`Recadastramento ${ano}: falta marcar`, (x) => doAno(x, ano) && !doAno(x, ano).feito],
   });
   const anoDoFiltro = () => Number((/^(?:fez|falta)(\d{4})$/.exec(S.filtro) || [])[1]) || 0;
 
@@ -50,7 +50,7 @@
     ...lotesDoAno(ANO - 1),
     pendentes: ["Recadastramento: falta fazer", (x) => x.recad && (x.recad.estado === "pendente" || x.recad.estado === "atrasado")],
     mes: ["Recadastramento: vence em 30 dias ou venceu", (x) => x.recad && (x.recad.estado === "atrasado" || (x.recad.estado === "pendente" && x.recad.dias <= 30))],
-    realizado: [`Recadastramento ${ANO}: já fez`, (x) => x.recad && x.recad.estado === "realizado"],
+    realizado: [`Recadastramento ${ANO}: já fez`, (x) => x.recad && x.recad.estado !== "sem_data" && doAno(x, ANO)?.feito],
     sem_data: ["Sem data de nascimento", (x) => x.recad && x.recad.estado === "sem_data"],
     sem_assinatura: ["Sem assinatura do pescador", (x) => x.assinatura === false],
     com_assinatura: ["Com assinatura do pescador", (x) => x.assinatura === true],
@@ -69,6 +69,70 @@
 
   const esperando = () => (S.carregando ? "Carregando…" : "Não consegui ler as planilhas. Toque em ↻ Atualizar.");
 
+  /** Escolher vários: nas listas do recadastramento, para quem pode editar. */
+  const comLote = () => Boolean((window.sinapescPode || {}).editar) && (anoDoFiltro() || ["pendentes", "mes", "realizado"].includes(S.filtro));
+  const anosDoLote = () => { const a = []; for (let y = ANO; y >= 2025; y -= 1) a.push(y); return a.slice(0, 3).reverse(); };
+
+  function barraLote(achados) {
+    const n = S.sel.size;
+    const todos = achados.every((x) => S.sel.has(x.cpf));
+    const dis = S.salvandoLote ? "disabled" : "";
+    const l = S.lote;
+    const feito = l ? `<div class="tf-lote-feito" role="status">${esc(l.texto)}${l.desfazer && window.sinapescIsAdmin() ? ` <button type="button" class="tf-link" data-lote="desfazer" ${dis}>Desfazer</button>` : ""}${l.recusados.length ? ` <button type="button" class="tf-link" data-lote="recusados">Ver ${l.recusados.length} que não deu</button>` : ""}</div>` : "";
+    return `${feito}<div class="tf-lote"><label><input type="checkbox" class="tf-ck" data-lote-todos ${todos ? "checked" : ""} /> Escolher todos (${achados.length})</label>
+      ${n ? `<b>${n} escolhido${n > 1 ? "s" : ""}</b>${anosDoLote().map((a) => `<button type="button" class="btn btn-primary btn-sm" data-lote="marcar" data-ano="${a}" ${dis}>✓ Marcar ${a}</button>`).join("")}${window.sinapescIsAdmin() ? `<button type="button" class="btn btn-outline-dark btn-sm" data-lote="corrigir" ${dis}>Corrigir…</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-lote="limpar" ${dis}>Limpar</button>` : ""}</div>`;
+  }
+
+  async function enviarLote(dados, cpfs) {
+    const pessoas = cpfs.map((c) => S.itens.find((x) => x.cpf === c)).filter(Boolean).map((x) => ({ cpf: x.cpf, nome: x.nome }));
+    S.salvandoLote = true;
+    S.lote = null;
+    pintarBusca();
+    const r = await api("recadastramento_lote", JSON.stringify({ ...dados, pessoas })).catch((e) => ({ ok: false, error: String(e) }));
+    if (r && r.ok === false) { S.salvandoLote = false; toast(r.error, 6000); pintarBusca(); }
+  }
+
+  /** Marcado por engano: tira a marca ou passa para o ano certo. */
+  function corrigir() {
+    const ops = [];
+    const anos = anosDoLote();
+    anos.forEach((de) => anos.filter((p) => p !== de).forEach((para) => ops.push([`Estava em ${de}, mas era ${para}`, { acao: "trocar", ano: de, para }])));
+    anos.forEach((a) => ops.push([`Tirar a marca de ${a}`, { acao: "desmarcar", ano: a }]));
+    const m = window.sinapescCreateModal(`<div class="modal-head">Corrigir ${S.sel.size} escolhido${S.sel.size > 1 ? "s" : ""}</div><div class="modal-body tf-corrigir">${ops.map(([t], i) => `<label><input type="radio" name="tf-op" value="${i}" /> ${t}</label>`).join("")}</div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-op-ok" disabled>Corrigir</button></div>`);
+    m.querySelectorAll('[name="tf-op"]').forEach((x) => x.addEventListener("change", () => { m.querySelector("#tf-op-ok").disabled = false; }));
+    m.querySelector("#tf-op-ok").addEventListener("click", () => {
+      const op = ops[Number(m.querySelector('[name="tf-op"]:checked').value)][1];
+      m._close(true);
+      enviarLote(op, [...S.sel]);
+    });
+  }
+
+  async function botaoLote(b) {
+    const acao = b.dataset.lote;
+    if (acao === "limpar") { S.sel.clear(); pintarBusca(); }
+    else if (acao === "corrigir") corrigir();
+    else if (acao === "desfazer") enviarLote(S.lote.desfazer, S.lote.cpfs);
+    else if (acao === "recusados") {
+      window.sinapescCreateModal(`<div class="modal-head">Não deu para estes</div><div class="modal-body tf-corrigir">${S.lote.recusados.map((x) => `<p><b>${esc(x.nome || x.cpf)}</b><br />${esc(x.motivo)}</p>`).join("")}</div><div class="modal-foot"><button type="button" class="btn btn-primary" data-modal-close="">Fechar</button></div>`);
+    } else {
+      const ano = Number(b.dataset.ano);
+      const cpfs = [...S.sel];
+      if (await window.sinapescConfirm(`Marcar ${ano} para ${cpfs.length} pescador${cpfs.length > 1 ? "es" : ""}?`, "Fica registrado na Auditoria. Depois, só o admin corrige.")) enviarLote({ acao: "marcar", ano }, cpfs);
+    }
+  }
+
+  function escolher(ck, shift) {
+    const lista = S.achados.slice(0, MAX).map((x) => x.cpf);
+    const cpf = ck.dataset.tfCk;
+    const [a, b] = [lista.indexOf(S.ultimo), lista.indexOf(cpf)];
+    const quais = shift && a >= 0 ? lista.slice(Math.min(a, b), Math.max(a, b) + 1) : [cpf];
+    quais.forEach((c) => (ck.checked ? S.sel.add(c) : S.sel.delete(c)));
+    S.ultimo = cpf;
+    pintarBusca();
+    document.querySelector(`[data-tf-ck="${cpf}"]`)?.focus();
+  }
+
   function linhasBusca() {
     const q = S.busca.trim();
     if (!q && !S.filtro) return { html: `<div class="empty-msg">${S.carregada ? `${S.itens.length} pescadores. Digite nome, CPF ou telefone.` : esperando()}</div>` };
@@ -77,12 +141,14 @@
     if (!achados.length) return { html: `<div class="empty-msg">${S.carregada ? "Nenhum pescador encontrado." : esperando()}</div>` };
     const ano = anoDoFiltro();
     const podeMarcar = S.filtro.startsWith("falta") && (window.sinapescPode || {}).editar;
-    const linhas = achados.slice(0, MAX).map((x) => `${podeMarcar ? '<div class="tf-res-linha">' : ""}
+    const escolher = comLote();
+    S.achados = escolher ? achados : [];
+    const linhas = achados.slice(0, MAX).map((x) => `${escolher ? `<div class="tf-res-linha"><input type="checkbox" class="tf-ck" data-tf-ck="${esc(x.cpf)}" ${S.sel.has(x.cpf) ? "checked" : ""} aria-label="Escolher ${esc(x.nome)}" />` : ""}
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
         <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
         <span class="tf-tags">${ano && doAno(x, ano) ? etiqueta(doAno(x, ano).feito ? "ok" : "aviso", doAno(x, ano).feito ? `${ano}: feito` : `${ano}: falta`) : ""}${!ano && x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}${x.assinatura === false ? etiqueta("aviso", "sem assinatura") : ""}</span>
-      </button>${podeMarcar ? `${x.recad.estado === "sem_data" ? '<span class="tf-sem-data">sem nascimento</span>' : `<button type="button" class="btn btn-outline-dark btn-sm" data-tf-marcar="${esc(x.cpf)}">✓ Marcar ${ano}</button>`}</div>` : ""}`).join("");
-    return { html: `${S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
+      </button>${podeMarcar ? `${x.recad.estado === "sem_data" ? '<span class="tf-sem-data">sem nascimento</span>' : `<button type="button" class="btn btn-outline-dark btn-sm" data-tf-marcar="${esc(x.cpf)}">✓ Marcar ${ano}</button>`}` : ""}${escolher ? "</div>" : ""}`).join("");
+    return { html: `${escolher ? barraLote(achados) : S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
   }
 
   function pintarBusca() {
@@ -103,7 +169,7 @@
     pintarBusca();
     const q = document.querySelector("#tf-q");
     q.addEventListener("input", () => { S.busca = q.value; pintarBusca(); });
-    document.querySelector("#tf-filtro").addEventListener("change", (e) => { S.filtro = e.target.value; telaBusca(); });
+    document.querySelector("#tf-filtro").addEventListener("change", (e) => { S.filtro = e.target.value; S.sel.clear(); S.lote = null; telaBusca(); });
     document.querySelector("#tf-ver-pedidos")?.addEventListener("click", () => { S.filtro = "pedidos"; S.busca = ""; telaBusca(); });
     document.querySelector("#tf-restos")?.addEventListener("click", () => window.SinapescExclusao.abrir(S.restos));
     q.addEventListener("keydown", (e) => {
@@ -114,6 +180,11 @@
     q.setSelectionRange(q.value.length, q.value.length);
     document.querySelector("#tf-atualizar").addEventListener("click", () => { S.carregada = false; carregar(true); telaBusca(); });
     document.querySelector("#tf-resultado").addEventListener("click", (e) => {
+      const ck = e.target.closest("[data-tf-ck]");
+      if (ck) { escolher(ck, e.shiftKey); return; }
+      if (e.target.matches("[data-lote-todos]")) { S.achados.forEach((x) => (e.target.checked ? S.sel.add(x.cpf) : S.sel.delete(x.cpf))); pintarBusca(); return; }
+      const lote = e.target.closest("[data-lote]");
+      if (lote) { botaoLote(lote); return; }
       const marca = e.target.closest("[data-tf-marcar]");
       if (marca) { marcarNaLista(marca.dataset.tfMarcar, anoDoFiltro(), marca); return; }
       const b = e.target.closest("[data-tf-cpf]");
@@ -161,13 +232,14 @@
       corpo = `<p>A contagem começa quando a data de nascimento for informada.</p>`;
       if (pode.editar) botoes = bt("nascimento", "Informar nascimento", "btn-primary");
     } else {
-      corpo = kv("Nascimento", r.nascimento) + r.anos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : "falta")).join("") + (r.estado === "realizado"
-        ? kv("Próximo prazo", r.prazo)
-        : r.estado === "atrasado" ? kv("Venceu em", r.venceu) + kv("Próximo prazo", r.prazo) : kv("Prazo (aniversário)", r.prazo));
+      const vistos = r.anos.filter((a, i) => i < 2 || !a.feito || r.pedido?.ano === a.ano);
+      corpo = kv("Nascimento", r.nascimento) + kv("Começa em", `${r.inicio}${!r.tem_rgp ? " · sem data do RGP" : r.inicio > 2025 ? " · ano do RGP" : ""}`)
+        + vistos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : `falta · até ${a.prazo}`)).join("")
+        + (r.estado === "realizado" ? kv("Próximo prazo", r.prazo) : "");
       if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar ${r.pedido.ano}${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
-      botoes = r.anos.map((a) => {
+      botoes = vistos.map((a) => {
         const doPedido = r.pedido && r.pedido.ano === a.ano;
-        if (!a.feito) return pode.editar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === ANO ? "btn-primary" : "", a.ano) : "";
+        if (!a.feito) return pode.editar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === r.ano ? "btn-primary" : "", a.ano) : "";
         if (admin) return bt("desmarcar", doPedido ? `Aceitar e desmarcar ${a.ano}` : `Desmarcar ${a.ano}`, "", a.ano) + (doPedido ? bt("recusar_pedido", "Recusar", "", a.ano) : "");
         return pode.escrever && !r.pedido ? bt("pedir_desmarcar", `Pedir para desmarcar ${a.ano}`, "", a.ano) : "";
       }).join("");
@@ -290,7 +362,7 @@
   function recadPapel(r) {
     if (r?.estado === "realizado") return [["Situação", "REALIZADO"], ["Feito em", r.feito_em]];
     if (r?.estado === "atrasado") return [["Situação", "FALTA"], ["Prazo vencido em", r.venceu]];
-    if (r?.estado === "pendente") return [["Situação", "FALTA"], ["Prazo (aniversário)", r.prazo]];
+    if (r?.estado === "pendente") return [["Situação", `FALTA O DE ${r.ano}`], ["Prazo (aniversário)", r.prazo]];
     return [["Situação", "Sem data de nascimento"]];
   }
 
@@ -434,6 +506,22 @@
       if (naTela() && S.cpf && S.ficha) telaFicha();
       else if (naTela() && !S.cpf) pintarBusca();
     });
+    window.AppEvents.on("tarrafa_lote", (r) => {
+      S.salvandoLote = false;
+      if (r.ok) {
+        const d = r.data;
+        const cpfs = Object.keys(d.mudados);
+        cpfs.forEach((c) => { const x = S.itens.find((i) => i.cpf === c); if (x) x.recad = d.mudados[c]; });
+        const n = `${cpfs.length} pescador${cpfs.length === 1 ? "" : "es"}`;
+        S.lote = {
+          cpfs, recusados: d.recusados,
+          texto: { marcar: `${d.ano} marcado para ${n}.`, desmarcar: `Marca de ${d.ano} tirada de ${n}.`, trocar: `${n}: de ${d.ano} para ${d.para}.` }[d.acao],
+          desfazer: cpfs.length ? { marcar: { acao: "desmarcar", ano: d.ano }, desmarcar: { acao: "marcar", ano: d.ano }, trocar: { acao: "trocar", ano: d.para, para: d.ano } }[d.acao] : null,
+        };
+        S.sel.clear();
+      } else toast(r.error, 6000);
+      if (naTela() && !S.cpf) telaBusca();
+    });
     window.AppEvents.on("tarrafa_impressa", (r) => {
       liberar();
       if (!r.ok) { toast(r.error, 7000); return; }
@@ -455,5 +543,5 @@
     if (S.cpf && cpfs.has(S.cpf)) { if (naTela()) abrirFicha(S.cpf, true); else S.ficha = null; }
   }
 
-  window.SinapescTarrafa = { assinou, render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "" }) };
+  window.SinapescTarrafa = { assinou, render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "", sel: new Set(), lote: null }) };
 })();

@@ -246,39 +246,106 @@ class Ficha(Base):
 
 
 class RegraDoAniversario(unittest.TestCase):
-    def sit(self, hoje: date, **kw) -> dict:
-        return rc.situacao(rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2026-12-27", **kw), hoje)
+    """O de cada ano vence no aniversário, dois anos depois, a partir do ano do RGP."""
 
-    def test_conta_ate_o_aniversario(self) -> None:
-        s = self.sit(date(2026, 12, 27))
-        self.assertEqual((s["estado"], s["prazo"], s["dias"]), ("pendente", "06/04/2027", 100))
-        self.assertEqual(self.sit(date(2027, 4, 6))["dias"], 0)
+    def sit(self, hoje: date, rgp: str = "10/08/2025", nasc: str = "15/03/1980", **kw) -> dict:
+        return rc.situacao(rc.Recadastramento(CPF, nascimento=nasc, **kw), hoje, rgp)
 
-    def test_sem_data_nao_conta(self) -> None:
-        self.assertEqual(rc.situacao(None)["estado"], "sem_data")
-        self.assertEqual(rc.situacao(rc.Recadastramento(CPF))["estado"], "sem_data")
+    def test_o_exemplo_do_sindicato(self) -> None:
+        hoje = date(2026, 12, 29)
+        s = self.sit(hoje)  # RGP de 2025, nascido em março
+        self.assertEqual((s["estado"], s["ano"], s["prazo"], s["dias"]), ("pendente", 2025, "15/03/2027", 76))
+        s = self.sit(hoje, anos="2025:2026-12-29:adm")  # fez o de 2025: passa ao de 2026
+        self.assertEqual((s["estado"], s["ano"], s["prazo"]), ("pendente", 2026, "15/03/2028"))
+        s = self.sit(hoje, anos="2025:2026-12-29:adm", feito_em="2026-12-29")
+        self.assertEqual((s["estado"], s["prazo"]), ("realizado", "15/03/2029"))
+        s = self.sit(date(2027, 1, 1), anos="2025:2026-12-29:adm", feito_em="2026-12-29")
+        self.assertEqual((s["estado"], s["ano"], s["prazo"]), ("pendente", 2027, "15/03/2029"))  # e segue
 
-    def test_feito_vale_pelo_ano_e_em_janeiro_recomeca(self) -> None:
-        self.assertEqual(self.sit(date(2026, 12, 31), feito_em="2026-12-28")["estado"], "realizado")
-        s = self.sit(date(2027, 1, 1), feito_em="2026-12-28")
-        self.assertEqual((s["estado"], s["prazo"]), ("pendente", "06/04/2027"))
-        self.assertEqual([(a["ano"], a["feito"]) for a in s["anos"]], [(2027, False), (2026, True)])
+    def test_comeca_no_ano_do_rgp(self) -> None:
+        hoje = date(2026, 12, 29)
+        anos = lambda rgp: [a["ano"] for a in self.sit(hoje, rgp)["anos"]]  # noqa: E731
+        self.assertEqual((anos("02/01/2026"), anos("31/12/2025"), anos("14/03/2019"), anos("")), ([2026], [2026, 2025], [2026, 2025], [2026, 2025]))
+        self.assertEqual(self.sit(hoje, "02/01/2026")["prazo"], "15/03/2028")
+        with self.assertRaisesRegex(ValueError, "RGP é de 2026"):
+            rc.marcar(rc.Recadastramento(CPF), 2025, hoje=hoje, por="a", data_rgp="02/01/2026")
 
-    def test_quem_nao_fez_fica_atrasado_e_se_acerta_depois(self) -> None:
-        s = self.sit(date(2027, 4, 16))
-        self.assertEqual((s["estado"], s["venceu"], s["dias_atraso"]), ("atrasado", "06/04/2027", 10))
-        self.assertEqual(self.sit(date(2027, 4, 16), feito_em="2027-04-16")["estado"], "realizado")
-        # data informada depois do aniversário: não nasce atrasado
-        novo = rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2027-04-10")
-        self.assertEqual(rc.situacao(novo, date(2027, 4, 16))["estado"], "pendente")
+    def test_atrasa_so_depois_do_prazo_e_o_mais_antigo_vem_primeiro(self) -> None:
+        self.assertEqual((self.sit(date(2027, 3, 15))["estado"], self.sit(date(2027, 3, 15))["dias"]), ("pendente", 0))
+        s = self.sit(date(2027, 3, 25), feito_em="2026-05-01")  # fez 2026 e pulou 2025
+        self.assertEqual((s["estado"], s["ano"], s["venceu"], s["dias_atraso"]), ("atrasado", 2025, "15/03/2027", 10))
+
+    def test_marcado_no_ano_errado(self) -> None:
+        hoje = date(2026, 12, 29)
+        r = rc.Recadastramento(CPF, nascimento="15/03/1980", feito_em="2026-06-10", feito_por="maria")
+        rc.trocar_ano(r, 2026, 2025, hoje=hoje, por="adm")
+        self.assertEqual(list(rc.anos_feitos(r)), [2025])
+        rc.marcar(r, 2026, hoje=hoje, por="adm")
+        antes = r.to_row()
+        with self.assertRaisesRegex(ValueError, "já está marcado"):
+            rc.trocar_ano(r, 2025, 2026, hoje=hoje, por="adm")
+        self.assertEqual(r.to_row(), antes)
 
     def test_datas_dificeis(self) -> None:
-        bissexto = rc.Recadastramento(CPF, nascimento="29/02/1980", conta_desde="2026-12-27")
-        self.assertEqual(rc.situacao(bissexto, date(2027, 1, 1))["prazo"], "28/02/2027")
-        self.assertEqual(rc.situacao(bissexto, date(2028, 1, 1))["prazo"], "29/02/2028")
+        self.assertEqual(rc.situacao(None)["estado"], "sem_data")
+        self.assertEqual(self.sit(date(2027, 1, 1), nasc="29/02/1980")["prazo"], "28/02/2027")
+        self.assertEqual(self.sit(date(2027, 1, 1), "02/01/2026", nasc="29/02/1980")["prazo"], "29/02/2028")
         for ruim in ("31/02/1980", "06/04", "06/04/2025", "", "06/04/1800"):
             with self.assertRaises(ValueError):
                 rc.normalizar_nascimento(ruim, date(2026, 12, 27))
+
+
+ANOS = range(2025, date.today().year + 1)  # os testes valem em qualquer ano
+FALTA = ("pendente", "atrasado")
+
+
+class RecadastramentoEmLote(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.gente = [{"cpf": c, "nome": n} for n, c in (
+            ("Ana Lima", "30145670007"),
+            ("Bento Rocha", "30145681122"),
+            ("Clara Dias", "30145692248"),
+            ("Davi Melo", "30145703380"),
+        )]
+        for x in self.gente[:3]:
+            self.ok(self.api.recadastramento_tarrafa(json.dumps({"acao": "nascimento", "nascimento": "15/03/1980", **x})))
+
+    def lote(self, acao: str, ano: int, para: int = 0) -> dict:
+        return self.api.recadastramento_lote(json.dumps({"acao": acao, "ano": ano, "para": para, "pessoas": self.gente}))
+
+    def feitos(self) -> list:
+        p = self.api._recadastramento().por_cpf()
+        return [sorted(rc.anos_feitos(p.get(x["cpf"]))) for x in self.gente]
+
+    def test_marca_corrige_e_desfaz(self) -> None:
+        self.ok(self.api.recadastramento_tarrafa(json.dumps({"acao": "marcar", "ano": 2025, **self.gente[0]})))
+        G.chamadas.clear()
+        d = self.ok(self.lote("marcar", 2025))
+        self.assertLessEqual(len(G.chamadas), 5)  # não é uma gravação por pessoa
+        self.assertEqual({x["cpf"]: x["motivo"] for x in d["recusados"]}, {
+            self.gente[0]["cpf"]: "O recadastramento de 2025 já está marcado.", self.gente[3]["cpf"]: "Sem data de nascimento."})
+        self.assertEqual(self.feitos(), [[2025], [2025], [2025], []])
+        self.assertEqual(self.ok(self.lote("trocar", 2025, 2026))["mudados"][self.gente[1]["cpf"]]["ano"], 2025)
+        self.assertEqual(self.feitos(), [[2026], [2026], [2026], []])
+        self.ok(self.lote("desmarcar", 2026))
+        self.assertEqual(self.feitos(), [[], [], [], []])
+        texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
+        for t in ("Em lote, marcou o recadastramento de 2025 de 2", "trocou o recadastramento de 2025 para 2026 de 3", "desmarcou"):
+            self.assertIn(t, texto)
+
+    def test_operador_marca_e_so_o_admin_corrige(self) -> None:
+        self.entrar_como()
+        self.ok(self.lote("marcar", 2025))
+        for acao in ("desmarcar", "trocar"):
+            self.assertFalse(self.lote(acao, 2025, 2026)["ok"])
+        self.assertEqual(self.feitos(), [[2025], [2025], [2025], []])
+        self.api.logout()
+        self.api.login("adm@x.org", "segredo12")
+        self.ok(self.api.create_usuario(json.dumps({"nome": "Lia", "email": "lia@x.org", "senha": "senha-forte1", "papel": "leitura"})))
+        self.api.logout()
+        self.assertTrue(self.api.login("lia@x.org", "senha-forte1")["ok"])
+        self.assertFalse(self.lote("marcar", 2026)["ok"])
 
 
 class RecadastramentoNaFicha(Base):
@@ -295,8 +362,10 @@ class RecadastramentoNaFicha(Base):
         self.assertIn("nascimento primeiro", self.eventos[-1][1]["error"])
         self.entrar_como()
         self.ok(self.acao("nascimento", nascimento="06041980"))
-        self.assertEqual((self.estado()["estado"], self.estado()["nascimento"]), ("pendente", "06/04/1980"))
-        self.ok(self.acao("marcar"))
+        self.assertIn(self.estado()["estado"], FALTA)
+        self.assertEqual(self.estado()["nascimento"], "06/04/1980")
+        for ano in ANOS:
+            self.ok(self.acao("marcar", ano=ano))
         self.assertEqual((self.estado()["estado"], self.estado()["feito_por"]), ("realizado", "maria@x.org"))
         self.assertFalse(self.acao("desmarcar")["ok"])
         self.assertEqual(self.estado()["estado"], "realizado")
@@ -309,7 +378,7 @@ class RecadastramentoNaFicha(Base):
         self.ok(self.acao("recusar_pedido"))
         self.assertEqual((self.estado()["estado"], self.estado()["pedido"]), ("realizado", None))
         self.ok(self.acao("desmarcar"))
-        self.assertEqual(self.estado()["estado"], "pendente")
+        self.assertIn(self.estado()["estado"], FALTA)
         self.assertEqual(len(G.aba("DEFESO", "Recadastramento")), 2)  # cabeçalho e uma linha
         self.assertNotIn("Recadastramento", G.db["REAP"])  # nascimento não vai para a planilha do site
         texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
@@ -319,7 +388,9 @@ class RecadastramentoNaFicha(Base):
     def test_cada_ano_e_marcado_separado(self) -> None:
         este, passado = date.today().year, date.today().year - 1
         self.ok(self.acao("nascimento", nascimento="06/04/1980"))
-        anos = lambda: {a["ano"]: a["feito"] for a in self.estado()["anos"]}  # noqa: E731
+        for antigo in range(2025, passado):
+            self.ok(self.acao("marcar", ano=antigo))
+        anos = lambda: {a["ano"]: a["feito"] for a in self.estado()["anos"][:2]}  # noqa: E731
         self.ok(self.acao("marcar", ano=passado))
         self.assertEqual(anos(), {este: False, passado: True})
         self.assertNotEqual(self.estado()["estado"], "realizado")  # o do ano passado não vale por este
@@ -327,8 +398,8 @@ class RecadastramentoNaFicha(Base):
         self.assertEqual((anos(), self.estado()["estado"]), ({este: True, passado: True}, "realizado"))
         self.acao("marcar", ano=passado)
         self.assertIn(f"de {passado} já está marcado", self.eventos[-1][1]["error"])
-        self.acao("marcar", ano=passado - 1)
-        self.assertIn("este ano e o ano passado", self.eventos[-1][1]["error"])
+        self.acao("marcar", ano=2024)
+        self.assertIn("Só dá para marcar de 2025", self.eventos[-1][1]["error"])
         self.assertEqual(G.aba("DEFESO", "Recadastramento")[0][9:], ["anosAnteriores", "pedidoAno"])
         self.api.load_tarrafa_ficha(CPF)
         papel = tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"])
@@ -351,8 +422,6 @@ class RecadastramentoNaFicha(Base):
         self.assertEqual((r.feito_em, r.anos), ("2026-02-01", "2025:2025-06-10:maria"))
         rc.desmarcar(r, 2026)
         self.assertEqual((r.feito_em, r.feito_por, r.anos), ("2025-06-10", "maria", ""))
-        self.assertEqual(rc.situacao(r, date(2027, 5, 1))["estado"], "atrasado")
-        self.assertEqual(rc.situacao(rc.Recadastramento(CPF, nascimento="06/04/1980", conta_desde="2024-01-01"), date(2026, 5, 1))["venceu"], "06/04/2026")
 
     def test_leitura_nao_mexe(self) -> None:
         self.ok(self.acao("nascimento", nascimento="06/04/1980"))
@@ -363,11 +432,13 @@ class RecadastramentoNaFicha(Base):
     def test_lista_e_papel(self) -> None:
         self.ok(self.acao("nascimento", nascimento="06/04/1980"))
         item = self.ok(self.api.load_tarrafa())["itens"][0]
-        self.assertEqual(item["recad"]["estado"], "pendente")
+        self.assertIn(item["recad"]["estado"], FALTA)
         self.api.load_tarrafa_ficha(CPF)
         html = tf.montar_html(self.ok(), org_full="S", secoes=["dados", "recadastramento"])
         self.assertTrue("FALTA" in html and "06/04/1980" in html)
-        self.ok(self.acao("marcar"))
+        self.assertIn("FALTA O DE 2025", html)
+        for ano in ANOS:
+            self.ok(self.acao("marcar", ano=ano))
         self.api.load_tarrafa_ficha(CPF)
         self.assertIn("REALIZADO", tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"]))
 
@@ -519,7 +590,8 @@ class CacaAosErros(Base):
 
     def test_trocar_o_nascimento_nao_desmarca(self) -> None:
         self.recad("nascimento", nascimento="06/04/1984")
-        self.recad("marcar")
+        for ano in ANOS:
+            self.recad("marcar", ano=ano)
         self.entrar_como()
         for outra in ("01/01/1980", "31/12/1980"):
             self.assertTrue(self.recad("nascimento", nascimento=outra)["ok"])
@@ -531,7 +603,7 @@ class CacaAosErros(Base):
         svc = self.api._recadastramento()
         svc.client.append_values("Recadastramento!A2", [rc.Recadastramento(CPF, "José", "07/05/1981", "2026-01-01").to_row()])
         self.recad("marcar")
-        self.assertEqual(rc.situacao(svc.por_cpf()[CPF])["estado"], "realizado")
+        self.assertIn(date.today().year, rc.anos_feitos(svc.por_cpf()[CPF]))
 
     def test_papel_nao_afirma_o_que_o_usuario_nao_pode_ver(self) -> None:
         self.entrar_como(modulos=["reap"])
