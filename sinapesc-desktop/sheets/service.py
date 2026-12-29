@@ -10,8 +10,9 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from . import cache_leitura
 from .client import (
     AUDITORIA_TAB,
     CONFIG_TAB,
@@ -478,7 +479,23 @@ class SheetsService:
         cpf: str,
         municipio: str = "",
         telefone: str = "",
-    ) -> None:
+        *,
+        antes: Optional[dict] = None,
+    ) -> Tuple[str, str, str, str]:
+        """``antes``: o que a tela mostrava. O que a pessoa não mexeu fica como está na planilha agora."""
+        from ui.formatters import only_digits
+
+        rows, start = self._pessoas_rows()
+        idx = next((i for i, r in enumerate(rows) if r and r[0] == person_id), -1)
+        if idx < 0:
+            raise ValueError("Pessoa não encontrada.")
+        linha = [str(c) for c in rows[idx]] + [""] * 6
+        final = cache_leitura.so_o_que_mudou(
+            {"nome": nome, "cpf": cpf, "municipio": municipio, "telefone": telefone},
+            antes,
+            {"nome": linha[1], "cpf": only_digits(linha[2]), "municipio": linha[4], "telefone": linha[5]},
+        )
+        nome, cpf, municipio, telefone = (final[k] for k in ("nome", "cpf", "municipio", "telefone"))
         dup = self.pessoa_por_cpf(cpf, except_id=person_id)
         if dup:
             raise ValueError(f"CPF já cadastrado: {dup.nome}")
@@ -486,10 +503,6 @@ class SheetsService:
         cpf = _format_cpf(cpf)
         mun = str(municipio or "").strip()
         tel = str(telefone or "").strip()
-        rows, start = self._pessoas_rows()
-        idx = next((i for i, r in enumerate(rows) if r and r[0] == person_id), -1)
-        if idx < 0:
-            raise ValueError("Pessoa não encontrada.")
         row_number = start + idx
         criado = rows[idx][3] if len(rows[idx]) > 3 else ""
         self.client.update_values(
@@ -502,6 +515,7 @@ class SheetsService:
             person_id=person_id,
             nome=nome,
         )
+        return nome, only_digits(cpf), mun, tel
 
     def update_pessoa_nome(self, person_id: str, nome: str) -> None:
         """Corrige só o nome (conferido com o documento)."""

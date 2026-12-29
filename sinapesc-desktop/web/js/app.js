@@ -717,6 +717,7 @@
     renderTabs(tab);
     renderHeader();
     renderScreen();
+    mostrarBotaoPlanilha();
     // Ao sair da secretaria, puxa a planilha fresca do Google (contador e REAP).
     if (leavingSecretaria) loadPessoas();
   }
@@ -1086,6 +1087,8 @@
       state.connLabel = "Conectado";
       setFooter();
       state.navHistory = [];
+      state.planilhaLida = "";
+      setTimeout(() => state.loggedIn && api("preparar_planilhas"), 0); // depois da tela, que já pede o dela
       const dest = state.afterLogin || "home";
       state.afterLogin = "";
       // Sempre volta ao hub de módulos após o login único (exceto destino explícito)
@@ -1670,6 +1673,7 @@
         cpf: cpfDigits,
         municipio: backdrop.querySelector("#m-mun")?.value || "",
         telefone: backdrop.querySelector("#m-tel")?.value || "",
+        ...(isEdit ? { antes: { nome: formatNome(pessoa.nome || ""), cpf: String(pessoa.cpf_raw || pessoa.cpf || "").replace(/\D/g, ""), municipio: pessoa.municipio || "", telefone: pessoa.telefone || "" } } : {}),
       });
       if (!r.pending && !r.ok) toast(r.error);
       else backdrop._close(true);
@@ -4532,11 +4536,28 @@
     });
   }
 
-  function loadConsultaRgp(force) {
+  /** O botão Atualizar do rodapé: o mesmo da tela aberta; no início, todas as planilhas. */
+  const ATUALIZAR = {
+    home: () => api("preparar_planilhas", true),
+    admin: () => loadPessoas(true),
+    lista: () => loadPessoas(true),
+    consulta_rgp: () => loadConsultaRgp(true, true),
+    defeso: () => api("load_defeso_lista", true),
+    informe_mensal: () => window.SinapescInforme.load(undefined, true),
+    pendencias: () => $("#pend-refresh")?.click(),
+    tarrafa: () => $("#tf-atualizar, #tf-recarregar")?.click(),
+    massa: () => $("#ms-atualizar")?.click(),
+  };
+
+  function mostrarBotaoPlanilha() {
+    $("#footer-planilha").hidden = !(state.loggedIn && state.planilhaLida && ATUALIZAR[state.screen]);
+  }
+
+  function loadConsultaRgp(force, deNovo) {
     if (state.consultaRgpLoading) return;
     if (state.consultaRgpLoaded && !force) return;
     state.consultaRgpLoading = true;
-    api("load_consulta_rgp");
+    api("load_consulta_rgp", deNovo === true);
   }
 
   function fmtBrNum(n) {
@@ -4946,7 +4967,7 @@
       close();
       if (edit && reg?.id) {
         state.consultaRgpPendingConsulta = false;
-        api("save_consulta_rgp_registro", JSON.stringify(payload));
+        api("save_consulta_rgp_registro", JSON.stringify({ ...payload, antes: reg }));
       } else {
         state.consultaRgpPendingConsulta = true;
         api("cadastrar_consulta_rgp", JSON.stringify(payload));
@@ -5155,7 +5176,7 @@
       state.consultaRgpEditMode = false;
       state.consultaRgpSideTab = "resumo";
       state.consultaRgpPendingConsulta = false;
-      api("save_consulta_rgp_registro", JSON.stringify(payload));
+      api("save_consulta_rgp_registro", JSON.stringify({ ...payload, antes: reg }));
     });
     mascaraData($("#rgp-det-data"));
     const cpfDet = $("#rgp-det-cpf");
@@ -5169,6 +5190,7 @@
     });
     $("#rgp-save-obs")?.addEventListener("click", () => {
       api("save_consulta_rgp_registro", JSON.stringify({
+        antes: reg,
         id: reg.id,
         person_id: reg.person_id,
         nome: reg.nome,
@@ -5719,6 +5741,18 @@
       window.SinapescInicio.guardar(r.data);
       if (state.screen === "home") window.SinapescInicio.numeros(contaPedidos());
     });
+    AppEvents.on("planilhas_guardadas", (r) => {
+      if (!state.loggedIn || r.ok) { if (state.loggedIn && state.screen === "home") api("load_inicio"); return; }
+      if (!sessionExpired(r.error) && state.planilhaLida) toast(r.error, 6000);
+    });
+    AppEvents.on("planilha_lida", (p) => {
+      state.planilhaLida = p.quando;
+      $("#planilha-quando").textContent = `Planilha lida às ${p.quando}`;
+      mostrarBotaoPlanilha();
+      if (p.novas == null) return;
+      toast(!p.novas ? "Nada novo na planilha." : p.novas === 1 ? "1 linha nova ou alterada." : `${p.novas} linhas novas ou alteradas.`);
+    });
+    $("#planilha-atualizar").addEventListener("click", () => ATUALIZAR[state.screen]?.());
     window.addEventListener("online", setFooter);
     window.addEventListener("offline", setFooter);
     AppEvents.on("pedidos", (r) => {

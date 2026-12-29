@@ -310,6 +310,15 @@ class GoogleSheetsClient:
         Retorna lista de linhas; cada linha é lista de strings.
         Células vazias no final da linha podem ser omitidas pela API.
         """
+        renovar = cache_leitura.a_renovar(self.spreadsheet_id, range_a1)
+        if renovar:
+            try:
+                self._ler_e_guardar(renovar)
+            except Exception as exc:  # noqa: BLE001
+                if str(getattr(getattr(exc, "resp", None), "status", "")) != "400":
+                    cache_leitura.nao_renovou(self.spreadsheet_id, exc)
+                    raise  # sem internet: a tela avisa, e o que estava guardado continua
+                cache_leitura.esquecer(self.spreadsheet_id)  # uma aba sumiu: lê só a que foi pedida
         lembrado = cache_leitura.pegar(self.spreadsheet_id, range_a1)
         if lembrado is not None:
             return lembrado
@@ -335,6 +344,17 @@ class GoogleSheetsClient:
         if last_exc:
             raise last_exc
         return []
+
+    def _ler_e_guardar(self, faixas: Sequence[str]) -> None:
+        antes = [cache_leitura.versao(self.spreadsheet_id, f) for f in faixas]
+        for f, v, linhas in zip(faixas, antes, self.get_varias(faixas)):
+            cache_leitura.guardar(self.spreadsheet_id, f, linhas, v)
+
+    def adiantar(self, faixas: Sequence[str]) -> None:
+        """Guarda de uma vez, num pedido só, o que as telas vão precisar."""
+        faltam = cache_leitura.faltam(self.spreadsheet_id, faixas)
+        if faltam:
+            self._ler_e_guardar(faltam)
 
     def get_varias(self, faixas: Sequence[str]) -> List[List[List[str]]]:
         """Várias abas em uma leitura só, sempre direto da planilha (nunca da lembrança)."""

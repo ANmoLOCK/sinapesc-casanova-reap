@@ -217,17 +217,17 @@ def _data_url(jpeg: bytes) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
 
 
+# o que as telas leem, para guardar de uma vez ao entrar (test_estabilidade confere se falta alguma)
+FAIXAS_DAS_TELAS = {
+    "reap": ("Pessoas!A2:F", "Reap!A2:P", "Config!A2:B", "Auditoria!A2:I",
+             "InformeMensal!A2:Y", "InformePeixes!A2:B", "InformePrecos!A2:H"),
+    "defeso": ("Defeso!A2:Z", "Recadastramento!A2:I", "EmitirDecAuditoria!A2:I"),
+    "consulta_rgp": ("ConsultaRGP!A2:U", "Config!A2:B"),
+}
+
+
 def _png_url(png: bytes) -> str:
     return _data_url(png).replace("image/jpeg", "image/png", 1)
-
-
-def _para_tela(work: Any, atualizar: Any) -> Any:
-    """Leitura só para mostrar: pode usar o que foi lido há pouco (ver sheets/cache_leitura)."""
-    def com_lembranca() -> Any:
-        with cache_leitura.para_tela(not atualizar):
-            return work()
-
-    return com_lembranca
 
 
 class SinapescApi:
@@ -754,7 +754,7 @@ class SinapescApi:
                 restos = [{"cpf": c, "nome": r.nome} for c, r in (partes.get("recad") or {}).items() if c not in existem]
             return {"ano": ano, "falhas": sorted(set(falhas)), "itens": itens, "restos": restos}
 
-        return self._run_async("tarrafa_lista", _para_tela(work, atualizar), "Lendo os módulos…")
+        return self._run_async("tarrafa_lista", self._para_tela(work, atualizar), "Lendo os módulos…")
 
     def _ficha_tarrafa(self, cpf: str) -> Dict[str, Any]:
         from controle import tarrafa as tf
@@ -831,10 +831,9 @@ class SinapescApi:
         def work():
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
-            with cache_leitura.para_tela(not atualizar):
-                return self._ficha_tarrafa(cpf)
+            return self._ficha_tarrafa(cpf)
 
-        return self._run_async("tarrafa_ficha", work, "Abrindo a ficha…")
+        return self._run_async("tarrafa_ficha", self._para_tela(work, atualizar), "Abrindo a ficha…")
 
     def _recadastramento(self) -> Any:
         """Fica na planilha do Defeso: tem data de nascimento, e a do REAP é lida pelo site."""
@@ -1147,7 +1146,49 @@ class SinapescApi:
     def _pode_decidir_pedidos(self) -> bool:
         return self._papel == usuarios_mod.PAPEL_ADMIN or bool(self._pode_editar)
 
-    def load_inicio(self) -> Dict[str, Any]:
+    def _para_tela(self, work: Any, atualizar: Any) -> Any:
+        """Leitura só para mostrar: usa o que está guardado (ver sheets/cache_leitura) e diz à tela de quando é."""
+        def com_guardado() -> Any:
+            with cache_leitura.para_tela(not atualizar, renovar=bool(atualizar)) as bloco:
+                dados = work()
+            if bloco.lido_em:
+                self._dispatch("planilha_lida", {
+                    "quando": time.strftime("%H:%M", time.localtime(bloco.lido_em)),
+                    "novas": bloco.novas if atualizar else None,
+                })
+            return dados
+
+        return com_guardado
+
+    def preparar_planilhas(self, atualizar: bool = False) -> Dict[str, Any]:
+        """Logo depois de entrar: guarda as planilhas para as telas abrirem na hora. Um pedido por planilha.
+
+        Falha aqui não atrapalha: cada tela lê sozinha o que faltar.
+        """
+        def guardar() -> None:
+            if not self._logged_in:
+                raise SheetsConfigError("Faça login.")
+            abridores = {
+                "reap": self._ensure_service,
+                "defeso": self._ensure_defeso,
+                "consulta_rgp": self._ensure_consulta_rgp,
+            }
+            for modulo, abrir in abridores.items():
+                if modulo != "reap" and not self._pode_modulo(modulo):
+                    continue
+                try:
+                    cliente = abrir().client
+                    if atualizar:
+                        cliente.get_values(FAIXAS_DAS_TELAS[modulo][0])
+                    cliente.adiantar(FAIXAS_DAS_TELAS[modulo])
+                except Exception as exc:  # noqa: BLE001
+                    if atualizar:
+                        raise
+                    _log_erro_silencioso(f"guardar {modulo}", exc)
+
+        return self._run_async("planilhas_guardadas", self._para_tela(guardar, atualizar), "Buscando as planilhas…")
+
+    def load_inicio(self, atualizar: bool = False) -> Dict[str, Any]:
         """Números da tela inicial, iguais aos da Ficha. Em geral uma leitura, e nenhuma se foi lido há pouco."""
         from controle.inicio import resumo_recadastramento
 
@@ -1158,7 +1199,7 @@ class SinapescApi:
             cadastrados = self._cpfs_cadastrados(set(registros))
             return resumo_recadastramento(r for cpf, r in registros.items() if cpf in cadastrados)
 
-        return self._run_async("inicio", _para_tela(work, False), "Conferindo os números…")
+        return self._run_async("inicio", self._para_tela(work, atualizar), "Conferindo os números…")
 
     def _cpfs_cadastrados(self, procurados: set) -> set:
         """Dos CPFs dados, os que estão em algum módulo. A lista de quem existe vale 10 minutos,
@@ -1479,6 +1520,7 @@ class SinapescApi:
         self._fechando = True
         janela_mpa.fechar_ja()
         self._terminar_meses()
+        cache_leitura.limpar()  # apaga as planilhas guardadas neste computador
 
     def _dispatch(self, event: str, payload: Any) -> None:
         if not self._window or getattr(self, "_fechando", False):
@@ -1696,15 +1738,14 @@ class SinapescApi:
     def load_pessoas(self, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             svc = self._ensure_service()
-            with cache_leitura.para_tela(not atualizar):
-                ultimo = _ultimo_toggle_map(svc)
-                pessoas = svc.get_all_pessoas_com_reap()
+            ultimo = _ultimo_toggle_map(svc)
+            pessoas = svc.get_all_pessoas_com_reap()
             # Só dados da planilha REAP — Defeso não altera o que aparece aqui
             return [
                 pessoa_to_dict(p, ultimo_toggle=ultimo.get(p.id)) for p in pessoas
             ]
 
-        return self._run_async("pessoas", work, "Carregando sócios…")
+        return self._run_async("pessoas", self._para_tela(work, atualizar), "Carregando sócios…")
 
     def save_pessoa(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         nome = format_nome(str(payload.get("nome") or ""))
@@ -1725,10 +1766,12 @@ class SinapescApi:
             return err(str(exc))
 
         def work():
+            nonlocal nome, cpf, municipio, telefone
             svc = self._ensure_service(require_write=True)
             pid = ""
             if person_id:
-                svc.update_pessoa(person_id, nome, cpf, municipio, telefone)
+                nome, cpf, municipio, telefone = svc.update_pessoa(
+                    person_id, nome, cpf, municipio, telefone, antes=payload.get("antes"))
                 pid = person_id
             else:
                 pid = svc.add_pessoa(nome, cpf, municipio, telefone).id
@@ -2170,7 +2213,7 @@ class SinapescApi:
                 "regulares_count": len(reg),
             }
 
-        return self._run_async("pendencias", _para_tela(work, atualizar), "Carregando pendências…")
+        return self._run_async("pendencias", self._para_tela(work, atualizar), "Carregando pendências…")
 
     def save_calendario(self, ano: int, meses: List[str]) -> Dict[str, Any]:
         def work():
@@ -2896,7 +2939,7 @@ class SinapescApi:
                 "aviso": defeso_aviso,
             }
 
-        return self._run_async("defeso_lista", _para_tela(work, atualizar), "Carregando Defeso Fácil…")
+        return self._run_async("defeso_lista", self._para_tela(work, atualizar), "Carregando Defeso Fácil…")
 
     def load_defeso_ficha(self, person_id: str = "", cpf: str = "", ficha_id: str = "") -> Dict[str, Any]:
         def work():
@@ -3420,7 +3463,7 @@ class SinapescApi:
                 "atual": atual if atual in lotes else (ordenar_lotes(list(lotes)) or [atual])[0], "por_parte": dm.POR_PARTE,
             }
 
-        return self._run_async("defeso_massa", _para_tela(work, atualizar), "Conferindo as fichas…")
+        return self._run_async("defeso_massa", self._para_tela(work, atualizar), "Conferindo as fichas…")
 
     def defeso_massa_gerar(self, payload: Any = None) -> Dict[str, Any]:
         """ids das fichas, itens do pacote, lote e frente_verso. Roda em segundo plano."""
@@ -4224,7 +4267,7 @@ class SinapescApi:
                 "mpa_url": MPA_CONSULTA_URL,
             }
 
-        return self._run_async("consulta_rgp", _para_tela(work, atualizar), "Carregando Consulta RGP…")
+        return self._run_async("consulta_rgp", self._para_tela(work, atualizar), "Carregando Consulta RGP…")
 
     def save_consulta_rgp_prefs(self, payload: Any = None) -> Dict[str, Any]:
         """Grava preferências na planilha Consulta RGP (aba Config)."""
@@ -4384,8 +4427,10 @@ class SinapescApi:
 
     def save_consulta_rgp_registro(self, payload: Any = None) -> Dict[str, Any]:
         local = _js_payload_to_dict(payload)
+        antes = local.pop("antes", None)
 
         def work():
+            nonlocal local
             svc = self._ensure_consulta_rgp(require_write=True)
             existing = None
             if not str(local.get("id") or "").strip():
@@ -4408,6 +4453,7 @@ class SinapescApi:
                 # preserva situação/consulta ao editar cadastro
                 existing = svc.por_id(str(local.get("id")))
                 if existing:
+                    local = cache_leitura.so_o_que_mudou(local, antes, existing.to_dict())
                     local.setdefault("situacao_rgp", existing.situacao_rgp)
                     local.setdefault("ultima_consulta_em", existing.ultima_consulta_em)
                     local.setdefault("codigo_rgp", existing.codigo_rgp)
@@ -4883,7 +4929,7 @@ class SinapescApi:
             iguais = _informe_iguais(por_pessoa, socios)
             return {"ano": ano_i, "socios": socios, "padroes_iguais": iguais, **self._informe_meta()}
 
-        return self._run_async("informe_lista", _para_tela(work, atualizar), "Carregando Informe Mensal…")
+        return self._run_async("informe_lista", self._para_tela(work, atualizar), "Carregando Informe Mensal…")
 
     def abrir_informe_tabela(self, ano: Any = None) -> Dict[str, Any]:
         """Gera HTML com tabela por sócio (meses preenchidos) e abre no navegador.
@@ -5312,6 +5358,8 @@ class SinapescApi:
             anterior = salvos.get(mes)
             if not anterior:
                 raise ValueError("Gere o REAP do mês antes de editar.")
+            if "visto_em" in data and str(data["visto_em"] or "") != (anterior.atualizado_em or ""):
+                raise ValueError("Outro computador alterou este mês. Clique em Atualizar e confira antes de salvar.")
             # peixe que veio sem preço mantém o que já tinha neste mês
             especies = im.especies_de_payload(
                 data.get("especies"), mes, {e.nome: e.valor for e in anterior.especies}

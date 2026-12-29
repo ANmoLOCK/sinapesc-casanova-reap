@@ -921,6 +921,7 @@
       S.edit = {
         dias: r.dias,
         municipio: r.municipio,
+        visto: r.atualizado_em || "",
         especies: (r.especies || []).map((e) => ({ nome: e.nome, kg: e.kg, valor: e.valor })),
       };
       paintDetalhe();
@@ -1104,6 +1105,7 @@
         person_id: s.id,
         ano: S.ano,
         mes: m,
+        visto_em: ed.visto,
         dias: parseInt(ed.dias, 10),
         municipio: ed.municipio,
         especies: ed.especies.map((e) => ({ nome: e.nome, kg: lerInteiro(e.kg).n, valor: lerInteiro(e.valor).n })),

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import socket
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import webapp.api as api_mod
 from googleapiclient.errors import HttpError
 from googleapiclient.http import HttpRequest
 from httplib2 import Response
+from sheets import arquivo_temporario as arq
 from sheets import cache_leitura as cl
 from sheets import client as cli_mod
 from test_tarrafa import ANO, CPF, OUTRO, Base, G
@@ -138,19 +142,99 @@ class Lembranca(Pronto):
         self.assertGreater(self.contar(lambda: self.api._ensure_service().get_all_pessoas())[0], 0)
         self.assertGreater(self.contar(lambda: self.api.imprimir_tarrafa('{"cpf": "%s", "formato": "pdf"}' % CPF) if False else self.api._ficha_tarrafa(CPF))[0], 4)
 
-    def test_validade_e_leitura_atropelada_por_gravacao(self) -> None:
+    def test_nao_vence_e_leitura_atropelada_por_gravacao(self) -> None:
         cl.guardar("P", "A!A1:B", [["1"]], cl.versao("P", "A!A1:B"))
         with cl.para_tela():
             self.assertEqual(cl.pegar("P", "A!A1:B"), [["1"]])
             cl.pegar("P", "A!A1:B")[0][0] = "estragou"
             self.assertEqual(cl.pegar("P", "A!A1:B"), [["1"]])
-            with mock.patch.object(cl.time, "monotonic", lambda: time.time() + 1e9):
-                self.assertIsNone(cl.pegar("P", "A!A1:B"))
+            with mock.patch.object(cl.time, "time", lambda: 1e12):  # não vence: vale até fechar ou atualizar
+                self.assertEqual(cl.pegar("P", "A!A1:B"), [["1"]])
             v = cl.versao("P", "A!A1:B")
             cl.esquecer("P", "A!C9")  # gravou enquanto lia
             cl.guardar("P", "A!A1:B", [["velho"]], v)
             self.assertIsNone(cl.pegar("P", "A!A1:B"))
         self.assertIsNone(cl.pegar("P", "A!A1:B"))
+
+
+    def telas(self) -> dict:
+        a = self.api
+        return {"sócios": a.load_pessoas, "defeso": a.load_defeso_lista, "rgp": a.load_consulta_rgp, "início": a.load_inicio,
+                "informe": lambda: a.load_informe_mensal(ANO), "ficha": a.load_tarrafa, "uma ficha": lambda: a.load_tarrafa_ficha(CPF),
+                "pendências": lambda: a.load_pendencias(ANO)}
+
+    def test_entrar_guarda_tudo_e_nenhuma_tela_vai_ao_google(self) -> None:
+        for abrir in self.telas().values():
+            abrir(), self.ok()  # cria as abas que faltam
+        cl.limpar()
+        self.assertEqual(self.contar(self.api.preparar_planilhas), (3, 0))  # um pedido por planilha
+        self.ok()
+        for nome, abrir in self.telas().items():
+            with self.subTest(tela=nome):
+                self.assertEqual(self.contar(abrir), (0, 0))
+                self.ok()
+
+    def test_atualizar_faz_um_pedido_por_planilha_e_conta_o_que_e_novo(self) -> None:
+        avisos: list = []
+        self.api._dispatch = lambda op, p: avisos.append((op, p))
+        for abrir in self.telas().values():
+            abrir(), self.ok()
+        novas = lambda: [p["novas"] for op, p in avisos if op == "planilha_lida"][-1]  # noqa: E731
+        self.assertIsNone(novas())
+        self.assertEqual(self.contar(lambda: self.api.load_pessoas(True)), (1, 0))
+        self.assertEqual(novas(), 0)
+        G.aba("REAP", "Pessoas")[1][5] = "74911112222"
+        self.api.load_pessoas(True)
+        self.assertEqual(novas(), 1)
+        self.assertEqual(self.contar(lambda: self.api.preparar_planilhas(True)), (3, 0))
+        G.fora_do_ar.add("REAP")
+        self.api.load_pessoas(True)
+        self.assertFalse(self.eventos[-1][1]["ok"])
+        self.api.load_pessoas()  # sem internet, o que estava guardado continua abrindo
+        self.assertEqual(self.ok()[0]["telefone"], "74911112222")
+
+    def test_arquivo_temporario_cifrado_e_apagado_ao_fechar(self) -> None:
+        self.api.load_consulta_rgp(), self.ok()
+        pasta = arq._pasta
+        guardados = list(pasta.glob("*.tmp"))
+        self.assertTrue(guardados)
+        for g in guardados:
+            self.assertNotIn(b"senhaGov1", g.read_bytes())
+            self.assertNotIn(CPF.encode(), g.read_bytes())
+        guardados[0].write_bytes(b"estragado")  # limpeza de disco: lê a planilha de novo
+        self.api.load_consulta_rgp(), self.ok()
+        self.api.on_closing()
+        self.assertFalse(pasta.exists())
+
+    def test_sobra_de_desligamento_e_sem_disco(self) -> None:
+        sobra = Path(tempfile.mkdtemp(prefix=arq.PREFIXO))
+        (sobra / "x.tmp").write_bytes(b"1")
+        self.api.load_pessoas(), self.ok()
+        em_uso = arq._pasta
+        with mock.patch.object(arq, "_pasta", None):  # como se fosse outra janela do programa
+            arq.limpar_sobras()
+        self.assertFalse(sobra.exists())
+        self.assertTrue(list(em_uso.glob("*.tmp")))
+        with mock.patch.object(arq, "_abrir_pasta", side_effect=OSError("disco cheio")):
+            cl.limpar()
+            self.api.load_pessoas(), self.ok()
+            self.assertEqual(self.contar(self.api.load_pessoas), (0, 0))
+
+    def test_editar_com_tela_antiga_nao_desfaz_o_que_outro_mudou(self) -> None:
+        self.api.load_pessoas()
+        p = self.ok()[0]
+        antes = {"nome": p["nome"], "cpf": CPF, "municipio": p["municipio"], "telefone": p["telefone"]}
+        G.aba("REAP", "Pessoas")[1][4] = "Remanso"  # outro computador
+        self.ok(self.api.save_pessoa({**antes, "id": p["id"], "telefone": "74911112222", "antes": antes}))
+        self.assertEqual(G.aba("REAP", "Pessoas")[1][4:6], ["Remanso", "74911112222"])
+        reg = self.reg()
+        linha = next(l for l in G.aba("RGP", "ConsultaRGP") if l[0] == reg["id"])
+        i = linha.index("senhaGov1")
+        linha[i] = "SenhaNova2"
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({**reg, "observacao": "ligar", "antes": reg})))
+        linha = next(l for l in G.aba("RGP", "ConsultaRGP") if l[0] == reg["id"])
+        self.assertEqual(linha[i], "SenhaNova2")
+        self.assertIn("ligar", linha)
 
 
 class SemDuplicar(Pronto):

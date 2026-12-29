@@ -702,7 +702,10 @@ body { overflow: hidden; }
 .footer-conexao i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .footer-conexao.fora { color: var(--rodape-fora, var(--danger)); }
 .footer-right { font-family: var(--font-display); font-weight: 700; color: var(--rodape-forte, var(--primary)); text-align: right; }
-.footer.sem-login :is(.footer-av, .footer-quem, .footer-conexao) { display: none; }
+.footer-planilha { color: inherit; font-size: 13px; }
+#planilha-atualizar { padding: 2px 4px; border: 0; background: none; color: inherit; font: 600 13px var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#planilha-atualizar:disabled { opacity: .55; cursor: default; }
+.footer.sem-login :is(.footer-av, .footer-quem, .footer-conexao, .footer-planilha) { display: none; }
 
 /* ---- Aparência (Configurações) ---- */
 .temas { max-width: 720px; margin: 10px auto 14px; padding: 12px 14px; background: #fff; border: 1px solid var(--border); }
