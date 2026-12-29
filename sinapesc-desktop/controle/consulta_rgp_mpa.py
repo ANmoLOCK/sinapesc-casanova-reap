@@ -315,8 +315,8 @@ def run_fila_in_webview(pasta: Path, url: str) -> int:
 
     def recarregar() -> None:
         carregou.clear()
-        w.load_url(url)
-        carregou.wait(60)
+        w.evaluate_js("setTimeout(() => location.reload(), 0); true")  # load_url com o mesmo endereço não faz nada no Edge
+        carregou.wait(30)
 
     def atender() -> None:
         carregou.wait(60)
