@@ -7,7 +7,7 @@
   const ic = (n) => window.SinapescIcone(n);
   const admin = (e) => e.admin;
 
-  /** Área → cartões do Padrão → botões. «antes» só aparece no Padrão; «pode» esconde de quem não tem permissão. */
+  /** Área → cartões do Padrão → botões. «antes» e «lugar» (ordem dos cartões) só valem no Padrão; «pode» esconde de quem não tem permissão. */
   const GRUPOS = [
     { titulo: "Secretaria", partes: [
       { titulo: "Secretaria", texto: "Cadastro de sócios, REAP do ano e REAP de cada mês.", itens: [
@@ -24,16 +24,16 @@
       ] },
     ] },
     { titulo: "Consulta", partes: [
-      { titulo: "Módulo Consulta", texto: "Situação do RGP no MPA e emissão das declarações.", itens: [
+      { titulo: "Módulo Consulta", lugar: 2, texto: "Situação do RGP no MPA e emissão das declarações.", itens: [
         { id: "consulta-rgp", icone: "rgp", antes: "Abrir ", nome: "Consulta RGP", dica: "Situação do RGP no Ministério" },
         { id: "emitirdec", icone: "declaracao", nome: "EmitirDec", dica: "Declarações de residência e filiação" },
       ] },
-      { titulo: "Consulta & QR", texto: "Consulta pública pelo CPF e QR Codes para imprimir.", itens: [
+      { titulo: "Consulta & QR", lugar: 1, texto: "Consulta pública pelo CPF e QR Codes para imprimir.", itens: [
         { id: "lista", icone: "qr", antes: "Abrir ", nome: "Lista e QRs", dica: "Consulta pelo celular e QR Codes para imprimir" },
       ] },
     ] },
     { titulo: "Administração", partes: [
-      { titulo: "Administração", texto: "Quem pode entrar no programa e pedidos de exclusão.", itens: [
+      { titulo: "Administração", lugar: 3, texto: "Quem pode entrar no programa e pedidos de exclusão.", itens: [
         { id: "usuarios", icone: "usuarios", nome: "Usuários", pode: admin, dica: "Quem pode entrar no programa" },
         { id: "aprovacoes", icone: "aprovacoes", nome: "Aprovações", pode: admin, dica: "Pedidos de exclusão" },
       ] },
@@ -62,7 +62,7 @@
     const partes = g.partes.map((p) => ({ ...p, itens: p.itens.filter((x) => !x.pode || x.pode(e)) })).filter((p) => p.itens.length);
     const n = partes.reduce((s, p) => s + p.itens.length, 0);
     return n ? `<section class="in-grupo" style="--n:${n}"><h2 class="in-titulo">${esc(g.titulo)}</h2>${partes.map((p) => `
-      <div class="in-parte"><h3>${esc(p.titulo)}</h3><p>${esc(p.texto)}</p><div class="in-itens">${p.itens.map((x) => botao(x, e)).join("")}</div></div>`).join("")}</section>` : "";
+      <div class="in-parte" style="--lugar:${p.lugar || 0}"><h3>${esc(p.titulo)}</h3><p>${esc(p.texto)}</p><div class="in-itens">${p.itens.map((x) => botao(x, e)).join("")}</div></div>`).join("")}</section>` : "";
   }
 
   /** e: {org, busca, admin, editar, diretoria, pedidos: {reap, defeso}} */

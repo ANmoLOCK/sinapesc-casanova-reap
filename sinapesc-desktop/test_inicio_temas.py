@@ -84,6 +84,13 @@ class Temas(unittest.TestCase):
             for alvo in re.findall(r"url\(([^)]+)\)", css.read_text(encoding="utf-8")):
                 self.assertTrue((css.parent / alvo).exists(), f"{css.name}: {alvo}")
 
+    def test_padrao_com_os_cartoes_no_lugar_de_sempre(self) -> None:
+        """Secretaria | Defeso Fácil; embaixo, Consulta & QR | Módulo Consulta. Quem usa todo dia já vai com a mão certa."""
+        js = ler("js/inicio.js")
+        partes = [(int(n or 0), i, t) for i, (t, n) in enumerate(re.findall(r'\{ titulo: "([^"]+)", (?:lugar: (\d), )?texto:', js))]
+        self.assertEqual([t for _, _, t in sorted(partes)], ["Secretaria", "Defeso Fácil", "Consulta & QR", "Módulo Consulta", "Administração"])
+        self.assertIn("order: var(--lugar)", ler("temas/padrao.css"))
+
     def test_tema_so_mexe_na_aparencia(self) -> None:
         """Botão, número e regra ficam em inicio.js: um tema não pode esconder nem ter função própria."""
         for t in self.ids:
