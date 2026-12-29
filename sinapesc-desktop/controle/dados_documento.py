@@ -105,6 +105,8 @@ def _vizinhos(trechos: List[Dict[str, Any]], r: Dict[str, Any]) -> List[Dict[str
 def _datas(txt: str) -> List[date]:
     achadas = []
     for d, m, a in _DATA.findall(sem_acento(txt)):
+        if not 1900 <= int(a) <= date.today().year + 20:  # «7980»: 1980 mal lido
+            continue
         try:
             achadas.append(date(int(a), _MESES.get(m) or int(m), int(d)))
         except ValueError:
@@ -149,7 +151,11 @@ def _nascimento(trechos: List[Dict[str, Any]], hoje: date) -> Tuple[Optional[dat
     # título ilegível (a data costuma ser impressa em cima dele): o nascimento é a data
     # mais antiga, mas só com outra para comparar; vai como dúvida, para conferir no papel
     # as duas com anos de distância, senão são duas leituras da mesma data de expedição
-    if antiga and max(todas).year - antiga.year >= 3 and plausivel(antiga):
+    expedida = {
+        d for r in trechos if re.search(r"EXPED|EMISS", sem_acento(r["txt"]))
+        for t in [r, *_vizinhos(trechos, r)[:1]] for d in _datas(t["txt"])[:1]
+    }
+    if antiga and antiga not in expedida and max(todas).year - antiga.year >= 3 and plausivel(antiga):
         return antiga, False
     return None, False
 

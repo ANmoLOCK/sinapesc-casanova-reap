@@ -143,6 +143,10 @@ class RgAntigo(unittest.TestCase):
         """Duas leituras da mesma data de expedição, uma com número trocado."""
         r = self.ext((8, 10, 10, "12-03-2004"), (8, 60, 10, "12-08-2004"), (8, 90, 10, "12-03-2002"))
         self.assertEqual(r["nascimento"], "")
+        r = self.ext((8, 10, 10, "12-03-2004"), (8, 60, 10, "06-04-7980"))  # o ano do nascimento mal lido
+        self.assertEqual(r["nascimento"], "")
+        r = self.ext((8, 10, 10, "DATA DE EXPEDIÇÃO"), (120, 8, 12, "12-03-2004"), (8, 60, 10, "06-04-2030"))
+        self.assertEqual(r["nascimento"], "")
 
     def test_so_fica_a_data_em_que_duas_leituras_concordam(self) -> None:
         def folha(*datas):
