@@ -222,7 +222,7 @@ def _data_url(jpeg: bytes) -> str:
 FAIXAS_DAS_TELAS = {
     "reap": ("Pessoas!A2:F", "Reap!A2:P", "Config!A2:B", "Auditoria!A2:I",
              "InformeMensal!A2:Y", "InformePeixes!A2:B", "InformePrecos!A2:H"),
-    "defeso": ("Defeso!A2:Z", "Recadastramento!A2:K", "EmitirDecAuditoria!A2:I"),
+    "defeso": ("Defeso!A2:Z", "Recadastramento!A2:L", "EmitirDecAuditoria!A2:I"),
     "consulta_rgp": ("ConsultaRGP!A2:U", "Config!A2:B"),
 }
 
@@ -938,7 +938,7 @@ class SinapescApi:
         return self._run_async("tarrafa_lote", work, "Salvando recadastramentos…")
 
     def recadastramento_tarrafa(self, payload: Any = None) -> Dict[str, Any]:
-        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido. ano: este é o padrão.
+        """acao: nascimento | marcar | pedir_desmarcar | desmarcar | recusar_pedido | abrir_ano | tirar_ano. ano: este é o padrão.
 
         Marcar: o admin, qualquer ano, e quem ele autorizar. Desmarcar: só o admin; os outros pedem.
         """
@@ -959,8 +959,10 @@ class SinapescApi:
                 self._require_perm(usuarios_mod.PERM_RECADASTRAR)
             elif acao == "pedir_desmarcar":
                 self._require_escrita()
-            elif acao in ("desmarcar", "recusar_pedido"):
+            elif acao in ("desmarcar", "recusar_pedido", "abrir_ano", "tirar_ano"):
                 self._revalidar_sessao()
+                if self._papel != usuarios_mod.PAPEL_ADMIN and acao in ("abrir_ano", "tirar_ano"):
+                    return err("Só o admin põe ou tira um ano da ficha.")
                 if self._papel != usuarios_mod.PAPEL_ADMIN:
                     return err("Só o admin desmarca. Use «Pedir para desmarcar».")
             else:
@@ -985,6 +987,14 @@ class SinapescApi:
             if acao == "marcar":
                 rc.marcar(r, ano, hoje=datetime.now().date(), por=self._admin_user, data_rgp=data_rgp[0], admin=self._papel == usuarios_mod.PAPEL_ADMIN)
                 detalhe.append(f"marcou o recadastramento de {ano} como realizado")
+                return
+            if acao == "abrir_ano":
+                rc.abrir_ano(r, ano, hoje=datetime.now().date(), data_rgp=data_rgp[0])
+                detalhe.append(f"pôs o ano de {ano} na ficha, falta fazer")
+                return
+            if acao == "tirar_ano":
+                rc.tirar_ano(r, ano)
+                detalhe.append(f"tirou o ano de {ano} da ficha")
                 return
             if acao == "pedir_desmarcar":
                 if ano not in rc.anos_feitos(r):

@@ -35,7 +35,10 @@
     }[r.estado];
   }
 
+  const faltam = (n) => (n === 0 ? "é hoje" : n === 1 ? "falta 1 dia" : n > 1 ? `faltam ${n} dias` : n === -1 ? "há 1 dia" : `há ${-n} dias`);
+
   const ANO = new Date().getFullYear();
+  const VIRADA = new Date().getMonth() === 11; // em dezembro, o ano que vem já entra para quem faz aniversário em janeiro
   const doAno = (x, ano) => x.recad?.anos?.find((a) => a.ano === ano);
   /** Os lotes por ano: quem já fez e quem falta, deste ano e do passado. */
   const lotesDoAno = (ano) => ({
@@ -46,6 +49,7 @@
 
   const FILTROS = {
     "": ["Todos", () => true],
+    ...(VIRADA ? lotesDoAno(ANO + 1) : {}),
     ...lotesDoAno(ANO),
     ...lotesDoAno(ANO - 1),
     pendentes: ["Recadastramento: falta fazer", (x) => x.recad && (x.recad.estado === "pendente" || x.recad.estado === "atrasado")],
@@ -71,7 +75,7 @@
 
   /** Escolher vários: nas listas do recadastramento, para o admin e quem ele autorizou. */
   const comLote = () => Boolean((window.sinapescPode || {}).recadastrar) && (anoDoFiltro() || ["pendentes", "mes", "realizado"].includes(S.filtro));
-  const anosDoLote = () => { const a = []; for (let y = ANO; y >= 2025; y -= 1) a.push(y); return a.slice(0, 3).reverse(); };
+  const anosDoLote = () => { const a = []; for (let y = ANO + (VIRADA ? 1 : 0); y >= 2025; y -= 1) a.push(y); return a.slice(0, 3).reverse(); };
 
   function barraLote(achados) {
     const n = S.sel.size;
@@ -235,12 +239,12 @@
     } else {
       const vistos = r.anos;
       corpo = kv("Nascimento", r.nascimento) + kv("Primeiro prazo", `${r.primeiro}${r.tem_rgp ? "" : " · sem data do RGP"}`)
-        + vistos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : `falta · ${a.vencido ? "venceu" : "vence"} ${a.prazo}`)).join("")
-        + (r.estado === "realizado" ? kv("Próximo prazo", r.prazo) : "");
+        + vistos.map((a) => kv(`Ano de ${a.ano}`, a.feito ? `feito${a.em ? ` · marcado em ${a.em}` : ""}` : `${a.vencido ? "venceu" : "vence"} ${a.prazo} · ${faltam(a.dias)}`)).join("")
+        + (r.estado === "realizado" ? kv("Próximo prazo", `${r.prazo} · ${faltam(r.dias)}`) + `<p class="page-sub">O ano de ${r.ano} entra aqui sozinho.</p>` : "");
       if (r.pedido) corpo += `<p class="tf-pedido">${esc(r.pedido.por)} pediu para desmarcar ${r.pedido.ano}${r.pedido.motivo ? `: ${esc(r.pedido.motivo)}` : ""}.</p>`;
       botoes = vistos.map((a) => {
         const doPedido = r.pedido && r.pedido.ano === a.ano;
-        if (!a.feito) return pode.recadastrar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === r.ano ? "btn-primary" : "", a.ano) : "";
+        if (!a.feito) return (pode.recadastrar ? bt("marcar", `✓ Marcar ${a.ano}`, a.ano === r.ano ? "btn-primary" : "", a.ano) : "") + (admin && a.posto ? bt("tirar_ano", `Tirar ${a.ano}`, "btn-ghost", a.ano) : "");
         if (admin) return bt("desmarcar", doPedido ? `Aceitar e desmarcar ${a.ano}` : `Desmarcar ${a.ano}`, "", a.ano) + (doPedido ? bt("recusar_pedido", "Recusar", "", a.ano) : "");
         return pode.escrever && !r.pedido ? bt("pedir_desmarcar", `Pedir para desmarcar ${a.ano}`, "", a.ano) : "";
       }).join("");
@@ -302,12 +306,40 @@
     return Number(v);
   }
 
+  /** «+ Outro ano» na ficha: o ano entra como «falta fazer», a não ser que a pessoa diga que já foi feito. */
+  function outroAno(f) {
+    return new Promise((ok) => {
+      const r = f.recadastramento;
+      const m = window.sinapescCreateModal(`<div class="modal-head">Outro ano</div><div class="modal-body tf-corrigir"><label for="tf-ano">Ano do recadastramento · ${esc(f.nome)}</label><input id="tf-ano" inputmode="numeric" maxlength="4" value="${Math.max(...r.anos.map((a) => a.ano)) + 1}" />
+        <label><input type="radio" name="tf-como" value="abrir_ano" checked /> <span><b>Falta fazer</b><br /><small id="tf-ano-prazo"></small></span></label>
+        <label><input type="radio" name="tf-como" value="marcar" /> <span><b>Já foi feito</b><br /><small>Entra marcado, com a data de hoje.</small></span></label></div>
+        <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-ano-ok">Pôr na ficha</button></div>`);
+      const campo = m.querySelector("#tf-ano");
+      const dizer = () => {
+        const a = r.anos.find((x) => String(x.ano) === campo.value);
+        m.querySelector("#tf-ano-prazo").textContent = a ? `O ano de ${a.ano} já está na ficha${a.feito ? ", marcado" : ""}.` : /^(19|20)\d{2}$/.test(campo.value) ? `Prazo no aniversário: ${r.nascimento.slice(0, 6)}${campo.value}.` : "Digite o ano com 4 números.";
+      };
+      let resp = null;
+      m._onClose = () => ok(resp);
+      campo.addEventListener("input", dizer);
+      dizer();
+      const enviar = () => {
+        if (!/^(19|20)\d{2}$/.test(campo.value)) { toast("Digite o ano com 4 números, por exemplo 2027."); return; }
+        resp = { acao: m.querySelector('[name="tf-como"]:checked').value, ano: Number(campo.value) };
+        m._close(true);
+      };
+      m.querySelector("#tf-ano-ok").addEventListener("click", enviar);
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter") enviar(); });
+      campo.select();
+    });
+  }
+
   async function recad(acao, ano) {
     const f = S.ficha;
+    const escolha = acao === "outro" ? await outroAno(f) : null;
     if (acao === "outro") {
-      acao = "marcar";
-      ano = await perguntarAno(f.nome);
-      if (!ano) return;
+      if (!escolha) return;
+      ({ acao, ano } = escolha);
     }
     const dados = { acao, cpf: f.cpf, nome: f.nome, ano };
     if (acao === "nascimento") {
@@ -316,7 +348,7 @@
     } else if (acao === "pedir_desmarcar") {
       dados.motivo = await perguntar("Pedir para desmarcar", "Motivo (o admin vai ver)", "", false);
       if (dados.motivo === null) return;
-    } else if (acao !== "recusar_pedido") {
+    } else if (!escolha && !["recusar_pedido", "tirar_ano"].includes(acao)) {
       const marcar = acao === "marcar";
       if (!(await window.sinapescConfirm(marcar ? `Marcar ${ano} como feito?` : `Desmarcar ${ano}?`,
         marcar ? `Recadastramento de ${ano} de ${f.nome}.\n\nDepois de marcado, só o admin desmarca.` : `${f.nome} volta para «falta fazer». Fica registrado na Auditoria.`))) return;
@@ -517,7 +549,7 @@
         const item = S.itens.find((x) => x.cpf === d.cpf);
         if (item) item.recad = d.recadastramento;
         if (S.ficha && S.ficha.cpf === d.cpf) S.ficha.recadastramento = d.recadastramento;
-        toast({ nascimento: "Data de nascimento salva.", marcar: "Recadastramento realizado.", desmarcar: "Recadastramento desmarcado.", pedir_desmarcar: "Pedido enviado ao admin.", recusar_pedido: "Pedido recusado." }[d.acao]);
+        toast({ nascimento: "Data de nascimento salva.", marcar: "Recadastramento realizado.", desmarcar: "Recadastramento desmarcado.", pedir_desmarcar: "Pedido enviado ao admin.", recusar_pedido: "Pedido recusado.", abrir_ano: "Ano na ficha. Falta fazer.", tirar_ano: "Ano tirado da ficha." }[d.acao]);
       } else toast(r.error, 6000);
       if (naTela() && S.cpf && S.ficha) telaFicha();
       else if (naTela() && !S.cpf) pintarBusca();

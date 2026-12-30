@@ -3,22 +3,25 @@
 O primeiro prazo é o primeiro aniversário depois da data do RGP, e daí em diante um por ano. RGP de
 24/04/2025 e aniversário em 15/11: 15/11/2025, 15/11/2026, 15/11/2027… Quem faz aniversário antes da
 data do RGP começa no ano seguinte. O programa cobra de 2025 em diante: RGP mais velho, ou sem data,
-começa em 2025. Conta-se sempre o prazo mais antigo que falta. O admin pode marcar qualquer ano.
+começa em 2025. Conta-se sempre o prazo mais antigo que falta. O ano novo entra sozinho em 1º de janeiro,
+ou 30 dias antes do prazo, para quem faz aniversário logo no começo do ano. O admin pode marcar qualquer
+ano, ou pôr na ficha um ano que ainda falta fazer.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 RECADASTRAMENTO_TAB = "Recadastramento"
 RECADASTRAMENTO_HEADER = [
     "cpf", "nome", "nascimento", "contaDesde", "feitoEm", "feitoPor", "pedidoEm", "pedidoPor", "pedidoMotivo",
-    "anosAnteriores", "pedidoAno",
+    "anosAnteriores", "pedidoAno", "anosAbertos",
 ]
 
 PRIMEIRO_ANO = 2025  # antes disso o programa não cobra
+ENTRA_DIAS = 30  # o ano que vem entra na ficha esta quantidade de dias antes do prazo
 
 
 @dataclass
@@ -34,11 +37,12 @@ class Recadastramento:
     pedido_motivo: str = ""
     anos: str = ""  # «2025:2026-12-29:quem;…»: os anos que não são o de feito_em
     pedido_ano: str = ""
+    abertos: str = ""  # «2024;2028»: anos que o admin pôs na ficha como «falta fazer»
 
     def to_row(self) -> List[str]:
         return [
             self.cpf, self.nome, self.nascimento, self.conta_desde, self.feito_em, self.feito_por,
-            self.pedido_em, self.pedido_por, self.pedido_motivo, self.anos, self.pedido_ano,
+            self.pedido_em, self.pedido_por, self.pedido_motivo, self.anos, self.pedido_ano, self.abertos,
         ]
 
 
@@ -109,13 +113,42 @@ def ano_inicial(nascimento: str, data_rgp: str) -> int:
     return max(_primeiro_do_rgp(nascimento, data_rgp), PRIMEIRO_ANO)
 
 
+def anos_abertos(r: Optional[Recadastramento]) -> Set[int]:
+    return {int(a) for a in (r.abertos if r else "").split(";") if a.strip().isdigit()}
+
+
+def _anos_do_prazo(r: Optional[Recadastramento], hoje: date, data_rgp: str) -> Set[int]:
+    """Os que entram sozinhos: do primeiro prazo até este ano, e o que vem quando o prazo dele já está perto."""
+    inicio = ano_inicial(r.nascimento if r else "", data_rgp)
+    anos = set(range(inicio, max(hoje.year, inicio) + 1))
+    nasc, perto = _data(r.nascimento) if r else None, hoje + timedelta(days=ENTRA_DIAS)
+    if nasc and perto.year > hoje.year >= inicio and _aniversario(nasc, perto.year) <= perto:
+        anos.add(perto.year)
+    return anos
+
+
+def abrir_ano(r: Recadastramento, ano: int, *, hoje: date, data_rgp: str = "") -> None:
+    """O admin põe um ano na ficha como «falta fazer», sem marcar."""
+    if not 1950 <= ano <= hoje.year + 10:
+        raise ValueError(f"Só dá para usar de 1950 a {hoje.year + 10}.")
+    if ano in _anos_do_prazo(r, hoje, data_rgp) | anos_abertos(r) | set(anos_feitos(r)):
+        raise ValueError(f"O ano de {ano} já está na ficha.")
+    r.abertos = ";".join(str(a) for a in sorted(anos_abertos(r) | {ano}))
+
+
+def tirar_ano(r: Recadastramento, ano: int) -> None:
+    if ano not in anos_abertos(r) or ano in anos_feitos(r):
+        raise ValueError(f"O ano de {ano} não foi posto à mão, ou já está marcado.")
+    r.abertos = ";".join(str(a) for a in sorted(anos_abertos(r) - {ano}))
+
+
 def marcar(r: Recadastramento, ano: int, *, hoje: date, por: str, data_rgp: str = "", admin: bool = False, lote: bool = False) -> None:
     """O admin marca o ano que quiser. Em lote, nem ele marca quem ainda não tinha RGP naquele ano."""
     inicio = ano_inicial(r.nascimento, data_rgp)
     de, ate = (1950, hoje.year + 10) if admin else (inicio, max(hoje.year, inicio))
-    if (lote or not admin) and ano < _primeiro_do_rgp(r.nascimento, data_rgp):
+    if (lote or not admin) and ano not in anos_abertos(r) and ano < _primeiro_do_rgp(r.nascimento, data_rgp):
         raise ValueError(f"O RGP é de {data_rgp}. Não há recadastramento de {ano}.")
-    if not de <= ano <= ate:
+    if not de <= ano <= ate and ano not in _anos_do_prazo(r, hoje, data_rgp) | anos_abertos(r):
         raise ValueError(f"Só dá para marcar de {de} a {ate}.")
     anos = anos_feitos(r)
     if ano in anos:
@@ -167,12 +200,14 @@ def situacao(r: Optional[Recadastramento], hoje: Optional[date] = None, data_rgp
         return _aniversario(nasc, ano) if nasc else None
 
     anos = []
-    for ano in sorted({*range(inicio, max(hoje.year, inicio) + 1), *feitos}, reverse=True):
+    sozinhos, abertos = _anos_do_prazo(r, hoje, data_rgp), anos_abertos(r)
+    for ano in sorted({*sozinhos, *abertos, *feitos}, reverse=True):
         em, por = feitos.get(ano, ("", ""))
         prazo = prazo_de(ano)
         anos.append({
             "ano": ano, "feito": ano in feitos, "em": _iso(em).strftime(br) if _iso(em) else "", "por": por,
             "prazo": prazo.strftime(br) if prazo else "", "vencido": bool(prazo and prazo < hoje and ano not in feitos),
+            "dias": (prazo - hoje).days if prazo else None, "posto": ano in abertos and ano not in sozinhos and ano not in feitos,
         })
     pedido = None
     if r and r.pedido_em:

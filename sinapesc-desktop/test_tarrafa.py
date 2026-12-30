@@ -292,6 +292,38 @@ class RegraDoAniversario(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Não há recadastramento de 2024"):  # em lote, protege quem não tinha RGP
             rc.marcar(r, 2024, hoje=hoje, por="adm", data_rgp="24/04/2025", admin=True, lote=True)
 
+    def test_o_ano_novo_entra_sozinho_antes_do_prazo(self) -> None:
+        """Aniversário em 11/01: esperar o dia 1º deixaria só dez dias para avisar."""
+        feitos = {"rgp": "14/08/2025", "nasc": "11/01/1975", "feito_em": "2026-12-30"}
+        s = self.sit(date(2026, 12, 11), **feitos)
+        self.assertEqual((s["estado"], s["ano"], s["prazo"], s["dias"], [a["ano"] for a in s["anos"]]), ("realizado", 2027, "11/01/2027", 31, [2026]))
+        s = self.sit(date(2026, 12, 30), **feitos)
+        self.assertEqual((s["estado"], s["ano"], s["dias"]), ("pendente", 2027, 12))
+        self.assertEqual([(a["ano"], a["feito"], a["dias"], a["posto"]) for a in s["anos"]], [(2027, False, 12, False), (2026, True, -353, False)])
+        r = rc.Recadastramento(CPF, nascimento="11/01/1975", feito_em="2026-12-30")
+        rc.marcar(r, 2027, hoje=date(2026, 12, 30), por="op", data_rgp="14/08/2025")  # quem foi autorizado já pode marcar
+        self.assertEqual(rc.situacao(r, date(2026, 12, 30), "14/08/2025")["prazo"], "11/01/2028")
+
+    def test_por_um_ano_sem_marcar(self) -> None:
+        hoje, rgp = date(2026, 12, 29), "24/04/2025"
+        r = rc.Recadastramento(CPF, nascimento="15/11/1980", feito_em="2026-11-01", anos="2025:2025-11-01:a")
+        rc.abrir_ano(r, 2028, hoje=hoje, data_rgp=rgp)
+        rc.abrir_ano(r, 2024, hoje=hoje, data_rgp=rgp)
+        r = rc.row_to_recadastramento(r.to_row())
+        s = rc.situacao(r, hoje, rgp)
+        self.assertEqual([(a["ano"], a["feito"], a["posto"]) for a in s["anos"]], [(2028, False, True), (2026, True, False), (2025, True, False), (2024, False, True)])
+        self.assertEqual((s["estado"], s["ano"]), ("atrasado", 2024))
+        for repetido in (2024, 2025, 2026):
+            with self.assertRaisesRegex(ValueError, "já está na ficha"):
+                rc.abrir_ano(r, repetido, hoje=hoje, data_rgp=rgp)
+        rc.tirar_ano(r, 2024)
+        rc.marcar(r, 2028, hoje=hoje, por="op", data_rgp=rgp)  # posto pelo admin: quem foi autorizado marca
+        with self.assertRaises(ValueError):
+            rc.tirar_ano(r, 2028)
+        self.assertEqual(rc.situacao(r, hoje, rgp)["estado"], "realizado")
+        rc.desmarcar(r, 2028)
+        self.assertEqual(rc.situacao(r, hoje, rgp)["ano"], 2028)  # volta para «falta»
+
     def test_marcado_no_ano_errado(self) -> None:
         hoje = date(2026, 12, 29)
         r = rc.Recadastramento(CPF, nascimento="15/03/1980", feito_em="2026-06-10", feito_por="maria")
@@ -417,7 +449,7 @@ class RecadastramentoNaFicha(Base):
         self.assertIn(f"de {passado} já está marcado", self.eventos[-1][1]["error"])
         self.acao("marcar", ano=1900)
         self.assertIn("Só dá para marcar de 1950", self.eventos[-1][1]["error"])
-        self.assertEqual(G.aba("DEFESO", "Recadastramento")[0][9:], ["anosAnteriores", "pedidoAno"])
+        self.assertEqual(G.aba("DEFESO", "Recadastramento")[0][9:], ["anosAnteriores", "pedidoAno", "anosAbertos"])
         self.api.load_tarrafa_ficha(CPF)
         papel = tf.montar_html(self.ok(), org_full="S", secoes=["recadastramento"])
         self.assertTrue(f"Ano de {passado}" in papel and f"Ano de {este}" in papel)
@@ -430,6 +462,18 @@ class RecadastramentoNaFicha(Base):
         self.assertEqual((anos(), self.estado()["pedido"]), ({este: False, passado: False}, None))
         texto = json.dumps(G.aba("DEFESO", "DefesoAuditoria"), ensure_ascii=False)
         self.assertIn(f"marcou o recadastramento de {passado}", texto)
+
+    def test_so_o_admin_poe_ano_na_ficha(self) -> None:
+        futuro = date.today().year + 3
+        self.ok(self.acao("nascimento", nascimento="06/04/1980"))
+        self.ok(self.acao("abrir_ano", ano=futuro))
+        ano = self.estado()["anos"][0]
+        self.assertEqual((ano["ano"], ano["feito"], ano["posto"]), (futuro, False, True))
+        self.ok(self.acao("tirar_ano", ano=futuro))
+        self.assertNotIn(futuro, [a["ano"] for a in self.estado()["anos"]])
+        self.entrar_como(permissoes=["editar", "recadastrar"])
+        for a in ("abrir_ano", "tirar_ano"):
+            self.assertIn("Só o admin", self.acao(a, ano=futuro)["error"])
 
     def test_so_marca_quem_o_admin_autorizou(self) -> None:
         self.entrar_como()  # operador comum
@@ -641,7 +685,8 @@ class CacaAosErros(Base):
         self.entrar_como(permissoes=["editar", "recadastrar"])
         for outra in ("01/01/1980", "31/12/1980"):
             self.assertTrue(self.recad("nascimento", nascimento=outra)["ok"])
-            self.assertEqual(rc.situacao(self.api._recadastramento().por_cpf()[CPF])["estado"], "realizado")
+            anos = rc.situacao(self.api._recadastramento().por_cpf()[CPF])["anos"]
+            self.assertTrue(all(a["feito"] for a in anos if a["ano"] in ANOS), anos)  # em dezembro o ano que vem já pode estar na ficha
 
     def test_linha_repetida_le_e_grava_a_mesma(self) -> None:
         """Dois computadores incluindo o mesmo CPF ao mesmo tempo deixam duas linhas."""
