@@ -204,12 +204,37 @@ class Acesso(Base):
 class Textos(unittest.TestCase):
     def test_o_que_vem_no_programa_esta_inteiro(self) -> None:
         self.assertEqual(len({p["id"] for p in guia.GUIA}), len(guia.GUIA))
-        p = guia.GUIA[0]
-        self.assertEqual([a[-3:] for a in p["avisos"]], ["RFB", "MPA"])
-        limpo = guia.limpar(p)  # o admin salva sem mudar nada: nada se perde
-        for a, b in zip(p["partes"], limpo["partes"]):
-            self.assertEqual([x["texto"] for x in a.get("passos", []) + a.get("quadros", [])], [x["texto"] for x in b["passos"] + b["quadros"]])
-        self.assertEqual({k: limpo[k] for k in ("avisos", "dados", "justificativa", "fontes", "pronto")}, {k: p[k] for k in ("avisos", "dados", "justificativa", "fontes", "pronto")})
+        campos = ("nome", "resumo", "assunto", "avisos", "dados", "justificativa", "fontes", "pronto")
+        for p in guia.GUIA:
+            if not p["pronto"]:
+                continue
+            limpo = guia.limpar(p)  # o admin salva sem mudar nada: nada se perde
+            self.assertEqual({k: limpo[k] for k in campos}, {k: p[k] for k in campos}, p["id"])
+            self.assertEqual(len(p["partes"]), len(limpo["partes"]))
+            for a, b in zip(p["partes"], limpo["partes"]):
+                self.assertEqual(a["titulo"], b["titulo"])
+                for k in ("passos", "quadros"):
+                    self.assertEqual([(x["titulo"], x["texto"], len(x.get("links") or [])) for x in a.get(k) or []], [(x["titulo"], x["texto"], len(x.get("links") or [])) for x in b[k]], p["id"])
+                for k in ("documentos", "outros", "prazos"):
+                    self.assertEqual(list(a.get(k) or []), b[k], p["id"])
+            self.assertIn(p["assunto"], guia.ASSUNTOS)
+            self.assertLess(len(json.dumps(limpo, ensure_ascii=False)), 45_000)
+
+    def test_tem_todos_os_motivos_do_formulario_do_ministerio(self) -> None:
+        div = "Divergência Nome/Nome da "
+        lista = [div + "mãe/CPF/Sexo/Data de Nascimento/Data do 1º RGP/NIT", div + "Mãe/CPF/Sexo/Data de Nascimento com a base da RFB", "RGP suspenso pelo MPA", "RGP inexistente",
+                 "PIS bloqueado", "Notificado a restituir a parcela do requerimento", "Pescador com situação irregular", "Situação irregular com a RFB", "NIT Duplicado", "CPF Duplicado",
+                 "Posto fora da Área Limítrofe", "Parcela devolvida", "Recurso do Seguro-Desemprego do Pescador Artesanal", "Outro motivo não listado"]
+        prontos = [p for p in guia.GUIA if p["pronto"]]
+        self.assertEqual([p["avisos"][0] for p in prontos], lista)
+        for p in prontos:
+            tudo = json.dumps(p, ensure_ascii=False)
+            self.assertIn("{nome}", p["justificativa"])
+            self.assertTrue(any(x.get("texto_pronto") for parte in p["partes"] for x in parte.get("passos") or []), p["id"])
+            self.assertIn("gov.br", tudo)
+            if p["id"] != "divergencia":
+                self.assertEqual([x["titulo"] for x in p["partes"]], ["Por que acontece", "Como resolver", "Documentos do governo", "Se não resolver"])
+                self.assertIn(f"**{p['avisos'][0]}**", tudo)  # o passo do formulário diz o motivo certo
 
     def test_folha_impressa_nao_deixa_passar_codigo(self) -> None:
         p = guia.limpar({"nome": "<script>x</script>", "pronto": True, "partes": [{"quadros": [{"texto": "a **b** <img>\n- um\n| x | !y"}], "prazos": ["10 dias | ok"]}]})

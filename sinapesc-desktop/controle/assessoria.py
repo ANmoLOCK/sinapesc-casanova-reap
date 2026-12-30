@@ -11,8 +11,9 @@ import re
 import uuid
 from typing import Any, Dict, List
 
+from controle.assessoria_textos import PROBLEMAS
+
 ASSUNTOS = ("Dados pessoais", "Renda e emprego", "INSS", "Registro de pescador", "Pagamento")
-_MENSAGEM = "Divergência Nome/Nome da Mãe/CPF/Sexo/Data de Nascimento com base da "
 CPF_RECEITA = "https://www.gov.br/receitafederal/pt-br/assuntos/meu-cpf"
 CPF_ATUALIZAR = "https://www.gov.br/pt-br/servicos/atualizar-cadastro-de-pessoas-fisicas"
 CANAIS_MTE = ("https://www.gov.br/trabalho-e-emprego/pt-br/noticias-e-conteudo/2026/julho/"
@@ -27,16 +28,17 @@ def _novo(id_: str, nome: str, resumo: str, assunto: str, **resto: Any) -> Dict[
             "dados": [], "justificativa": "", "fontes": "", **resto}
 
 
-GUIA: List[Dict[str, Any]] = [
+_RESTO: List[Dict[str, Any]] = [
     _novo(
-        "divergencia", "Dados pessoais diferentes",
-        "Nome, nome da mãe, CPF, sexo ou data de nascimento não batem com a Receita ou com o Ministério da Pesca.", ASSUNTOS[0],
-        pronto=True, avisos=[_MENSAGEM + "RFB", _MENSAGEM + "MPA"],
+        "divergencia", "Dados diferentes na Receita (RFB)",
+        "Nome, nome da mãe, CPF, sexo ou data de nascimento não batem com a Receita Federal.", ASSUNTOS[0],
+        pronto=True, avisos=["Divergência Nome/Nome da Mãe/CPF/Sexo/Data de Nascimento com a base da RFB"],
         partes=[
             {"titulo": "Entenda o erro", "quadros": [
                 {"titulo": "O que quer dizer", "texto":
                     "O Ministério do Trabalho comparou o pedido com outro cadastro e um dado não bateu. O final da mensagem diz qual cadastro: "
-                    "**RFB** é a Receita Federal e **MPA** é o Ministério da Pesca.\n\n**O que costuma causar**\n"
+                    "**RFB** é a Receita Federal e **MPA** é o Ministério da Pesca. O sistema faz essa comparação sozinho, pelo CPF, antes de alguém ler o pedido: "
+                    "uma letra diferente já para tudo.\n\n**O que costuma causar**\n"
                     "- Nome de solteira em um cadastro e de casada no outro\n- Nome da mãe abreviado, sem um sobrenome ou sem acento\n"
                     "- Documento que não traz o nome da mãe\n- Data de nascimento ou sexo digitado errado"},
                 {"titulo": "Ache o dado errado antes de recorrer", "texto":
@@ -98,6 +100,8 @@ GUIA: List[Dict[str, Any]] = [
     _novo("outra-renda", "Outra fonte de renda", "O sistema achou renda que não é da pesca.", ASSUNTOS[1]),
     _novo("contribuicao", "Sem contribuição suficiente", "Faltam meses de INSS ou notas de venda do pescado.", ASSUNTOS[2]),
 ]
+# na ordem da lista do Ministério do Trabalho; no fim, os que ainda estão em preparo
+GUIA: List[Dict[str, Any]] = [PROBLEMAS[0], _RESTO[0], *PROBLEMAS[1:], *_RESTO[1:]]
 
 
 # ------------------------------------------------------------------ o que o admin escreve

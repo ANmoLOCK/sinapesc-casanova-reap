@@ -24,6 +24,7 @@ Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões
 
 ## Novidades da v2.1.0.29
 
+- **Assessoria de Recursos completa**: os 14 motivos da lista do Ministério do Trabalho, com o nome igual ao do formulário. Cada um explica por que acontece, como o governo chegou na notificação, o passo a passo, os documentos e em que site do governo tirar cada um, os prazos, o texto pronto do recurso e o que fazer se negarem
 - **Procurar atualização**, botão no rodapé de todas as telas: acha a versão nova na hora, sem sair e entrar. Se houver, mostra o que muda e atualiza dali mesmo; se não, avisa que já está na mais nova
 
 ## Novidades da v2.1.0.28
