@@ -301,6 +301,16 @@ class ConsultaRgpService:
         self.registrar_auditoria("consulta_rgp_salvar", f"Corrigiu o nome pelo documento: {antes} → {nome}")
         return True
 
+    def corrigir_telefone(self, cpf: str, telefone: str) -> bool:
+        """Grava só o telefone. False se não há cadastro ou já estava assim."""
+        reg = self.por_cpf(cpf)
+        if reg is None or reg.telefone == telefone:
+            return False
+        antes, reg.telefone = reg.telefone, telefone
+        self.atualizar_linha(reg, self._row_index(reg.id))
+        self.registrar_auditoria("consulta_rgp_salvar", f"Trocou o telefone de {reg.nome}: {antes or '(vazio)'} → {telefone}", person_id=reg.id, nome=reg.nome)
+        return True
+
     def excluir_historico(self, registro_id: str, item: str = "") -> tuple[RegistroConsultaRgp, int]:
         """Apaga o histórico do sócio, ou só a linha ``item`` ("data|ator|evento").
 

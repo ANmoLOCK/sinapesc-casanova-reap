@@ -16,7 +16,7 @@ import webbrowser
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from config import import_credentials_file, is_sheets_configured, load_config, save_config
 from controle.auditoria import combina_busca
@@ -774,7 +774,6 @@ class SinapescApi:
         from controle import tarrafa as tf
         from controle.cruzamento import chave_cpf
         from controle.recadastramento import situacao as situacao_recad
-        from controle.whatsapp import telefone_legivel
 
         alvo = chave_cpf(cpf)
         if not alvo:
@@ -826,7 +825,7 @@ class SinapescApi:
             "cpf": alvo,
             "cpf_formatado": format_cpf(alvo),
             "nome": display_nome(fontes[0].nome),
-            "telefone": telefone_legivel(primeiro("telefone", "telefone_reap")),
+            "telefone": self._telefone_do_pescador(pessoa, rgp, defeso),
             "municipio": primeiro("municipio"),
             "ano": ano,
             "person_id": getattr(pessoa, "id", ""),
@@ -846,6 +845,106 @@ class SinapescApi:
             "recadastramento": situacao_recad(partes.get("recad"), data_rgp=(partes.get("datas_rgp") or {}).get(alvo, "")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
         }
+
+    # ---- telefone do pescador: um só, em todos os módulos -------------------
+
+    @staticmethod
+    def _telefones_do_sindicato() -> set:
+        """Os atalhos de contato da declaração do Defeso: nunca são o número do pescador."""
+        from controle.whatsapp import normalizar_telefone
+
+        return {normalizar_telefone(t) for t in _normalize_atalhos_lista(load_config().get("defeso_atalhos_telefones"))} - {""}
+
+    def _telefone_do_pescador(self, pessoa: Any, rgp: Any, defeso: Any) -> str:
+        """REAP, Consulta RGP e Defeso, nesta ordem. Na declaração do Defeso pode estar o número do sindicato."""
+        from controle.whatsapp import normalizar_telefone, telefone_legivel
+
+        for x, campo in ((pessoa, "telefone"), (rgp, "telefone"), (defeso, "telefone_reap"), (defeso, "telefone")):
+            v = str(getattr(x, campo, "") or "").strip()
+            if v and not (campo == "telefone" and x is defeso and normalizar_telefone(v) in self._telefones_do_sindicato()):
+                return telefone_legivel(v)
+        return ""
+
+    def _espalhar_telefone(self, cpf: str, telefone: str, *, menos: str = "", velhos: Sequence[Any] = ()) -> Dict[str, List[str]]:
+        """Põe o número em cada módulo em que o pescador já tem cadastro. Não cadastra em nenhum.
+
+        menos: módulo que já foi gravado por quem chamou. velhos: números antigos já conhecidos.
+        """
+        from controle.whatsapp import normalizar_telefone, telefone_legivel
+
+        cpf, novo = only_digits(cpf), telefone_legivel(telefone)
+        antigos = {normalizar_telefone(t) for t in velhos}
+        feitos: List[str] = []
+        falhas: List[str] = []
+
+        def reap() -> bool:
+            svc = self._ensure_service(require_write=True)
+            p = svc.pessoa_por_cpf(cpf)
+            if p is None:
+                return False
+            antigos.add(normalizar_telefone(p.telefone))
+            if p.telefone == novo:
+                return False
+            svc.update_pessoa_telefone(p.id, novo)
+            return True
+
+        def rgp() -> bool:
+            svc = self._ensure_consulta_rgp(require_write=True)
+            reg = svc.por_cpf(cpf)
+            antigos.add(normalizar_telefone(reg.telefone if reg else ""))
+            return svc.corrigir_telefone(cpf, novo)
+
+        def defeso() -> bool:
+            svc = self._ensure_defeso(require_write=True)
+            ficha = svc.por_cpf(cpf)
+            antigos.add(normalizar_telefone(ficha.telefone_reap if ficha else ""))
+            dele = antigos - {""} - self._telefones_do_sindicato()
+            return svc.trocar_telefone(cpf, novo, lambda t: normalizar_telefone(t) in dele)
+
+        for nome, fazer in (("REAP", reap), ("Consulta RGP", rgp), ("Defeso Fácil", defeso)):  # o Defeso por último: precisa saber os antigos
+            if nome == menos:
+                continue
+            try:
+                if fazer():
+                    feitos.append(nome)
+            except Exception as exc:  # noqa: BLE001 — um módulo fora do ar não impede os outros
+                _log_erro_silencioso("telefone", exc)
+                falhas.append(nome)
+        return {"feitos": feitos, "falhas": falhas}
+
+    def _telefone_mudou(self, cpf: str, antes: Any, depois: Any, menos: str) -> None:
+        """Depois de gravar em um módulo: se o número é outro, leva para os demais e avisa a tela."""
+        from controle.whatsapp import normalizar_telefone
+
+        novo = normalizar_telefone(depois)
+        if not novo or novo == normalizar_telefone(antes):
+            return
+        r = self._espalhar_telefone(cpf, str(depois), menos=menos, velhos=[antes])
+        if r["feitos"] or r["falhas"]:
+            self._dispatch("telefone_trocado", {"ok": True, "data": {"cpf": only_digits(cpf), **r}})
+
+    def trocar_telefone(self, payload: Any = None) -> Dict[str, Any]:
+        """{cpf, telefone}: o pescador mudou de número. Troca em todos os módulos em que ele está."""
+        from controle.whatsapp import normalizar_telefone, telefone_legivel
+
+        data = self._payload_dict(payload)
+        cpf, tel = only_digits(str(data.get("cpf") or "")), str(data.get("telefone") or "")
+        try:
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+        except SheetsConfigError as exc:
+            return err(str(exc))
+        if len(cpf) != 11:
+            return err("CPF inválido.")
+        if not normalizar_telefone(tel):
+            return err("Número inválido. Use DDD + número, por exemplo (74) 99999-0000.")
+
+        def work():
+            r = self._espalhar_telefone(cpf, tel)
+            if r["falhas"] and not r["feitos"]:
+                raise ValueError(f"Não consegui gravar em: {', '.join(r['falhas'])}. Tente de novo em um minuto.")
+            return {"cpf": cpf, "telefone": telefone_legivel(tel), "pela_ficha": True, **r}
+
+        return self._run_async("telefone_trocado", work, "Trocando o número…")
 
     def load_tarrafa_ficha(self, cpf: str = "", atualizar: bool = False) -> Dict[str, Any]:
         def work():
@@ -880,17 +979,21 @@ class SinapescApi:
             raise ValueError("Só troca a data de nascimento quem o admin autorizar, em Usuários.")
 
     def recadastramento_lote(self, payload: Any = None) -> Dict[str, Any]:
-        """Vários de uma vez. acao: marcar | desmarcar | trocar (marcado no ano errado). Corrigir é só do admin."""
+        """Vários de uma vez. acao: marcar | desmarcar | trocar (marcado no ano errado) | abrir_ano | tirar_ano. Corrigir é só do admin.
+
+        anos: vários de uma vez, fora no «trocar». Uma pessoa pode trazer os seus próprios anos (para desfazer).
+        """
         from controle import recadastramento as rc
         from controle.cruzamento import chave_cpf
 
         try:
             data = self._payload_dict(payload)
             acao = str(data.get("acao") or "")
-            if acao not in ("marcar", "desmarcar", "trocar"):
+            if acao not in ("marcar", "desmarcar", "trocar", "abrir_ano", "tirar_ano"):
                 return err("Ação desconhecida.")
             ano = int(data.get("ano") or 0)
             para = int(data.get("para") or 0)
+            anos = sorted({int(a) for a in data.get("anos") or [ano]})
             if acao == "marcar":
                 self._require_perm(usuarios_mod.PERM_RECADASTRAR)
             else:
@@ -899,38 +1002,60 @@ class SinapescApi:
                     return err("Só o admin corrige. Na ficha, use «Pedir para desmarcar».")
             pessoas = {chave_cpf(x.get("cpf")): display_nome(str(x.get("nome") or "")) for x in data.get("pessoas") or []}
             pessoas.pop("", None)
+            so_dela = {chave_cpf(x.get("cpf")): sorted({int(a) for a in x["anos"]}) for x in data.get("pessoas") or [] if x.get("anos")}
         except (SheetsConfigError, ValueError, TypeError, AttributeError) as exc:
             return err(str(exc))
         if not pessoas:
             return err("Escolha pelo menos um pescador.")
-        if len(pessoas) > 1000:
-            return err("Escolha até 1000 de cada vez.")
+        if len(pessoas) > 3000 or len(anos) > 10:
+            return err("Escolha até 3000 pescadores e 10 anos de cada vez.")
 
         def work():
             datas = self._datas_rgp()
             hoje, por, admin = datetime.now().date(), self._admin_user, self._papel == usuarios_mod.PAPEL_ADMIN
 
+            feitos: Dict[str, List[int]] = {}
+
             def mudar(r: Any) -> None:
+                """Ano por ano: o que já estava certo não impede os outros. Nenhum mudou: recusa, com o motivo."""
+                motivos = []
+                for a in so_dela.get(r.cpf) or anos:
+                    try:
+                        mudar_ano(r, a)
+                        feitos.setdefault(r.cpf, []).append(a)
+                    except ValueError as exc:
+                        motivos.append(str(exc))
+                if r.cpf not in feitos:
+                    raise ValueError(" ".join(dict.fromkeys(motivos)))
+
+            def mudar_ano(r: Any, ano: int) -> None:
                 rgp = datas.get(r.cpf, "")
                 if acao == "desmarcar":
                     rc.desmarcar(r, ano)
+                    return
+                if acao == "tirar_ano":
+                    rc.tirar_ano(r, ano)
                     return
                 if rc.situacao(r, hoje)["estado"] == "sem_data":
                     raise ValueError("Sem data de nascimento.")
                 if acao == "marcar":
                     rc.marcar(r, ano, hoje=hoje, por=por, data_rgp=rgp, admin=admin, lote=True)
+                elif acao == "abrir_ano":
+                    rc.abrir_ano(r, ano, hoje=hoje, data_rgp=rgp)
                 else:
                     rc.trocar_ano(r, ano, para, hoje=hoje, por=por, data_rgp=rgp)
 
             mudados, recusados = self._recadastramento().alterar_varios(pessoas, mudar)
-            fez = {"marcar": f"marcou o recadastramento de {ano}", "desmarcar": f"desmarcou o recadastramento de {ano}",
+            quais = ", ".join(str(a) for a in sorted({a for lista in feitos.values() for a in lista}))
+            fez = {"marcar": f"marcou o recadastramento de {quais}", "desmarcar": f"desmarcou o recadastramento de {quais}",
+                   "abrir_ano": f"pôs na ficha, falta fazer, o ano de {quais}", "tirar_ano": f"tirou da ficha o ano de {quais}",
                    "trocar": f"trocou o recadastramento de {ano} para {para}"}[acao]
             nomes = [f"{r.nome} (CPF {format_cpf(c)})" for c, r in mudados.items()]
             for i in range(0, len(nomes), 200):  # cabe na célula
                 parte = nomes[i:i + 200]
                 self._auditar_modulo("defeso", "recadastramento", f"Em lote, {fez} de {len(parte)}: {'; '.join(parte)}")
             return {
-                "acao": acao, "ano": ano, "para": para,
+                "acao": acao, "ano": ano, "para": para, "anos": anos, "feitos": feitos,
                 "mudados": {c: rc.situacao(r, data_rgp=datas.get(c, "")) for c, r in mudados.items()},
                 "recusados": [{"cpf": c, "nome": pessoas[c], "motivo": m} for c, m in recusados.items()],
             }
@@ -1880,8 +2005,9 @@ class SinapescApi:
         def work():
             nonlocal nome, cpf, municipio, telefone
             svc = self._ensure_service(require_write=True)
-            pid = ""
+            pid, tel_antes = "", ""
             if person_id:
+                tel_antes = next((p.telefone for p in svc.get_all_pessoas() if p.id == person_id), "")
                 nome, cpf, municipio, telefone = svc.update_pessoa(
                     person_id, nome, cpf, municipio, telefone, antes=payload.get("antes"))
                 pid = person_id
@@ -1909,6 +2035,7 @@ class SinapescApi:
                         )
                 except Exception:
                     pass
+            self._telefone_mudou(cpf, tel_antes, telefone, "REAP")
             return pid
 
         return self._run_async("pessoa_saved", work, "Salvando…")
@@ -3054,6 +3181,8 @@ class SinapescApi:
         return self._run_async("defeso_lista", self._para_tela(work, atualizar), "Carregando Defeso Fácil…")
 
     def load_defeso_ficha(self, person_id: str = "", cpf: str = "", ficha_id: str = "") -> Dict[str, Any]:
+        from controle.whatsapp import telefone_legivel
+
         def work():
             reap = self._ensure_service()
             defeso = self._ensure_defeso()
@@ -3128,6 +3257,8 @@ class SinapescApi:
                     base["telefone_reap"] = p_tel
                 elif not str(base.get("telefone_reap") or "").strip():
                     base["telefone_reap"] = ""
+            if not str(base.get("telefone") or "").strip():  # a declaração já vem com o número; dá para trocar
+                base["telefone"] = telefone_legivel(base.get("telefone_reap"))
             base["entrada_confirmada"] = bool(
                 entrada_confirmada_flag(ficha) if ficha else False
             )
@@ -4599,6 +4730,7 @@ class SinapescApi:
                 person_id=reg.id,
                 nome=reg.nome,
             )
+            self._telefone_mudou(cpf, antes.telefone if antes else "", reg.telefone, "Consulta RGP")
             regs = svc.listar()
             return {
                 "registro": reg.to_dict(),
@@ -4619,6 +4751,7 @@ class SinapescApi:
             existing = None
             if not str(local.get("id") or "").strip():
                 existing = svc.por_cpf(normalize_cpf(local.get("cpf") or ""))
+                tel_antes = existing.telefone if existing else ""
                 senha = None
                 if "govbr_senha" in local:
                     senha = str(local.get("govbr_senha") or "")
@@ -4651,6 +4784,7 @@ class SinapescApi:
                     if "govbr_senha" not in local:
                         local["govbr_senha"] = existing.govbr_senha
                 # govbr_senha é coluna individual do registro (T)
+                tel_antes = existing.telefone if existing else ""
                 reg = svc.salvar(local)
             difs = mudancas_registro(existing, reg) if existing else ["cadastro novo"]
             svc.registrar_auditoria(
@@ -4659,6 +4793,7 @@ class SinapescApi:
                 person_id=reg.id,
                 nome=reg.nome,
             )
+            self._telefone_mudou(reg.cpf, tel_antes, reg.telefone, "Consulta RGP")
             regs = svc.listar()
             return {
                 "registro": reg.to_dict(),
@@ -6288,7 +6423,10 @@ class SinapescApi:
                 svc = self._ensure_service()
                 svc.actor = self._admin_user
                 if salvar:
+                    p = next((p for p in svc.get_all_pessoas() if p.id == person_id), None)
                     svc.update_pessoa_telefone(person_id, wa.telefone_legivel(telefone))
+                    if p is not None:
+                        self._telefone_mudou(p.cpf, p.telefone, telefone, "REAP")
                 svc._registrar_auditoria(
                     "whatsapp",
                     f"abriu WhatsApp para {nome or 'pescador'} ({wa.telefone_legivel(telefone)}) — {origem}",

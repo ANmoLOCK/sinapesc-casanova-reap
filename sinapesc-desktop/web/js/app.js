@@ -1684,6 +1684,7 @@
         <input id="m-mun" placeholder="Ex.: Casa Nova" value="${esc(ini?.municipio || "")}" />
         <label>Número (telefone)</label>
         <input id="m-tel" inputmode="tel" placeholder="Ex.: (74) 99999-0000" value="${esc(ini?.telefone || "")}" />
+        ${ini?.telefone ? '<p class="page-sub" style="margin:0">Já veio do cadastro. Se o pescador trocou de número, mude aqui: muda em todos os módulos.</p>' : ""}
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -4952,6 +4953,7 @@
             <label class="rgp-field-block">
               <span>Telefone</span>
               <input id="rgp-ed-tel" type="text" inputmode="tel" value="${esc(reg?.telefone || "")}" placeholder="(00) 00000-0000" />
+              ${reg?.telefone ? '<small class="rgp-form-hint">Se mudar, muda em todos os módulos.</small>' : ""}
             </label>
             <label class="rgp-field-block rgp-span-2">
               <span>Município</span>
@@ -5640,6 +5642,18 @@
     state.consultaRgpLoading = false;
   }
 
+  /** Na declaração entrou um número que não é o do cadastro nem o do sindicato: pode ser o número novo do pescador. */
+  async function perguntarNumeroNovo(d) {
+    const so = (t) => String(t || "").replace(/\D/g, "").replace(/^0+/, "").replace(/^55(?=\d{10,11}$)/, "");
+    const novo = so(d.telefone);
+    if (!state.podeEditar || novo.length < 10 || novo.length > 11 || novo === so(d.telefone_reap)) return;
+    if ((state.bootstrap?.defeso_atalhos_telefones || []).some((t) => so(t) === novo) || state.numeroSoDaFolha === d.id + novo) return;
+    if (await confirmModal("O pescador trocou de número?", `Na declaração está ${d.telefone}${d.telefone_reap ? `, mas no cadastro está ${d.telefone_reap}` : ""}.\n\nConfirmar põe o número da declaração em todos os módulos em que ele está. Cancelar deixa só na declaração.`)) {
+      const r = await api("trocar_telefone", JSON.stringify({ cpf: d.cpf, telefone: novo }));
+      if (r.ok === false) toast(r.error, 6000);
+    } else state.numeroSoDaFolha = d.id + novo;
+  }
+
   function wireEvents() {
     AppEvents.on("status", (p) => setStatus(p.msg));
     AppEvents.on("pessoas", (r) => {
@@ -5923,6 +5937,7 @@
         };
         if (state.screen === "defeso_ficha") fillDefesoForm(state.defesoFicha);
         api("load_defeso_lista");
+        perguntarNumeroNovo(r.data);
       } else {
         if (state.defesoBaseAntes) state.defesoBase = state.defesoBaseAntes; // não salvou: continua pendente
         toast(r.error);

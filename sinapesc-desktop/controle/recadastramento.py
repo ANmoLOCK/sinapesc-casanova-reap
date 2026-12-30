@@ -214,7 +214,7 @@ def situacao(r: Optional[Recadastramento], hoje: Optional[date] = None, data_rgp
         pedido = {"em": r.pedido_em, "por": r.pedido_por, "motivo": r.pedido_motivo, "ano": int(r.pedido_ano) if r.pedido_ano.isdigit() else hoje.year}
     base = {
         "nascimento": r.nascimento if r else "", "pedido": pedido, "anos": anos,
-        "inicio": inicio, "tem_rgp": bool(data_rgp), "ano": None,
+        "inicio": inicio, "tem_rgp": bool(data_rgp), "rgp_desde": _primeiro_do_rgp(r.nascimento if r else "", data_rgp), "ano": None,
         "prazo": "", "dias": None, "feito_em": "", "feito_por": "",
     }
     if nasc is None:

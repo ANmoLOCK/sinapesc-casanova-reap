@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional
 
 from controle.auditoria import mudancas
 from controle.defeso import (
@@ -239,6 +239,26 @@ class DefesoService:
         if difs:
             self._auditar(ficha, "defeso_editar", f"Alterou a ficha de {ficha.nome}: {'; '.join(difs)}")
         return ficha
+
+    def trocar_telefone(self, cpf: str, telefone: str, eh_dele: Callable[[str], bool]) -> bool:
+        """Telefone do REAP e, se for o do pescador, o da declaração. Na declaração pode estar o do sindicato: esse fica."""
+        ficha = self.por_cpf(cpf)
+        if not ficha:
+            return False
+        antes = replace(ficha)
+        ficha.telefone_reap = telefone
+        if eh_dele(ficha.telefone):
+            ficha.telefone = telefone
+        difs = mudancas(antes, ficha, CAMPOS_AUDITADOS)
+        if not difs:
+            return False
+        ficha.atualizado_em = now_stamp()
+        row_idx = self._row_index(ficha.id)
+        if row_idx < 0:
+            raise ValueError("Linha da ficha não encontrada.")
+        self.client.update_values(f"{DEFESO_TAB}!A{row_idx}", [ficha.to_row()])
+        self._auditar(ficha, "defeso_editar", f"Trocou o telefone de {ficha.nome}: {'; '.join(difs)}")
+        return True
 
     def corrigir_dados(self, ficha_id: str, *, nome: str = "", rg: str = "") -> FichaDefeso:
         """Grava só o que foi conferido com o documento."""

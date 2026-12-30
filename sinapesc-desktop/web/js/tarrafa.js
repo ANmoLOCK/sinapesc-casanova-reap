@@ -164,7 +164,7 @@
   function telaBusca() {
     window.sinapescSetPage(`
       <div class="tf-cab"><div><span class="page-title">Ficha</span>${ajuda()}<span class="page-meta">Tudo do pescador em uma tela só</span></div>
-        <button type="button" class="btn btn-ghost btn-sm" id="tf-atualizar">↻ Atualizar</button></div>
+        <div class="btn-row">${(window.sinapescPode || {}).recadastrar ? '<button type="button" class="btn btn-outline-dark btn-sm" id="tf-atalhos">⚙ Atalhos do recadastramento</button>' : ""}<button type="button" class="btn btn-ghost btn-sm" id="tf-atualizar">↻ Atualizar</button></div></div>
       <div class="tf-busca"><input type="search" id="tf-q" placeholder="Nome, CPF ou telefone" value="${esc(S.busca)}" />
         <select id="tf-filtro" aria-label="Filtrar">${Object.entries(FILTROS).map(([id, [rot, f]]) => `<option value="${id}" ${id === S.filtro ? "selected" : ""}>${rot}${id && S.carregada ? ` (${S.itens.filter(f).length})` : ""}</option>`).join("")}</select></div>
       ${window.sinapescIsAdmin() && S.filtro !== "pedidos" && S.itens.some(FILTROS.pedidos[1]) ? `<div class="tf-alerta">${S.itens.filter(FILTROS.pedidos[1]).length} pedido(s) para desmarcar recadastramento. <button type="button" class="tf-link" id="tf-ver-pedidos">Ver pedidos</button></div>` : ""}
@@ -175,6 +175,7 @@
     const q = document.querySelector("#tf-q");
     q.addEventListener("input", () => { S.busca = q.value; pintarBusca(); });
     document.querySelector("#tf-filtro").addEventListener("change", (e) => { S.filtro = e.target.value; S.sel.clear(); S.lote = null; telaBusca(); });
+    document.querySelector("#tf-atalhos")?.addEventListener("click", () => { S.atalhos = true; render(); });
     document.querySelector("#tf-ver-pedidos")?.addEventListener("click", () => { S.filtro = "pedidos"; S.busca = ""; telaBusca(); });
     document.querySelector("#tf-restos")?.addEventListener("click", () => window.SinapescExclusao.abrir(S.restos));
     q.addEventListener("keydown", (e) => {
@@ -296,6 +297,26 @@
     botao.disabled = true;
     const r = await api("recadastramento_tarrafa", JSON.stringify({ acao: "marcar", cpf, nome: x.nome, ano })).catch((e) => ({ ok: false, error: String(e) }));
     if (r && r.ok === false) { botao.disabled = false; toast(r.error, 6000); }
+  }
+
+  /** Perdeu o número: troca de uma vez em todo módulo em que o pescador está. */
+  function trocarNumero(f) {
+    const onde = [f.reap && "REAP", f.rgp && "Consulta RGP", f.defeso && "Defeso Fácil"].filter(Boolean);
+    const m = window.sinapescCreateModal(`<div class="modal-head">${f.telefone ? "Trocar o número" : "Pôr o número"}</div><div class="modal-body"><p style="margin:0 0 10px"><b>${esc(f.nome)}</b>${f.telefone ? ` · hoje ${esc(f.telefone)}` : ""}</p>
+      <label for="tf-novo">Número novo, com DDD</label><input id="tf-novo" inputmode="tel" maxlength="20" placeholder="(74) 99999-0000" /><p class="page-sub">Muda em: ${esc(onde.join(", ") || "todos os módulos")}.</p></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button><button type="button" class="btn btn-primary" id="tf-novo-ok">Trocar em todos</button></div>`);
+    const campo = m.querySelector("#tf-novo");
+    const ok = m.querySelector("#tf-novo-ok");
+    const enviar = async () => {
+      const d = campo.value.replace(/\D/g, "").replace(/^0+/, "").replace(/^55(?=\d{10,11}$)/, "");
+      if (d.length < 10 || d.length > 11) { toast("Digite o DDD e o número, por exemplo (74) 99999-0000."); campo.focus(); return; }
+      ok.disabled = true;
+      const r = await api("trocar_telefone", JSON.stringify({ cpf: f.cpf, telefone: d })).catch((e) => ({ ok: false, error: String(e) }));
+      if (r.ok === false) { ok.disabled = false; toast(r.error, 6000); } else m._close(true);
+    };
+    ok.addEventListener("click", enviar);
+    campo.addEventListener("keydown", (e) => { if (e.key === "Enter") enviar(); });
+    campo.focus();
   }
 
   /** O admin marca o ano que quiser. Devolve 0 se cancelar. */
@@ -455,7 +476,7 @@
     const iniciais = f.nome.split(" ").filter(Boolean);
     window.sinapescSetPage(`
       <div class="tf-topo">${f.foto ? `<button type="button" class="tf-foto" id="tf-foto" title="Ver a foto"><img src="${esc(f.foto)}" alt="Foto de ${esc(f.nome)}" /></button>` : `<div class="tf-av">${esc(((iniciais[0] || "?")[0] + (iniciais.length > 1 ? iniciais[iniciais.length - 1][0] : "")).toUpperCase())}</div>`}
-        <div class="tf-quem"><b>${esc(f.nome)}</b>${ajuda()}<small>${esc(["CPF " + f.cpf_formatado, f.telefone, f.municipio].filter(Boolean).join(" · "))}</small></div>
+        <div class="tf-quem"><b>${esc(f.nome)}</b>${ajuda()}<small>${esc(["CPF " + f.cpf_formatado, f.telefone || "sem telefone", f.municipio].filter(Boolean).join(" · "))}${(window.sinapescPode || {}).editar ? ` <button type="button" class="tf-link" id="tf-numero">${f.telefone ? "Trocar número" : "Pôr número"}</button>` : ""}</small></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-recarregar">↻ Atualizar</button>
         ${window.SinapescExclusao.rotulo() ? `<button type="button" class="btn btn-ghost btn-sm tf-excluir" id="tf-excluir">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
         <button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
@@ -463,6 +484,7 @@
       <div class="tf-abas" role="tablist"><button type="button" data-tf-aba="painel" class="${S.aba === "painel" ? "on" : ""}">Painel</button><button type="button" data-tf-aba="imprimir" class="${S.aba === "imprimir" ? "on" : ""}">Imprimir</button></div>
       <div id="tf-conteudo">${S.aba === "imprimir" ? imprimirHtml() : painel()}</div>`);
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
+    document.querySelector("#tf-numero")?.addEventListener("click", () => trocarNumero(f));
     document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true, true));
     document.querySelector("#tf-excluir")?.addEventListener("click", () => window.SinapescExclusao.abrir([{ cpf: f.cpf, nome: f.nome }]));
     document.querySelector("#tf-colher")?.addEventListener("click", () => window.SinapescAssinaturas.colher(f.cpf, f.nome));
@@ -514,8 +536,13 @@
     render();
   }
 
+  const telaAtalhos = () => window.SinapescRecadAtalhos.render({
+    itens: S.itens, carregada: S.carregada, ano: ANO, virada: VIRADA, admin: window.sinapescIsAdmin(), etiqueta, recadTexto,
+    voltar: () => { S.atalhos = false; render(); },
+  });
+
   function render() {
-    if (S.cpf) telaFicha(); else telaBusca();
+    if (S.cpf) telaFicha(); else if (S.atalhos) telaAtalhos(); else telaBusca();
   }
 
   function entrar(busca, filtro) {
@@ -523,6 +550,7 @@
     S.ficha = null;
     S.busca = busca || "";
     S.filtro = FILTROS[filtro] ? filtro : "";
+    S.atalhos = false;
     carregar();
   }
 
@@ -531,7 +559,7 @@
       S.carregando = false;
       if (!r.ok) { if (!(window.sinapescSessionExpired && window.sinapescSessionExpired(r.error))) toast(r.error, 6000); if (naTela() && !S.cpf) telaBusca(); return; }
       Object.assign(S, { itens: r.data.itens, restos: r.data.restos || [], ano: r.data.ano, falhas: r.data.falhas, carregada: true });
-      if (naTela() && !S.cpf) telaBusca();
+      if (naTela() && !S.cpf) render();
     });
     window.AppEvents.on("tarrafa_ficha", (r) => {
       if (!r.ok) {
@@ -554,8 +582,24 @@
       if (naTela() && S.cpf && S.ficha) telaFicha();
       else if (naTela() && !S.cpf) pintarBusca();
     });
+    window.AppEvents.on("telefone_trocado", (r) => {
+      if (!r.ok) { toast(r.error, 7000); return; }
+      const d = r.data;
+      if (d.feitos.length) toast(`Número trocado${d.pela_ficha ? "" : " também"} em: ${d.feitos.join(", ")}.`, 5000);
+      else if (d.pela_ficha && !d.falhas.length) toast("O número já era esse em todos os módulos.");
+      if (d.falhas.length) toast(`Não consegui trocar em: ${d.falhas.join(", ")}. Tente de novo pela Ficha.`, 9000);
+      const x = S.itens.find((i) => i.cpf === d.cpf);
+      if (x && d.telefone) x.telefone = d.telefone;
+      if (S.ficha && S.ficha.cpf === d.cpf) abrirFicha(S.cpf, true);
+      window.sinapescRecarregarListas(true); // os outros módulos leem o número novo
+    });
     window.AppEvents.on("tarrafa_lote", (r) => {
       S.salvandoLote = false;
+      if (S.atalhos && naTela() && !S.cpf) {
+        if (r.ok) Object.entries(r.data.mudados).forEach(([c, v]) => { const x = S.itens.find((i) => i.cpf === c); if (x) x.recad = v; });
+        window.SinapescRecadAtalhos.chegou(r);
+        return;
+      }
       if (r.ok) {
         const d = r.data;
         const cpfs = Object.keys(d.mudados);

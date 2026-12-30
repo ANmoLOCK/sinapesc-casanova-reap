@@ -14,6 +14,9 @@ Formato: mais recente primeiro.
 - **Assessoria de Recursos**, botão novo na tela inicial: o que fazer com cada notificação do seguro-defeso, com passo a passo, documentos, prazos, links e o texto pronto do recurso. O primeiro problema é a divergência de dados com a Receita Federal (RFB) e com o Ministério da Pesca (MPA). Os outros aparecem «Em preparo», e o admin escreve e corrige pela tela
 - Assessoria de Recursos: todos veem a lista, mas a solução só abre com acesso. Quem não tem pede ali mesmo, e o admin libera aquele problema por 15 ou 30 minutos, 1 ou 2 horas. Ao sair da solução ou acabar o tempo, é preciso pedir de novo
 - Usuários: permissão nova para abrir toda a Assessoria de Recursos sem pedir
+- **Atalhos do recadastramento**, na Ficha: escolhe os pescadores por situação, ano, município, mês do aniversário ou lista colada, desmarca quem não entra, e muda todos de uma vez, em vários anos. A lista mostra antes o que muda em cada um, e o admin desfaz com um clique
+- **Telefone do pescador**: trocou em um lugar, troca no REAP, na Consulta RGP e no Defeso. Na Ficha, «Trocar número». O telefone do sindicato, na declaração, não é mexido
+- Defeso: a declaração já abre com o telefone do pescador. Se for posto outro, o programa pergunta se é o número novo dele
 - Recadastramento: mostra quantos dias faltam em cada ano e no próximo prazo
 - Recadastramento: o ano novo entra sozinho 30 dias antes do prazo. Quem faz aniversário no começo de janeiro já aparece em dezembro, na ficha, nas listas e no número da tela inicial
 - Recadastramento: «+ Outro ano» põe o ano na ficha como «falta fazer». Só entra marcado se o admin escolher «Já foi feito»

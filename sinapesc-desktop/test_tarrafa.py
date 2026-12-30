@@ -348,6 +348,34 @@ ANOS = range(2025, date.today().year + 1)  # os testes valem em qualquer ano
 FALTA = ("pendente", "atrasado")
 
 
+class RecadastramentoVariosAnos(Base):
+    def lote(self, **kw) -> dict:
+        return self.ok(self.api.recadastramento_lote(json.dumps(kw)))
+
+    def anos(self, cpf: str) -> dict:
+        return {a["ano"]: a["feito"] for a in rc.situacao(self.api._recadastramento().por_cpf().get(cpf))["anos"]}
+
+    def test_marca_varios_anos_e_desfaz_so_o_que_mudou(self) -> None:
+        gente = [{"cpf": CPF, "nome": "José"}, {"cpf": OUTRO, "nome": "Ana"}, {"cpf": "39053344705", "nome": "Sem Data"}]
+        for x in gente[:2]:
+            self.ok(self.api.recadastramento_tarrafa(json.dumps({"acao": "nascimento", "nascimento": "15/06/1980", **x})))
+        self.ok(self.api.recadastramento_tarrafa(json.dumps({"acao": "marcar", "ano": 2025, **gente[0]})))
+        d = self.lote(acao="marcar", anos=[2025, 2026], pessoas=gente)
+        self.assertEqual(d["feitos"], {CPF: [2026], OUTRO: [2025, 2026]})
+        self.assertEqual([(x["cpf"], x["motivo"]) for x in d["recusados"]], [("39053344705", "Sem data de nascimento.")])
+        self.lote(acao="desmarcar", pessoas=[{"cpf": c, "nome": "x", "anos": a} for c, a in d["feitos"].items()])
+        self.assertEqual((self.anos(CPF)[2025], self.anos(CPF)[2026], self.anos(OUTRO)[2025]), (True, False, False))
+        futuro = date.today().year + 2
+        d = self.lote(acao="abrir_ano", anos=[futuro], pessoas=gente[:2])
+        self.assertIs(self.anos(OUTRO)[futuro], False)
+        self.lote(acao="tirar_ano", pessoas=[{"cpf": c, "nome": "x", "anos": a} for c, a in d["feitos"].items()])
+        self.assertNotIn(futuro, self.anos(OUTRO))
+        self.assertFalse(self.api.recadastramento_lote(json.dumps({"acao": "marcar", "anos": list(range(2000, 2020)), "pessoas": gente}))["ok"])
+        self.entrar_como(permissoes=["editar", "recadastrar"])
+        for a in ("abrir_ano", "tirar_ano", "desmarcar"):
+            self.assertFalse(self.api.recadastramento_lote(json.dumps({"acao": a, "ano": 2026, "pessoas": gente}))["ok"], a)
+
+
 class RecadastramentoEmLote(Base):
     def setUp(self) -> None:
         super().setUp()
@@ -395,6 +423,73 @@ class RecadastramentoEmLote(Base):
         self.api.logout()
         self.assertTrue(self.api.login("lia@x.org", "senha-forte1")["ok"])
         self.assertFalse(self.lote("marcar", 2026)["ok"])
+
+
+class TelefoneEmTodos(Base):
+    """Um número por pescador: trocou em um lugar, troca em todos em que ele já está."""
+    VELHO, NOVO = "(74) 99999-0000", "(74) 98888-1111"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "José Araújo da Silva", "cpf": CPF, "telefone": "74999990000"}))
+
+    def numeros(self) -> tuple:
+        from controle.whatsapp import telefone_legivel as t
+        p = self.api._ensure_service().pessoa_por_cpf(CPF)
+        f = self.api._ensure_defeso().por_cpf(CPF)
+        return t(p.telefone), t(self.api._ensure_consulta_rgp().por_cpf(CPF).telefone), t(f.telefone_reap), t(f.telefone)
+
+    def na_declaracao(self, tel: str) -> None:
+        f = self.api._ensure_defeso().por_cpf(CPF)
+        self.api._ensure_defeso().salvar({**f.to_dict(), "telefone": tel})
+
+    def test_pela_ficha_troca_em_todos(self) -> None:
+        self.na_declaracao("74 99999-0000")
+        self.assertEqual(self.numeros(), (self.VELHO,) * 4)
+        d = self.ok(self.api.trocar_telefone(json.dumps({"cpf": CPF, "telefone": "74988881111"})))
+        self.assertEqual((d["feitos"], d["falhas"]), (["REAP", "Consulta RGP", "Defeso Fácil"], []))
+        self.assertEqual(self.numeros(), (self.NOVO,) * 4)
+        self.assertEqual(self.ok(self.api.trocar_telefone({"cpf": CPF, "telefone": self.NOVO}))["feitos"], [])
+        self.api.load_tarrafa_ficha(CPF)
+        self.assertEqual(self.ok()["telefone"], self.NOVO)
+
+    def test_o_numero_do_sindicato_fica_na_declaracao_e_nao_vira_o_do_pescador(self) -> None:
+        self.assertTrue(self.api.set_defeso_atalhos_contato(["(74) 3536-1234"], [])["ok"])
+        self.na_declaracao("7435361234")
+        self.ok(self.api.trocar_telefone({"cpf": CPF, "telefone": self.NOVO}))
+        self.assertEqual(self.numeros(), (self.NOVO, self.NOVO, self.NOVO, "(74) 3536-1234"))
+        f = self.api._ensure_defeso().por_cpf(CPF)
+        self.assertEqual(self.api._telefone_do_pescador(None, None, f), self.NOVO)
+        f.telefone_reap = ""
+        self.assertEqual(self.api._telefone_do_pescador(None, None, f), "")
+
+    def test_editar_em_um_modulo_muda_nos_outros(self) -> None:
+        r = self.reg()
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({"id": r["id"], "nome": r["nome"], "cpf": CPF, "telefone": self.NOVO})))
+        self.assertEqual(self.numeros()[:3], (self.NOVO,) * 3)
+        p = self.api._ensure_service().pessoa_por_cpf(CPF)
+        self.ok(self.api.save_pessoa({"id": p.id, "nome": p.nome, "cpf": CPF, "municipio": "Casa Nova", "telefone": self.VELHO}))
+        self.assertEqual(self.numeros()[:3], (self.VELHO,) * 3)
+        # mexer em outra coisa, ou apagar o número, não mexe nos outros
+        self.ok(self.api.save_consulta_rgp_registro(json.dumps({"id": r["id"], "nome": r["nome"], "cpf": CPF, "telefone": ""})))
+        self.assertEqual(self.numeros()[0], self.VELHO)
+
+    def test_cadastrar_pela_ficha_com_numero_novo(self) -> None:
+        self.ok(self.api.cadastrar_consulta_rgp({"nome": "Ana Lima", "cpf": OUTRO, "telefone": self.VELHO}))
+        self.assertIsNone(self.api._ensure_service().pessoa_por_cpf(OUTRO))  # trocar número não cadastra em módulo nenhum
+        self.ok(self.api.save_pessoa({"nome": "Ana Lima", "cpf": OUTRO, "telefone": self.NOVO}))
+        from controle.whatsapp import telefone_legivel as t
+        self.assertEqual(t(self.api._ensure_consulta_rgp().por_cpf(OUTRO).telefone), self.NOVO)
+        self.api.load_defeso_ficha("", OUTRO, "")
+        self.assertEqual(self.ok()["telefone"], self.NOVO)  # a declaração já abre com ele
+
+    def test_numero_ruim_leitura_e_modulo_fora_do_ar(self) -> None:
+        self.assertIn("DDD", self.api.trocar_telefone({"cpf": CPF, "telefone": "99999"})["error"])
+        with mock.patch.object(type(self.api._ensure_consulta_rgp()), "corrigir_telefone", side_effect=OSError("fora")):
+            d = self.ok(self.api.trocar_telefone({"cpf": CPF, "telefone": self.NOVO}))
+        self.assertEqual((d["feitos"], d["falhas"]), (["REAP", "Defeso Fácil"], ["Consulta RGP"]))
+        self.entrar_como(papel="leitura")
+        self.assertFalse(self.api.trocar_telefone({"cpf": CPF, "telefone": self.VELHO})["ok"])
 
 
 class RecadastramentoNaFicha(Base):
