@@ -227,7 +227,8 @@ class SheetsService:
         self.client.ensure_tabs()
         dup = self.pessoa_por_cpf(cpf)
         if dup:
-            raise ValueError(f"CPF já cadastrado: {dup.nome}")
+            raise ValueError(f"CPF já cadastrado: {dup.nome}" + (
+                ". Está sem lote: escolha o lote «Sem lote» e clique em «Voltar»" if "".join(c for c in dup.cpf if c.isdigit()).zfill(11) in self.sem_lote()["reap"] else ""))
         nome = _format_nome(nome)
         cpf = _format_cpf(cpf)
         person_id = str(uuid.uuid4())
@@ -538,7 +539,8 @@ class SheetsService:
         nome, cpf, municipio, telefone = (final[k] for k in ("nome", "cpf", "municipio", "telefone"))
         dup = self.pessoa_por_cpf(cpf, except_id=person_id)
         if dup:
-            raise ValueError(f"CPF já cadastrado: {dup.nome}")
+            raise ValueError(f"CPF já cadastrado: {dup.nome}" + (
+                ". Está sem lote: escolha o lote «Sem lote» e clique em «Voltar»" if "".join(c for c in dup.cpf if c.isdigit()).zfill(11) in self.sem_lote()["reap"] else ""))
         nome = _format_nome(nome)
         cpf = _format_cpf(cpf)
         mun = str(municipio or "").strip()
@@ -971,6 +973,24 @@ class SheetsService:
 
     # ---- lotes (Config compartilhada) ------------------------------------
 
+    def sem_lote(self) -> Dict[str, set]:
+        """{"reap": CPFs, "rgp": CPFs} de quem foi tirado das listas principais."""
+        from controle.lotes import SEM_LOTE_TAB, marcados_sem_lote
+
+        self.client.ensure_tabs()
+        return marcados_sem_lote(self.client.get_values(f"{SEM_LOTE_TAB}!A2:F"))
+
+    def marcar_sem_lote(self, pessoas: Dict[str, str], modulos: List[str], *, fora: bool) -> None:
+        """pessoas: {cpf: nome}. Só acrescenta linha: duas pessoas mexendo juntas não se atrapalham."""
+        from controle.lotes import SEM_LOTE_TAB
+
+        ja = self.sem_lote()
+        em = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        linhas = [[cpf, m, "fora" if fora else "voltou", nome, em, self.actor]
+                  for m in modulos for cpf, nome in pessoas.items() if (cpf in ja[m]) != fora]
+        if linhas:
+            self.client.append_values(f"{SEM_LOTE_TAB}!A2", linhas)
+
     def lotes_config(self) -> Dict[str, object]:
         from controle.lotes import LOTE_DEFESO_PADRAO, LOTE_REAP_PADRAO, lotes_de_celula
 
@@ -1014,7 +1034,8 @@ class SheetsService:
                 tem_ano.add(r[1])
             if copiar_de is not None and a == int(copiar_de):
                 no_origem.add(r[1])
-        pessoas = self.get_all_pessoas()
+        fora = self.sem_lote()["reap"]  # quem saiu do sindicato não entra no lote novo
+        pessoas = [p for p in self.get_all_pessoas() if "".join(c for c in p.cpf if c.isdigit()).zfill(11) not in fora]
         if copiar_de is not None:
             pessoas = [p for p in pessoas if p.id in no_origem]
         now = _now_iso()

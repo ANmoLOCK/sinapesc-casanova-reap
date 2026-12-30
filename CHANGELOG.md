@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.30] — 2026-12-30 — Sem lote: quem saiu do sindicato
+
+**Tag:** [`v2.1.0.30`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.30)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.30/SinapescREAP-Windows-v2.1.0.30.zip
+
+- **Sem lote**, para quem saiu do sindicato: some das listas, dos números e dos lotes novos no Abrir REAP, na Consulta RGP e no Defeso Fácil, sem apagar nada. Dá para tirar de um lugar só ou dos três, um ou vários de uma vez, e também pela Ficha
+- Para ver quem está sem lote, escolha «Sem lote» na caixa de lotes (na Consulta RGP, em Filtros). «Voltar» devolve com tudo o que a pessoa já tinha
+- Defeso Fácil: corrigido o aviso «A ficha precisa ficar em pelo menos um lote», que não deixava tirar o pescador do único lote dele
+
+---
+
 ## [v2.1.0.29] — 2026-12-30 — Assessoria completa e botão de procurar atualização
 
 **Tag:** [`v2.1.0.29`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.29)  

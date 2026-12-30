@@ -60,6 +60,9 @@
     com_assinatura: ["Com assinatura do pescador", (x) => x.assinatura === true],
     pedidos: ["Pedidos para desmarcar", (x) => x.recad && x.recad.pedido],
   };
+  // quem saiu do sindicato não entra nas listas nem nos números do recadastramento; a busca continua achando
+  Object.entries(FILTROS).forEach(([id, f]) => { if (id) { const vale = f[1]; f[1] = (x) => !x.sem_lote && vale(x); } });
+  FILTROS.sem_lote = ["Sem lote: saiu do sindicato", (x) => x.sem_lote];
   const urgencia = (x) => (x.recad.estado === "atrasado" ? -x.recad.dias_atraso - 1 : x.recad.dias ?? 9999);
 
   // ---------------------------------------------------------------- busca
@@ -150,7 +153,7 @@
     S.achados = escolher ? achados : [];
     const linhas = achados.slice(0, MAX).map((x) => `${escolher ? `<div class="tf-res-linha"><input type="checkbox" class="tf-ck" data-tf-ck="${esc(x.cpf)}" ${S.sel.has(x.cpf) ? "checked" : ""} aria-label="Escolher ${esc(x.nome)}" />` : ""}
       <button type="button" class="tf-res" data-tf-cpf="${esc(x.cpf)}">
-        <span class="tf-res-info"><b>${esc(x.nome)}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
+        <span class="tf-res-info"><b>${esc(x.nome)}${x.sem_lote ? ' <span class="lote-chip">Sem lote</span>' : ""}</b><small>${esc([x.cpf_formatado, x.municipio, x.telefone || "sem telefone"].filter(Boolean).join(" · "))}</small></span>
         <span class="tf-tags">${ano && doAno(x, ano) ? etiqueta(doAno(x, ano).feito ? "ok" : "aviso", doAno(x, ano).feito ? `${ano}: feito` : `${ano}: falta`) : ""}${!ano && x.recad && x.recad.estado !== "sem_data" ? etiqueta(recadTexto(x.recad)[0], `Recadastramento: ${recadTexto(x.recad)[1]}`) : ""}${x.reap ? etiqueta(x.reap.em_dia ? "ok" : "aviso", x.reap.em_dia ? "REAP em dia" : "REAP pendente") : ""}${x.rgp ? etiqueta(clsRgp(x.rgp.situacao), `RGP: ${x.rgp.situacao}`) : ""}${x.defeso ? etiqueta(x.defeso.entrada ? "ok" : "neutro", x.defeso.entrada ? "Defeso: entrada feita" : "Defeso") : ""}${x.assinatura === false ? etiqueta("aviso", "sem assinatura") : ""}</span>
       </button>${podeMarcar ? `${x.recad.estado === "sem_data" ? '<span class="tf-sem-data">sem nascimento</span>' : `<button type="button" class="btn btn-outline-dark btn-sm" data-tf-marcar="${esc(x.cpf)}">✓ Marcar ${ano}</button>`}` : ""}${escolher ? "</div>" : ""}`).join("");
     return { html: `${escolher ? barraLote(achados) : S.filtro ? `<p class="page-sub">${achados.length} pescador(es)</p>` : ""}<div class="tf-lista">${linhas}</div>${achados.length > MAX ? `<p class="page-sub">Mostrando ${MAX} de ${achados.length}. Digite mais para filtrar.</p>` : ""}` };
@@ -404,7 +407,7 @@
       cartao({
         titulo: "Defeso Fácil", modulo: "defeso", falhou: falhou("Defeso Fácil"),
         tag: defeso ? etiqueta(defeso.entrada ? "ok" : "aviso", defeso.entrada ? "entrada feita" : "entrada pendente") : etiqueta("neutro", "sem ficha"),
-        corpo: defeso ? kv("Lote", defeso.lotes.join(", ")) + kv("Entrada no seguro", defeso.entrada ? "feita" : "pendente") : "<p>Ainda não tem ficha no Defeso.</p>",
+        corpo: defeso ? kv("Lote", defeso.lotes.join(", ") || "Sem lote") + kv("Entrada no seguro", defeso.entrada ? "feita" : "pendente") : "<p>Ainda não tem ficha no Defeso.</p>",
         editar: "",
       }),
       cartao({
@@ -445,7 +448,7 @@
       ${tem("rgp") ? `<h4>RGP</h4>${f.rgp ? tab([[["Data do RGP", f.rgp.data_rgp], ["Situação", f.rgp.situacao]], [["Número", f.rgp.codigo], ["Última consulta", dataBr(f.rgp.ultima_consulta)]]]) : "<p>Não cadastrado na Consulta RGP.</p>"}` : ""}
       ${tem("recadastramento") ? `<h4>Recadastramento</h4>${tab([recadPapel(f.recadastramento)])}` : ""}
       ${tem("reap") ? `<h4>REAP ${esc(f.ano)}</h4>${f.reap && f.reap.tem_ano ? `<table><tr>${f.reap.obrigatorios.map((m) => `<th>${esc(m)}</th>`).join("")}</tr><tr>${f.reap.obrigatorios.map((m) => `<td>${f.reap.meses[m] ? "feito" : "falta"}</td>`).join("")}</tr></table>` : "<p>Sem REAP neste ano.</p>"}` : ""}
-      ${tem("defeso") ? `<h4>Seguro-defeso</h4>${f.defeso ? tab([[["Lote", f.defeso.lotes.join(", ")], ["Entrada", f.defeso.entrada ? "feita" : "pendente"]], f.defeso.documentos.map((x) => [x.nome, x.ok ? "entregue" : "falta"])]) : "<p>Sem ficha no Defeso Fácil.</p>"}` : ""}
+      ${tem("defeso") ? `<h4>Seguro-defeso</h4>${f.defeso ? tab([[["Lote", f.defeso.lotes.join(", ") || "Sem lote"], ["Entrada", f.defeso.entrada ? "feita" : "pendente"]], f.defeso.documentos.map((x) => [x.nome, x.ok ? "entregue" : "falta"])]) : "<p>Sem ficha no Defeso Fácil.</p>"}` : ""}
       ${tem("informe") ? `<h4>Informe Mensal ${esc(f.ano)}</h4>${f.informe ? tab([[["Meses gerados", `${f.informe.gerados} de ${f.informe.total}`], ["Peso no ano", `${f.informe.kg} kg`]]]) : "<p>Nenhum mês gerado.</p>"}` : ""}
       ${tem("assinatura") || tem("rubrica") ? `<div class="tf-assina">${tem("rubrica") ? "<i>assinatura da presidente</i>" : ""}${pres ? `<b>${esc(pres)}</b>` : ""}<span>Presidente</span></div>` : ""}
       ${tem("pescador") ? `<div class="tf-assina">${f.assinatura ? `<img src="${esc(f.assinatura)}" alt="" />` : ""}<b>${esc(f.nome)}</b><span>Pescador(a)</span></div>` : ""}`;
@@ -474,17 +477,21 @@
       return;
     }
     const iniciais = f.nome.split(" ").filter(Boolean);
+    const fora = Object.keys(f.sem_lote).filter((m) => f.sem_lote[m]);
     window.sinapescSetPage(`
       <div class="tf-topo">${f.foto ? `<button type="button" class="tf-foto" id="tf-foto" title="Ver a foto"><img src="${esc(f.foto)}" alt="Foto de ${esc(f.nome)}" /></button>` : `<div class="tf-av">${esc(((iniciais[0] || "?")[0] + (iniciais.length > 1 ? iniciais[iniciais.length - 1][0] : "")).toUpperCase())}</div>`}
         <div class="tf-quem"><b>${esc(f.nome)}</b>${ajuda()}<small>${esc(["CPF " + f.cpf_formatado, f.telefone || "sem telefone", f.municipio].filter(Boolean).join(" · "))}${(window.sinapescPode || {}).editar ? ` <button type="button" class="tf-link" id="tf-numero">${f.telefone ? "Trocar número" : "Pôr número"}</button>` : ""}</small></div>
         <button type="button" class="btn btn-ghost btn-sm" id="tf-recarregar">↻ Atualizar</button>
+        ${(window.sinapescPode || {}).editar ? `<button type="button" class="btn btn-ghost btn-sm" id="tf-sem-lote" title="${fora.length ? "Volta para as listas" : "Saiu do sindicato? Tira das listas sem apagar nada"}">${fora.length ? "↩ Voltar para as listas" : "⊘ Deixar sem lote"}</button>` : ""}
         ${window.SinapescExclusao.rotulo() ? `<button type="button" class="btn btn-ghost btn-sm tf-excluir" id="tf-excluir">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
         <button type="button" class="btn btn-outline-dark btn-sm" id="tf-trocar">Trocar pescador</button></div>
+      ${fora.length ? `<div class="tf-alerta">Sem lote em ${esc(fora.map((m) => ({ reap: "Abrir REAP", rgp: "Consulta RGP", defeso: "Defeso Fácil" }[m])).join(", "))}: não aparece nas listas. Nada foi apagado.</div>` : ""}
       ${f.falhas.length ? `<div class="tf-alerta">Não consegui ler: ${esc(f.falhas.join(", "))}. Os outros dados estão certos.</div>` : ""}
       <div class="tf-abas" role="tablist"><button type="button" data-tf-aba="painel" class="${S.aba === "painel" ? "on" : ""}">Painel</button><button type="button" data-tf-aba="imprimir" class="${S.aba === "imprimir" ? "on" : ""}">Imprimir</button></div>
       <div id="tf-conteudo">${S.aba === "imprimir" ? imprimirHtml() : painel()}</div>`);
     document.querySelector("#tf-trocar").addEventListener("click", trocar);
     document.querySelector("#tf-numero")?.addEventListener("click", () => trocarNumero(f));
+    document.querySelector("#tf-sem-lote")?.addEventListener("click", () => window.SinapescSemLote.abrir([{ cpf: f.cpf, nome: f.nome }], fora.length ? { voltar: true, onde: fora } : {}));
     document.querySelector("#tf-recarregar").addEventListener("click", () => abrirFicha(S.cpf, true, true));
     document.querySelector("#tf-excluir")?.addEventListener("click", () => window.SinapescExclusao.abrir([{ cpf: f.cpf, nome: f.nome }]));
     document.querySelector("#tf-colher")?.addEventListener("click", () => window.SinapescAssinaturas.colher(f.cpf, f.nome));
@@ -537,7 +544,7 @@
   }
 
   const telaAtalhos = () => window.SinapescRecadAtalhos.render({
-    itens: S.itens, carregada: S.carregada, ano: ANO, virada: VIRADA, admin: window.sinapescIsAdmin(), etiqueta, recadTexto,
+    itens: S.itens.filter((x) => !x.sem_lote), carregada: S.carregada, ano: ANO, virada: VIRADA, admin: window.sinapescIsAdmin(), etiqueta, recadTexto,
     voltar: () => { S.atalhos = false; render(); },
   });
 
@@ -635,5 +642,11 @@
     if (S.cpf && cpfs.has(S.cpf)) { if (naTela()) abrirFicha(S.cpf, true); else S.ficha = null; }
   }
 
-  window.SinapescTarrafa = { assinou, render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "", sel: new Set(), lote: null }) };
+  function semLote({ cpfs, modulos, fora }) {
+    if (modulos.includes("reap")) S.itens.forEach((x) => { if (cpfs.includes(x.cpf)) x.sem_lote = fora; });
+    if (!naTela()) return;
+    if (cpfs.includes(S.cpf)) abrirFicha(S.cpf, true); else if (!S.cpf) render();
+  }
+
+  window.SinapescTarrafa = { assinou, semLote, render, entrar, excluidos, voltar: () => { if (S.cpf) abrirFicha(S.cpf, true); }, esquecer: () => Object.assign(S, { itens: [], restos: [], carregada: false, cpf: "", ficha: null, busca: "", filtro: "", sel: new Set(), lote: null }) };
 })();

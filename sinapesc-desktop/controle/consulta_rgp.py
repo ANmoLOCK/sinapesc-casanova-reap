@@ -311,6 +311,7 @@ class RegistroConsultaRgp:
     timeline: str = ""  # linhas "data|ator|evento" separadas por \n
     govbr_senha: str = ""  # senha Gov.br deste sócio (não compartilhada)
     data_rgp: str = ""  # quando foi registrado no RGP (dd/mm/aaaa)
+    sem_lote: bool = False  # saiu das listas principais; não é coluna daqui (controle/lotes.py)
 
     def to_row(self) -> List[str]:
         return [
@@ -453,6 +454,7 @@ def payload_to_registro(
 
 
 def resumo_kpis(registros: List[RegistroConsultaRgp]) -> Dict[str, Any]:
+    registros = [r for r in registros if not r.sem_lote]
     total = len(registros)
     ativos = 0
     analise = 0

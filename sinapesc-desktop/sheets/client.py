@@ -104,6 +104,7 @@ def normalize_sheet_id(value: str) -> str:
     return raw.strip()
 
 
+from controle.lotes import SEM_LOTE_HEADER, SEM_LOTE_TAB  # noqa: E402
 from controle.pedidos import PEDIDOS_HEADER, PEDIDOS_TAB  # noqa: E402
 
 PESSOAS_TAB = "Pessoas"
@@ -249,6 +250,7 @@ class GoogleSheetsClient:
             (USUARIOS_TAB, USUARIOS_HEADER),
             (EXCLUSOES_TAB, EXCLUSOES_HEADER),
             (PEDIDOS_TAB, PEDIDOS_HEADER),
+            (SEM_LOTE_TAB, SEM_LOTE_HEADER),
         )
         requests: List[dict] = []
         for title, _header in wanted:

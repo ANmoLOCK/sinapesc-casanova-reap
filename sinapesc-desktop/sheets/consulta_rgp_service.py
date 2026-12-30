@@ -53,6 +53,7 @@ class ConsultaRgpService:
         self.client = client
         self.actor: str = ""
         self._ready = False
+        self.sem_lote: Callable[[], set] = set  # CPFs fora da lista principal; o api.py liga à aba SemLote
         self.on_audit_falha: Optional[Callable[[BaseException], None]] = None
 
     @classmethod
@@ -160,10 +161,12 @@ class ConsultaRgpService:
     def listar(self) -> List[RegistroConsultaRgp]:
         self.ensure()
         rows = self.client.get_values(f"{CONSULTA_RGP_TAB}!{CONSULTA_RGP_DATA_RANGE}")
+        fora = self.sem_lote()
         out: List[RegistroConsultaRgp] = []
         for r in rows:
             reg = row_to_registro(r)
             if reg:
+                reg.sem_lote = normalize_cpf(reg.cpf).zfill(11) in fora
                 out.append(reg)
         return out
 
@@ -173,6 +176,7 @@ class ConsultaRgpService:
             raise ValueError("Índice de linha inválido.")
         self.ensure()
         self.client.update_values(f"{CONSULTA_RGP_TAB}!A{row_idx}", [reg.to_row()])
+        reg.sem_lote = normalize_cpf(reg.cpf).zfill(11) in self.sem_lote()
         return reg
 
     def gravar_consultas(self, itens: List[Dict]) -> int:
@@ -289,6 +293,7 @@ class ConsultaRgpService:
             self.client.update_values(f"{CONSULTA_RGP_TAB}!A{row_idx}", [reg.to_row()])
         else:
             self.client.append_values(f"{CONSULTA_RGP_TAB}!A2", [reg.to_row()])
+        reg.sem_lote = normalize_cpf(reg.cpf).zfill(11) in self.sem_lote()
         return reg
 
     def corrigir_nome(self, cpf: str, nome: str) -> bool:

@@ -53,11 +53,11 @@ class CruzamentoTest(unittest.TestCase):
         self.assertEqual(r["rgp"]["nao_consultados"], 1)
         self.assertNotIn("segredo", json.dumps(r))
 
-    def test_tres_leituras_por_clique_e_nenhuma_gravacao(self) -> None:
+    def test_uma_leitura_por_aba_no_clique_e_nenhuma_gravacao(self) -> None:
         for _ in range(2):
             self.leituras = 0
             self.api.sincronizar_cruzamento()
-            self.assertEqual(self.leituras, 3)
+            self.assertEqual(self.leituras, 4)  # REAP, Defeso, Consulta RGP e quem está sem lote (no programa, esta fica guardada)
         self.assertEqual(self.cli_rgp.appends + self.cli_reap.appends + self.cli_defeso.appends, [])
 
     def test_so_sincroniza_no_clique(self) -> None:

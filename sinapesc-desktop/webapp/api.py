@@ -221,7 +221,7 @@ def _data_url(jpeg: bytes) -> str:
 
 # o que as telas leem, para guardar de uma vez ao entrar (test_estabilidade confere se falta alguma)
 FAIXAS_DAS_TELAS = {
-    "reap": ("Pessoas!A2:F", "Reap!A2:P", "Config!A2:B", "Auditoria!A2:I",
+    "reap": ("Pessoas!A2:F", "Reap!A2:P", "Config!A2:B", "Auditoria!A2:I", "SemLote!A2:F",
              "InformeMensal!A2:Y", "InformePeixes!A2:B", "InformePrecos!A2:H"),
     "defeso": ("Defeso!A2:Z", "Recadastramento!A2:L", "EmitirDecAuditoria!A2:I"),
     "consulta_rgp": ("ConsultaRGP!A2:U", "Config!A2:B"),
@@ -760,7 +760,7 @@ class SinapescApi:
             itens = tf.montar_indice(
                 pessoas=partes.get("pessoas"), registros=partes.get("registros"),
                 fichas=partes.get("fichas"), recadastramentos=partes.get("recad"), datas_rgp=partes.get("datas_rgp"), ano=ano, obrigatorios=partes.get("calendario") or [],
-                assinaturas=self._quem_assinou() if self._ve_assinatura() else None,
+                assinaturas=self._quem_assinou() if self._ve_assinatura() else None, sem_lote=self._sem_lote()["reap"],
             )
             restos = []
             if self._papel == usuarios_mod.PAPEL_ADMIN and itens and not falhas:
@@ -774,6 +774,7 @@ class SinapescApi:
     def _ficha_tarrafa(self, cpf: str) -> Dict[str, Any]:
         from controle import tarrafa as tf
         from controle.cruzamento import chave_cpf
+        from controle.lotes import esta_sem_lote
         from controle.recadastramento import situacao as situacao_recad
 
         alvo = chave_cpf(cpf)
@@ -795,6 +796,7 @@ class SinapescApi:
             "datas_rgp": ("", "Consulta RGP", self._datas_rgp),
         })
         pessoa, rgp, defeso = partes.get("reap"), partes.get("rgp"), partes.get("defeso")
+        saiu = self._sem_lote()
         informe = None
         if pessoa is not None:
             extra, f2 = self._ler_partes({
@@ -845,6 +847,7 @@ class SinapescApi:
             "assinatura": self._assinatura_salva(alvo) if self._ve_assinatura() else None,
             "recadastramento": situacao_recad(partes.get("recad"), data_rgp=(partes.get("datas_rgp") or {}).get(alvo, "")) if "recad" in partes else None,
             "declaracoes": partes.get("declaracoes") or {"residencia": "", "filiacao": ""},
+            "sem_lote": {"reap": alvo in saiu["reap"], "rgp": alvo in saiu["rgp"], "defeso": defeso is not None and esta_sem_lote(defeso.lotes)},
         }
 
     # ---- telefone do pescador: um só, em todos os módulos -------------------
@@ -1434,7 +1437,7 @@ class SinapescApi:
             if not self._logged_in:
                 raise SheetsConfigError("Faça login.")
             registros = self._recadastramento().por_cpf()
-            cadastrados = self._cpfs_cadastrados(set(registros))
+            cadastrados = self._cpfs_cadastrados(set(registros)) - self._sem_lote()["reap"]
             return resumo_recadastramento((r for cpf, r in registros.items() if cpf in cadastrados), rgp=self._cadastro.get("rgp"))
 
         return self._run_async("inicio", self._para_tela(work, atualizar), "Conferindo os números…")
@@ -1570,7 +1573,10 @@ class SinapescApi:
         svc = self._ensure_service()
         cfg = svc.lotes_config()
         anos: Dict[int, int] = {}
+        fora = self._sem_lote()["reap"]
         for p in svc.get_all_pessoas_com_reap():
+            if only_digits(p.cpf).zfill(11) in fora:
+                continue
             for a in getattr(p, "anos", []) or []:
                 if a.ano:
                     anos[int(a.ano)] = anos.get(int(a.ano), 0) + 1
@@ -1707,11 +1713,7 @@ class SinapescApi:
             svc = self._ensure_service()
             svc.actor = self._admin_user
             if acao == "remover":
-                total = 0
-                for item in itens:
-                    fid = str(item.get("ficha_id") or "").strip()
-                    if fid:
-                        total += defeso.remover_do_lote(fid, lote)
+                total = defeso.remover_do_lote({str(i.get("ficha_id") or "").strip() for i in itens} - {""}, lote)
                 svc._registrar_auditoria("lote_defeso_remover", f"tirou {total} ficha(s) do {lote}")
                 return {"lote": lote, "acao": acao, "total": total, "lotes": self._lotes_payload()}
             ids: List[str] = []
@@ -1896,6 +1898,58 @@ class SinapescApi:
 
         return self._run_async("auditoria_modulo", work, "Carregando auditoria…")
 
+    def _sem_lote(self) -> Dict[str, set]:
+        """{"reap": CPFs, "rgp": CPFs} fora das listas principais. Do que está guardado, para não gastar pedido em cada gravação."""
+        try:
+            svc = self._ensure_service()
+            if cache_leitura.dentro_da_tela():
+                return svc.sem_lote()
+            with cache_leitura.para_tela():
+                return svc.sem_lote()
+        except Exception as exc:  # noqa: BLE001 — sem isto a lista aparece inteira, mas aparece
+            _log_erro_silencioso("sem lote", exc)
+            return {"reap": set(), "rgp": set()}
+
+    def mudar_sem_lote(self, payload: Any = None) -> Dict[str, Any]:
+        """Tira pescadores das listas principais (ou devolve), sem apagar nada.
+
+        payload: {pessoas: [{cpf, nome}], modulos: ["reap", "rgp", "defeso"], fora: true|false}
+        """
+        from controle.cruzamento import chave_cpf
+        from controle.lotes import MODULOS_SEM_LOTE
+
+        try:
+            data = self._payload_dict(payload)
+            self._require_perm(usuarios_mod.PERM_EDITAR)
+        except (ValueError, SheetsConfigError) as exc:
+            return err(str(exc))
+        fora = bool(data.get("fora"))
+        modulos = [m for m in MODULOS_SEM_LOTE if m in (data.get("modulos") or [])]
+        pessoas = {chave_cpf(x.get("cpf")): display_nome(str(x.get("nome") or "")) for x in data.get("pessoas") or [] if isinstance(x, dict)}
+        sem_cpf = "" in pessoas
+        pessoas.pop("", None)
+        if not modulos:
+            return err("Marque pelo menos um lugar.")
+        if not pessoas:
+            return err("Este cadastro está sem CPF válido. Corrija o CPF primeiro." if sem_cpf else "Escolha pelo menos um pescador.")
+
+        def work():
+            svc = self._ensure_service(require_write=True)
+            svc.actor = self._admin_user
+            if "defeso" in modulos:  # primeiro a outra planilha: se ela falhar, nada mudou no REAP
+                self._ensure_defeso(require_write=True).tirar_dos_lotes(pessoas, fora=fora)
+            svc.marcar_sem_lote(pessoas, [m for m in modulos if m != "defeso"], fora=fora)
+            onde = ", ".join(MODULOS_SEM_LOTE[m] for m in modulos)
+            nomes = [f"{n} (CPF {format_cpf(c)})" for c, n in pessoas.items()]
+            for i in range(0, len(nomes), 200):  # cabe na célula
+                parte = nomes[i:i + 200]
+                svc._registrar_auditoria("sem_lote" if fora else "sem_lote_voltou",
+                                         f"{'deixou sem lote' if fora else 'devolveu à lista'} em {onde}: {'; '.join(parte)}")
+            self._cadastro = {}  # os números da tela inicial são refeitos
+            return {"cpfs": list(pessoas), "modulos": modulos, "fora": fora, "lotes": self._lotes_payload()}
+
+        return self._run_async("sem_lote", work, "Mudando as listas…")
+
     def _ensure_consulta_rgp(self, *, require_write: bool = False) -> ConsultaRgpService:
         if not self._logged_in:
             raise SheetsConfigError("Faça login como administrador.")
@@ -1910,6 +1964,7 @@ class SinapescApi:
             self._admin_user if self._logged_in else str(cfg.get("admin_email") or "")
         )
         self._consulta_rgp_service.on_audit_falha = self._aviso_auditoria
+        self._consulta_rgp_service.sem_lote = lambda: self._sem_lote()["rgp"]
         return self._consulta_rgp_service
 
     def sincronizar_cruzamento(self) -> Dict[str, Any]:
@@ -1979,8 +2034,9 @@ class SinapescApi:
             ultimo = _ultimo_toggle_map(svc)
             pessoas = svc.get_all_pessoas_com_reap()
             # Só dados da planilha REAP — Defeso não altera o que aparece aqui
+            fora = self._sem_lote()["reap"]
             return [
-                pessoa_to_dict(p, ultimo_toggle=ultimo.get(p.id)) for p in pessoas
+                {**pessoa_to_dict(p, ultimo_toggle=ultimo.get(p.id)), "sem_lote": only_digits(p.cpf).zfill(11) in fora} for p in pessoas
             ]
 
         return self._run_async("pessoas", self._para_tela(work, atualizar), "Carregando sócios…")
@@ -2438,11 +2494,15 @@ class SinapescApi:
 
     # ---- pendências ------------------------------------------------------
 
+    def _sem_quem_saiu(self, pessoas: List[Any]) -> List[Any]:
+        fora = self._sem_lote()["reap"]
+        return [p for p in pessoas if only_digits(p.cpf).zfill(11) not in fora]
+
     def load_pendencias(self, ano: int, atualizar: bool = False) -> Dict[str, Any]:
         def work():
             svc = self._ensure_service()
             ultimo = _ultimo_toggle_map(svc)
-            pessoas = svc.get_all_pessoas_com_reap()
+            pessoas = self._sem_quem_saiu(svc.get_all_pessoas_com_reap())
             cal = svc.get_calendario(int(ano))
             pend, reg = classificar(pessoas, int(ano), cal)
             return {
@@ -2482,6 +2542,8 @@ class SinapescApi:
         def work():
             svc = self._ensure_service()
             pessoas = svc.get_all_pessoas_com_reap()
+            if modo != "individual":  # o comprovante de uma pessoa só sai mesmo sem lote
+                pessoas = self._sem_quem_saiu(pessoas)
             cal = svc.get_calendario(int(ano))
             pend, reg = classificar(pessoas, int(ano), cal)
             todos = itens_para_relatorio(pend, reg)
@@ -2620,9 +2682,12 @@ class SinapescApi:
             municipios: Dict[str, str] = {}
             nomes: Dict[str, str] = {}
             cpfs: List[str] = []
+            fichas = defeso.listar()
+            com_ficha = {only_digits(f.cpf) for f in fichas}
+            saiu = self._sem_lote()["reap"]
             for p in reap.get_all_pessoas():
                 cpf = only_digits(p.cpf)
-                if len(cpf) != 11:
+                if len(cpf) != 11 or (cpf in saiu and cpf not in com_ficha):
                     continue
                 cpfs.append(cpf)
                 nomes[cpf] = str(p.nome or "").strip()
@@ -2632,7 +2697,6 @@ class SinapescApi:
                     telefones[cpf] = tel
                 if mun:
                     municipios[cpf] = mun
-            fichas = defeso.listar()
             loc = str(fcfg.get("localidade") or "").strip()
             itens = itens_defeso_para_relatorio(
                 fichas,
@@ -3111,6 +3175,7 @@ class SinapescApi:
                 )
 
             rows = []
+            saiu = self._sem_lote()["reap"]
             for p in pessoas:
                 cpf = only_digits(p.cpf)
                 f = fichas.pop(cpf, None) if fichas else None
@@ -3148,6 +3213,8 @@ class SinapescApi:
                         "observacao": str(f.observacao or "").strip() if f else "",
                         "tem_observacao": bool(f and str(f.observacao or "").strip()),
                         "lotes": f.to_dict()["lotes_lista"] if f else [],
+                        # sem ficha, quem manda é o cadastro do REAP
+                        "sem_lote": not f.to_dict()["lotes_lista"] if f else cpf in saiu,
                     }
                 )
             # Não lista fichas órfãs (existem só no Defeso, sem CPF no REAP) —
@@ -4731,6 +4798,11 @@ class SinapescApi:
                 govbr_senha=senha,
                 data_rgp=str(local["data_rgp"]) if "data_rgp" in local else None,
             )
+            if antes and antes.sem_lote:  # cadastrar de novo é voltar para a lista
+                reap = self._ensure_service()
+                reap.actor = self._admin_user
+                reap.marcar_sem_lote({cpf: reg.nome}, ["rgp"], fora=False)
+                reg.sem_lote = False
             difs = mudancas_registro(antes, reg) if antes else []
             svc.registrar_auditoria(
                 "consulta_rgp_cadastro",
@@ -6476,7 +6548,7 @@ class SinapescApi:
         nome = format_nome((pessoa.nome if pessoa else "") or (ficha.nome if ficha else "") or str(data.get("nome") or ""))
         lote = str(data.get("lote") or "").strip()
         if not lote and ficha is not None:
-            lote = lotes_efetivos(ficha.lotes)[-1]
+            lote = (lotes_efetivos(ficha.lotes) or [""])[-1]
         parcelas = parse_parcelas(ficha.parcelas_recebidas) if ficha else []
         texto = wa.mensagem_entrada_defeso(nome=nome, lote=lote, parcelas=parcelas, contato=self._whatsapp_contato())
         return ok(
@@ -6507,7 +6579,7 @@ class SinapescApi:
             fichas = []
             for f in self._ensure_defeso().listar():
                 lotes_f = lotes_efetivos(f.lotes)
-                if lote and lote not in lotes_f:
+                if not lotes_f or (lote and lote not in lotes_f):
                     continue
                 p = por_id.get(f.person_id) or por_cpf.get(only_digits(f.cpf))
                 tel = (getattr(p, "telefone", "") if p else "") or ""

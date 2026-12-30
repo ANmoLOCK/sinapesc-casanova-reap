@@ -99,6 +99,7 @@
     cruzamento: {}, // última sincronização: em · reapLido/reap: CPFs · defeso: Map cpf → entrada · rgp: {itens, nao_consultados}
     reapFora: "", // lote de consulta: ativos | analise (estão no RGP e não no REAP)
     consultaRgpCruz: "",
+    consultaRgpLista: "", // "sem" = os que ficaram sem lote
     auditoriaModulo: {}, // defeso | emitir_dec → eventos
     defesoAgendaLote: "",
     whatsapp: null,
@@ -309,7 +310,7 @@
       if (ficha.person_id) state.expanded.add(ficha.person_id);
       goReap();
     } else if (modulo === "consulta_rgp") {
-      Object.assign(state, { consultaRgpSearch: ficha.cpf_formatado, consultaRgpFiltro: "", consultaRgpPeriodo: "", consultaRgpCruz: "", consultaRgpPage: 1, consultaRgpModTab: "consulta" });
+      Object.assign(state, { consultaRgpSearch: ficha.cpf_formatado, consultaRgpFiltro: "", consultaRgpPeriodo: "", consultaRgpCruz: "", consultaRgpLista: "", consultaRgpPage: 1, consultaRgpModTab: "consulta" });
       goConsultaRgp();
     } else if (modulo === "informe") {
       goInformeMensal();
@@ -901,6 +902,7 @@
     state.sincronizando = false;
     state.reapFora = "";
     state.consultaRgpCruz = "";
+    state.consultaRgpLista = "";
     state.reapLoteEscolhido = false;
     state.defesoLoteEscolhido = false;
     state.permissoes = [];
@@ -1403,11 +1405,21 @@
       const loc = state.adminLocalidade.trim().toLowerCase();
       list = list.filter((p) => String(p.municipio || "").trim().toLowerCase() === loc);
     }
-    if (state.reapLote) {
+    list = list.filter((p) => naLista(p.sem_lote, state.reapLote === "sem", state.search));
+    if (state.reapLote && state.reapLote !== "sem") {
       list = list.filter((p) => (p.anos || []).some((a) => String(a.ano) === String(state.reapLote)));
     }
     return sortedPessoas(list);
   }
+
+  /** «Sem lote» só aparece na lista própria, ou procurando pelo CPF inteiro. */
+  function naLista(semLote, vendoSemLote, busca) {
+    if (String(busca || "").replace(/\D/g, "").length === 11) return true;
+    return Boolean(semLote) === vendoSemLote;
+  }
+  const quantosNaLista = (itens, vendoSemLote) => (itens || []).filter((x) => Boolean(x.sem_lote) === vendoSemLote).length;
+  /** Opção «Sem lote (n)» das caixas de lote. */
+  const opcaoSemLote = (itens, escolhida) => `<option value="sem" ${escolhida ? "selected" : ""}>Sem lote (${quantosNaLista(itens, true)})</option>`;
 
   function sortedPessoas(list) {
     const copy = list.map((p, i) => ({ p, i: p._idx ?? i }));
@@ -1437,6 +1449,13 @@
     return copy.map((x) => x.p);
   }
 
+  /** Procurou e não achou, mas a pessoa está «sem lote»: diz onde ela está. */
+  function dicaSemLote(itens, busca) {
+    if (!String(busca || "").trim()) return "";
+    const n = (itens || []).filter((x) => x.sem_lote && combinaBusca(busca, { nome: x.nome, cpf: x.cpf_raw || x.cpf, telefone: x.telefone || x.telefone_reap })).length;
+    return n ? ` Há ${n} em «Sem lote» com esta busca.` : "";
+  }
+
   function renderAdminList() {
     const list = $("#admin-list");
     if (!list) return;
@@ -1445,15 +1464,17 @@
     const count = $("#admin-count");
     if (count) {
       if (!state.pessoas.length) count.textContent = "";
-      else if (pessoas.length === state.pessoas.length) count.textContent = `${state.pessoas.length} cadastrados`;
-      else count.textContent = `${pessoas.length} de ${state.pessoas.length}`;
+      else {
+        const todos = quantosNaLista(state.pessoas, state.reapLote === "sem");
+        count.textContent = pessoas.length === todos ? `${todos} ${state.reapLote === "sem" ? "sem lote" : "cadastrados"}` : `${pessoas.length} de ${todos}`;
+      }
     }
     if (!pessoas.length) {
       const emptyMsg = !state.pessoas.length
         ? "Nenhum sócio cadastrado."
         : (state.sortMode === "30d" || state.sortMode === "1y")
           ? "Nenhum sócio com alteração REAP neste período."
-          : "Nenhum sócio encontrado.";
+          : state.reapLote === "sem" ? "Ninguém sem lote com estes filtros." : `Nenhum sócio encontrado.${dicaSemLote(state.pessoas, state.search)}`;
       list.innerHTML = `<div class="empty-msg">${emptyMsg}</div>`;
       return;
     }
@@ -1462,6 +1483,11 @@
     list.innerHTML = pag.itens.map((p) => pessoaCardHtml(p, editable)).join("") + pag.html;
     pag.ligar(list, renderAdminList);
     bindPessoaCards(list, editable || state.podePedirExclusao || state.podeExcluirDireto);
+    list.querySelectorAll("[data-sem-lote]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const p = state.pessoas.find((x) => x.id === b.dataset.semLote);
+      if (p) window.SinapescSemLote.abrir([{ cpf: p.cpf_raw || p.cpf, nome: p.nome_display || p.nome }], { voltar: Boolean(p.sem_lote) });
+    }));
     list.querySelectorAll("[data-pedir-reap]").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
       const p = state.pessoas.find((x) => x.id === b.dataset.pedirReap);
@@ -1525,7 +1551,7 @@
         p.uf ? `UF: ${esc(p.uf)}` : "",
         p.telefone ? `Tel: ${esc(p.telefone)}` : "",
       ].filter(Boolean).join(" · ");
-      const anos = (p.anos || []).filter((a) => !state.reapLote || String(a.ano) === String(state.reapLote)).map((a) => `
+      const anos = (p.anos || []).filter((a) => !state.reapLote || state.reapLote === "sem" || String(a.ano) === String(state.reapLote)).map((a) => `
         <div class="year-label">Ano ${a.ano}</div>
         <div class="pills">${renderPills(p.id, a.ano, a.meses, editable)}</div>
       `).join("") || `<div class="empty-msg" style="padding:6px 0">Nenhum ano registrado.</div>`;
@@ -1540,7 +1566,7 @@
     const actions = `
       <button type="button" class="icon-btn" data-qr="${p.id}">▦ QR</button>
       ${state.podeSolicitar ? `<button type="button" class="icon-btn" data-pedir-reap="${p.id}">📨 Pedir REAP</button>` : ""}
-      ${canEdit ? `<button type="button" class="icon-btn" data-edit="${p.id}">✎ Editar</button>` : ""}
+      ${canEdit ? `<button type="button" class="icon-btn" data-edit="${p.id}">✎ Editar</button><button type="button" class="icon-btn" data-sem-lote="${p.id}" title="${p.sem_lote ? "Volta para as listas" : "Saiu do sindicato? Tira das listas sem apagar"}">${p.sem_lote ? "↩ Voltar" : "⊘ Tirar do lote"}</button>` : ""}
       ${window.SinapescExclusao.rotulo() ? `<button type="button" class="icon-btn danger" data-del="${p.id}">🗑 ${window.SinapescExclusao.rotulo()}</button>` : ""}
     `;
     return `
@@ -1548,7 +1574,7 @@
         <div class="card-head">
           <div class="avatar">${esc(p.iniciais)}</div>
           <div class="card-info" data-toggle="${p.id}">
-            <p class="card-name">${esc(p.nome_display)}${touchBadgeHtml(p)}${pedidoBadgeHtml("reap", p.id, p.cpf_raw || p.cpf)}</p>
+            <p class="card-name">${esc(p.nome_display)}${p.sem_lote ? ' <span class="lote-chip">Sem lote</span>' : ""}${touchBadgeHtml(p)}${pedidoBadgeHtml("reap", p.id, p.cpf_raw || p.cpf)}</p>
             <p class="card-cpf">CPF: ${esc(formatCpf(p.cpf_raw || p.cpf))}${p.municipio ? ` · ${esc(p.municipio)}` : ""}${p.telefone ? ` · ${esc(p.telefone)}` : ""}</p>
           </div>
           <div class="card-actions">
@@ -1927,7 +1953,7 @@
   function openConsultaAutomaticaModal(opts = {}) {
     const todos = !!opts.todos;
     const ids = opts.ids || Object.keys(state.consultaRgpSelectedIds || {}).filter((id) => state.consultaRgpSelectedIds[id]);
-    const n = todos ? (state.consultaRgpItens || []).length : ids.length;
+    const n = todos ? quantosNaLista(state.consultaRgpItens, false) : ids.length;
     if (!n) {
       toast("Selecione sócios na tabela ou use «Consultar todos».");
       return;
@@ -3144,7 +3170,8 @@
           </label>
           <button type="button" class="btn btn-outline-dark btn-sm" id="defeso-refresh">↻ Atualizar</button>
           <button type="button" class="btn btn-primary btn-sm" id="defeso-relatorio">Relatório HTML</button>
-          ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="defeso-por-lote">⇢ Colocar selecionados no lote</button>` : ""}
+          ${state.podeEditar ? `<button type="button" class="btn btn-outline-dark btn-sm" id="defeso-por-lote">⇢ Colocar selecionados no lote</button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="defeso-sem-lote" title="Para quem saiu do sindicato: sai das listas sem apagar nada"></button>` : ""}
         </div>
       </div>
       <div id="defeso-list"></div>
@@ -3152,6 +3179,10 @@
     bindDefesoMenu();
     paintDefesoLoteBar();
     $("#defeso-por-lote")?.addEventListener("click", openDefesoLoteModal);
+    $("#defeso-sem-lote")?.addEventListener("click", () => {
+      const itens = defesoSelecionados();
+      window.SinapescSemLote.abrir(itens.map((x) => ({ cpf: x.cpf, nome: x.nome_display || x.nome })), { voltar: defesoVaiVoltar(itens) });
+    });
     $("#defeso-search").addEventListener("input", (e) => {
       state.defesoSearch = e.target.value;
       paintDefesoLista();
@@ -3334,19 +3365,22 @@
     if (state.defesoSomenteParcelas) {
       itens = itens.filter((x) => x.tem_parcela);
     }
-    if (state.defesoLote) {
+    const vendoSem = state.defesoLote === "sem";
+    itens = itens.filter((x) => naLista(x.sem_lote, vendoSem, state.defesoSearch));
+    if (state.defesoLote && !vendoSem) {
       const alvo = state.defesoLote.toLowerCase();
       itens = itens.filter((x) => (x.lotes || []).some((l) => String(l).toLowerCase() === alvo));
     }
     itens = itens.filter((x) => combinaBusca(state.defesoSearch, {
       nome: x.nome, cpf: x.cpf, telefone: x.telefone_reap, extra: x.observacao,
     }));
-    if (count) count.textContent = `${itens.length} de ${(state.defesoItens || []).length}`;
+    if (count) count.textContent = `${itens.length} de ${quantosNaLista(state.defesoItens, vendoSem)}`;
+    pintarBotoesLoteDefeso();
     if (!itens.length) {
-      const vazioLote = state.defesoLote && (state.defesoItens || []).length
+      const vazioLote = vendoSem ? "Ninguém sem lote com estes filtros." : state.defesoLote && (state.defesoItens || []).length
         ? `Ninguém no ${esc(state.defesoLote)} com estes filtros. Para colocar pescadores neste lote, escolha «Todos os sócios», marque os nomes e clique em «Colocar selecionados no lote».`
         : "";
-      list.innerHTML = `<div class="empty-msg">${vazioLote || ((state.defesoItens || []).length ? "Nenhum resultado." : "Carregando ou sem sócios no REAP.")}</div>`;
+      list.innerHTML = `<div class="empty-msg">${vazioLote || ((state.defesoItens || []).length ? `Nenhum resultado.${dicaSemLote(state.defesoItens, state.defesoSearch)}` : "Carregando ou sem sócios no REAP.")}</div>`;
       return;
     }
     const pag = paginar("defeso", itens, [state.defesoLocalidade, state.defesoSomenteConfirmadas, state.defesoSomentePendentesEntrada, state.defesoSomenteParcelas, state.defesoLote, state.defesoSearch]);
@@ -3366,7 +3400,7 @@
       const marcado = !!state.defesoSelecionados[chave];
       const lotesLinha = (x.lotes || []).length
         ? `<p class="card-cpf card-lotes">Lotes: ${(x.lotes || []).map((l) => `<span class="lote-chip">${esc(l)}</span>`).join(" ")}</p>`
-        : `<p class="card-cpf card-lotes">Sem lote (ainda sem ficha)</p>`;
+        : `<p class="card-cpf card-lotes">${x.sem_lote ? '<span class="lote-chip">Sem lote</span>' : "Sem lote (ainda sem ficha)"}</p>`;
       return `
         <div class="card">
           <div class="card-head">
@@ -3401,13 +3435,11 @@
     list.querySelectorAll(".defeso-sel").forEach((cb) => cb.addEventListener("change", () => {
       if (cb.checked) state.defesoSelecionados[cb.dataset.sel] = true;
       else delete state.defesoSelecionados[cb.dataset.sel];
-      const n = Object.keys(state.defesoSelecionados).length;
-      const btn = $("#defeso-por-lote");
-      if (btn) btn.textContent = n ? `⇢ Colocar ${n} selecionado(s) no lote` : "⇢ Colocar selecionados no lote";
+      pintarBotoesLoteDefeso();
     }));
     list.querySelectorAll("[data-avisar-defeso]").forEach((b) => b.addEventListener("click", () => {
       const x = porChave(b.dataset.avisarDefeso);
-      if (x) avisarEntradaDefeso({ person_id: x.person_id, cpf: x.cpf, nome: x.nome_display || x.nome, lote: state.defesoLote || "" });
+      if (x) avisarEntradaDefeso({ person_id: x.person_id, cpf: x.cpf, nome: x.nome_display || x.nome, lote: state.defesoLote === "sem" ? "" : state.defesoLote || "" });
     }));
     list.querySelectorAll("[data-pedir-defeso]").forEach((b) => b.addEventListener("click", () => {
       const x = porChave(b.dataset.pedirDefeso);
@@ -3933,6 +3965,7 @@
         <select id="reap-lote-sel">
           ${opts}
           ${foraOpts}
+          ${opcaoSemLote(state.pessoas, !state.reapFora && state.reapLote === "sem")}
           <option value="" ${state.reapLote || state.reapFora ? "" : "selected"}>Todos os lotes</option>
         </select>
       </label>
@@ -3998,6 +4031,7 @@
       <label class="filter-wrap">Lote
         <select id="defeso-lote-sel">
           ${opts}
+          ${opcaoSemLote(state.defesoItens, state.defesoLote === "sem")}
           <option value="" ${state.defesoLote ? "" : "selected"}>Todos os sócios</option>
         </select>
       </label>
@@ -4042,13 +4076,23 @@
     });
   }
 
+  const defesoSelecionados = () => (state.defesoItens || []).filter((x) => state.defesoSelecionados[x.ficha_id || x.person_id || x.cpf]);
+  const defesoVaiVoltar = (itens) => (itens.length ? itens.every((x) => x.sem_lote) : state.defesoLote === "sem");
+  function pintarBotoesLoteDefeso() {
+    const n = Object.keys(state.defesoSelecionados).length;
+    const por = $("#defeso-por-lote");
+    if (por) por.textContent = n ? `⇢ Colocar ${n} selecionado(s) no lote` : "⇢ Colocar selecionados no lote";
+    const b = $("#defeso-sem-lote");
+    if (b) b.textContent = defesoVaiVoltar(defesoSelecionados()) ? "↩ Voltar selecionados" : "⊘ Deixar sem lote";
+  }
+
   function openDefesoLoteModal() {
     const chaves = Object.keys(state.defesoSelecionados);
     if (!chaves.length) {
       toast("Marque os pescadores na lista (caixinha à esquerda do nome).");
       return;
     }
-    const itens = (state.defesoItens || []).filter((x) => chaves.includes(x.ficha_id || x.person_id || x.cpf));
+    const itens = defesoSelecionados();
     const op = opcoesLote("defeso");
     const backdrop = createModal(`
       <div class="modal-head">Lote dos selecionados</div>
@@ -4061,6 +4105,7 @@
           <option value="adicionar">Colocar no lote</option>
           <option value="remover">Tirar do lote</option>
         </select>
+        <p class="lote-help">Quem for tirado do único lote que tem fica em «Sem lote».</p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline-dark" data-modal-close="">Cancelar</button>
@@ -4668,6 +4713,7 @@
     const filtro = state.consultaRgpFiltro || "";
     const periodo = state.consultaRgpPeriodo || "";
     return (state.consultaRgpItens || []).filter((r) => {
+      if (!naLista(r.sem_lote, state.consultaRgpLista === "sem", state.consultaRgpSearch)) return false;
       if (filtro && !situacaoMatchFiltro(r.situacao_rgp, filtro)) return false;
       if (periodo && !matchConsultaPeriodo(r, periodo)) return false;
       if (!matchCruzamento(r, state.consultaRgpCruz)) return false;
@@ -4719,7 +4765,7 @@
         <td class="rgp-check-col" data-stop="1">
           <input type="checkbox" class="rgp-row-check" data-id="${esc(r.id)}" ${state.consultaRgpSelectedIds[r.id] ? "checked" : ""} />
         </td>
-        <td class="rgp-td-nome">${cruzamentoTagsHtml(r)}${esc(r.nome_display || r.nome || "")}${r.observacao ? `<small title="${esc(r.observacao)}">${esc(r.observacao)}</small>` : ""}</td>
+        <td class="rgp-td-nome">${cruzamentoTagsHtml(r)}${r.sem_lote ? '<span class="lote-chip">Sem lote</span> ' : ""}${esc(r.nome_display || r.nome || "")}${r.observacao ? `<small title="${esc(r.observacao)}">${esc(r.observacao)}</small>` : ""}</td>
         <td>${esc(r.cpf_formatado || r.cpf || "")}</td>
         <td>${esc(r.telefone || "—")}</td>
         <td><span class="rgp-badge ${esc(r.badge_class || "")}">${esc(r.situacao_rgp || "Não consultado")}</span></td>
@@ -4866,6 +4912,7 @@
       { campo: "consultaRgpPeriodo", nome: "Última consulta", todos: "Todas", opcoes: RGP_CHIP_PERIODOS },
       { campo: "consultaRgpCruz", nome: "REAP e Defeso", todos: "Todos", aviso: semCruz ? "Clique em Sincronizar para usar estes." : "",
         opcoes: RGP_CRUZ_FILTROS.map((x) => ({ ...x, falta: !state.cruzamento[x.parte] })) },
+      { campo: "consultaRgpLista", nome: "Lista", todos: "Principal", opcoes: [{ id: "sem", label: `Sem lote (${quantosNaLista(state.consultaRgpItens, true)})` }] },
     ];
   }
 
@@ -5468,6 +5515,7 @@
               <div class="rgp-selecao" id="rgp-selecao" role="status" hidden>
                 <b></b>
                 <button type="button" class="rgp-btn" id="rgp-consulta-sel">Consultar</button>
+                ${state.podeEditar ? `<button type="button" class="rgp-btn" id="rgp-sem-lote" title="Para quem saiu do sindicato: sai da lista sem apagar nada">${state.consultaRgpLista === "sem" ? "Voltar para a lista" : "Deixar sem lote"}</button>` : ""}
                 <button type="button" class="rgp-btn" data-rgp-corrigir title="Editar nome, CPF, telefone, município, observação e senha Gov.br">${icone("editar")}Corrigir em lote</button>
                 ${window.SinapescExclusao.rotulo() ? `<button type="button" class="rgp-btn rgp-btn-danger" id="rgp-excluir-sel">${icone("lixeira")}${window.SinapescExclusao.rotulo()}</button>` : ""}
                 <button type="button" class="rgp-link" id="rgp-sel-clear">${icone("fechar")}Limpar seleção</button>
@@ -5537,6 +5585,11 @@
       const f = state.tarrafaFicha;
       if (f && !state.consultaRgpItens.some((x) => chaveCpf(x.cpf) === f.cpf)) cadastrarDaFicha();
       else openConsultaSocioModal();
+    });
+    $("#rgp-sem-lote")?.addEventListener("click", () => {
+      const ids = selectedConsultaIds();
+      const regs = state.consultaRgpItens.filter((r) => ids.includes(r.id));
+      window.SinapescSemLote.abrir(regs.map((r) => ({ cpf: r.cpf, nome: r.nome_display || r.nome })), { voltar: regs.every((r) => r.sem_lote) });
     });
     $("#rgp-excluir-sel")?.addEventListener("click", () => excluirConsultaRgpSelecionados());
     // Busca: atualiza só o tbody (não recria o input — bug «1 letra por vez»).
@@ -5911,6 +5964,7 @@
         }
         if (state.screen === "defeso") {
           refreshDefesoLocalidadeSelect();
+          if (state.defesoAba !== "notificacoes") paintDefesoLoteBar(); // o total de «Sem lote»
           paintDefesoLista();
         }
         if (r.data?.aviso) toast(r.data.aviso, 6000);
@@ -6272,6 +6326,16 @@
       if (nome) { state.consultaRgpLoaded = false; api("load_defeso_lista"); api("load_pessoas"); }
     };
     window.sinapescSetPage = setPage;
+    window.sinapescSemLoteMudou = ({ cpfs, modulos, fora, lotes }) => {
+      const quem = new Set(cpfs);
+      const marcar = (itens, cpf) => (itens || []).forEach((x) => { if (quem.has(chaveCpf(cpf(x)))) x.sem_lote = fora; });
+      if (modulos.includes("reap")) marcar(state.pessoas, (p) => p.cpf_raw || p.cpf);
+      state.defesoSelecionados = {};
+      state.consultaRgpSelectedIds = {};
+      aplicarLotes(lotes);
+      if (state.screen === "defeso") api("load_defeso_lista"); // os lotes de cada um vêm da planilha
+      if (modulos.includes("rgp") && state.consultaRgpLoaded) loadConsultaRgp(true); // com os números de cima
+    };
     window.sinapescSessionExpired = sessionExpired;
     window.sinapescCurrentScreen = () => state.screen;
     window.sinapescIsAdmin = () => state.papel === "admin";

@@ -113,8 +113,7 @@ class PedidosLotesTest(unittest.TestCase):
         self.assertEqual(lotes_efetivos(""), [LOTE_DEFESO_PADRAO])
         self.assertEqual(com_lote("", "2027"), "Defeso 2026, Defeso 2027")
         self.assertEqual(sem_lote("Defeso 2026, Defeso 2027", "defeso 2026"), "Defeso 2027")
-        with self.assertRaises(ValueError):
-            sem_lote("Defeso 2026", "Defeso 2026")
+        self.assertEqual(lotes_efetivos(sem_lote("Defeso 2026", "Defeso 2026")), [])  # pode ficar sem lote
 
         cli = PlanilhaMemoria()
         f1 = FichaDefeso(id="f1", nome="Ana", cpf="11144477735")

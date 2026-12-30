@@ -172,7 +172,7 @@ class RgpTest(unittest.TestCase):
         api, _ = nova_api(defeso)
         api._consulta_rgp_service = self.svc
         leituras = []
-        api._ensure_service = lambda **k: leituras.append("reap") or mock.Mock(get_all_pessoas=lambda: [])  # type: ignore[assignment]
+        api._ensure_service = lambda **k: mock.Mock(get_all_pessoas=lambda: leituras.append("reap") or [], sem_lote=lambda: {"reap": set(), "rgp": set()})  # type: ignore[assignment]
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(api_mod, "is_sheets_configured", return_value=True), \
                 mock.patch("controle.consulta_rgp_funcoes.exportar.pasta_export_consulta", return_value=Path(tmp)):

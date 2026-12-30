@@ -158,7 +158,7 @@
 
   function previewCountLocal(st, opts) {
     const itens = (st && st.consultaRgpItens) || [];
-    let list = itens.slice();
+    let list = itens.filter((r) => ["selecionados", "filtrados"].includes(opts.escopo) || !r.sem_lote);
     if (opts.escopo === "selecionados") {
       const idset = new Set(opts.ids || []);
       list = list.filter((r) => idset.has(r.id));
@@ -271,7 +271,7 @@
         <div class="rgp-rel-section">
           <div class="rgp-rel-label">Escopo</div>
           <div class="rgp-rel-radios">
-            <label><input type="radio" name="rgp-rel-escopo" value="todos" ${escopoInicial === "todos" ? "checked" : ""} /> Todos (${itens.length})</label>
+            <label><input type="radio" name="rgp-rel-escopo" value="todos" ${escopoInicial === "todos" ? "checked" : ""} /> Todos (${itens.filter((r) => !r.sem_lote).length})</label>
             <label><input type="radio" name="rgp-rel-escopo" value="selecionados" ${escopoInicial === "selecionados" ? "checked" : ""} ${selIds.length ? "" : "disabled"} /> Selecionados na tabela (${selIds.length})</label>
             <label><input type="radio" name="rgp-rel-escopo" value="filtrados" /> Lista filtrada da tela (${filtIds.length})</label>
           </div>

@@ -39,7 +39,7 @@ def listar_vencidos(
     dias: int = DIAS_PADRAO_VENCIDOS,
     agora: Optional[datetime] = None,
 ) -> List[Any]:
-    return [r for r in registros if registro_esta_vencido(r, dias=dias, agora=agora)]
+    return [r for r in registros if not getattr(r, "sem_lote", False) and registro_esta_vencido(r, dias=dias, agora=agora)]
 
 
 def ids_vencidos(

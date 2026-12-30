@@ -14,15 +14,25 @@ O lote do Defeso tem nome livre (padrão ``Defeso 2026``) e fica na coluna
 ``lotes`` da aba Defeso. Um pescador pode estar em vários lotes
 (ex.: ``Defeso 2026, Defeso 2027``), e assim dá para saber de que ano é cada
 entrada. Fichas antigas sem lote contam como ``Defeso 2026``.
+
+Sem lote
+--------
+Quem saiu do sindicato fica «sem lote»: some das listas principais, sem apagar nada, e pode voltar.
+No Defeso a marca fica na própria coluna, na frente dos lotes de antes (``Sem lote, Defeso 2026``).
+No REAP e na Consulta RGP fica na aba SemLote, uma linha por mudança: vale a última de cada CPF.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Sequence
+from typing import Any, Dict, Iterable, List, Sequence, Set
 
 LOTE_DEFESO_PADRAO = "Defeso 2026"
 LOTE_REAP_PADRAO = 2026
+SEM_LOTE = "Sem lote"
+SEM_LOTE_TAB = "SemLote"
+SEM_LOTE_HEADER = ["cpf", "modulo", "estado", "nome", "em", "por"]
+MODULOS_SEM_LOTE = {"reap": "Abrir REAP", "rgp": "Consulta RGP", "defeso": "Defeso Fácil"}
 
 
 def nome_lote_reap(ano: int | str) -> str:
@@ -62,8 +72,33 @@ def lotes_para_celula(lotes: Iterable[str]) -> str:
 
 
 def lotes_efetivos(valor: object) -> List[str]:
-    """Lotes da ficha; vazio = lote padrão (fichas antigas)."""
+    """Lotes da ficha; vazio = lote padrão (fichas antigas). Quem está «sem lote» não tem nenhum."""
+    if esta_sem_lote(valor):
+        return []
     return lotes_de_celula(valor) or [LOTE_DEFESO_PADRAO]
+
+
+def esta_sem_lote(valor: object) -> bool:
+    return SEM_LOTE.lower() in {x.lower() for x in lotes_de_celula(valor)}
+
+
+def tirar_de_todos(valor: object) -> str:
+    """Guarda atrás da marca os lotes de antes, para poder voltar."""
+    return valor if esta_sem_lote(valor) else lotes_para_celula([SEM_LOTE, *lotes_efetivos(valor)])  # type: ignore[return-value]
+
+
+def voltar_aos_lotes(valor: object) -> str:
+    return lotes_para_celula([x for x in lotes_de_celula(valor) if x.lower() != SEM_LOTE.lower()] or [LOTE_DEFESO_PADRAO])
+
+
+def marcados_sem_lote(linhas: Iterable[Sequence[Any]]) -> Dict[str, Set[str]]:
+    """{modulo: CPFs sem lote}, das linhas da aba SemLote."""
+    saida: Dict[str, Set[str]] = {"reap": set(), "rgp": set()}
+    for r in linhas:
+        cpf, modulo, estado = (str(c).strip() for c in [*r, "", "", ""][:3])
+        if cpf and modulo in saida:
+            (saida[modulo].add if estado == "fora" else saida[modulo].discard)(cpf.zfill(11))
+    return saida
 
 
 def com_lote(valor: object, lote: str) -> str:
@@ -78,7 +113,7 @@ def sem_lote(valor: object, lote: str) -> str:
     alvo = normalizar_nome_lote(lote).lower()
     restantes = [x for x in lotes_efetivos(valor) if x.lower() != alvo]
     if not restantes:
-        raise ValueError("A ficha precisa ficar em pelo menos um lote.")
+        return tirar_de_todos(valor)
     return lotes_para_celula(restantes)
 
 

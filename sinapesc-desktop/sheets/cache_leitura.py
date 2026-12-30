@@ -56,6 +56,10 @@ def _bloco() -> Optional[Bloco]:
     return getattr(_local, "bloco", None)
 
 
+def dentro_da_tela() -> bool:
+    return _bloco() is not None
+
+
 @contextmanager
 def para_tela(usar: bool = True, *, renovar: bool = False) -> Iterator[Bloco]:
     """``renovar`` (botão Atualizar): busca de novo cada planilha usada, uma vez só."""

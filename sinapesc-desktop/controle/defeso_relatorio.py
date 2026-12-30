@@ -519,6 +519,8 @@ def itens_defeso_para_relatorio(
         if fcfg["ficha"] == "sem" and f is not None:
             continue
         lotes_f = lotes_efetivos(f.lotes) if f else []
+        if f and not lotes_f:
+            continue  # sem lote: saiu das listas
         if fcfg["lote"] and fcfg["lote"].lower() not in {x.lower() for x in lotes_f}:
             continue
 

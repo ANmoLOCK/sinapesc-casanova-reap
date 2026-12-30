@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.29 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.29/SinapescREAP-Windows-v2.1.0.29.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.30 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.30/SinapescREAP-Windows-v2.1.0.30.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,12 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.30
+
+- **Sem lote**, para quem saiu do sindicato: some das listas, dos números e dos lotes novos no Abrir REAP, na Consulta RGP e no Defeso Fácil, sem apagar nada. Dá para tirar de um lugar só ou dos três, um ou vários de uma vez, e também pela Ficha
+- Para ver quem está sem lote, escolha «Sem lote» na caixa de lotes (na Consulta RGP, em Filtros). «Voltar» devolve com tudo o que a pessoa já tinha
+- Defeso Fácil: corrigido o aviso «A ficha precisa ficar em pelo menos um lote», que não deixava tirar o pescador do único lote dele
 
 ## Novidades da v2.1.0.29
 

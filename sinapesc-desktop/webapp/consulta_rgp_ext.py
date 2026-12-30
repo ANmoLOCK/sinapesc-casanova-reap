@@ -48,7 +48,7 @@ def _parse_ids(raw: Any) -> List[str]:
 
 def selecionar_alvos(regs: Sequence[Any], *, ids: List[str], todos: bool) -> List[Any]:
     if todos or not ids:
-        return list(regs)
+        return [r for r in regs if not getattr(r, "sem_lote", False)]
     idset = set(ids)
     return [r for r in regs if r.id in idset]
 
@@ -214,7 +214,7 @@ def exportar_payload(
     **extras: Any,
 ) -> Dict[str, Any]:
     """``extras``: telefone, observacao, ordenar, apresentacao e cruz (ver exportar_consulta_rgp)."""
-    regs = svc.listar()
+    regs = [r for r in svc.listar() if ids or not getattr(r, "sem_lote", False)]
     govbr = ""
     try:
         govbr = str(svc.get_govbr_senha() or "")

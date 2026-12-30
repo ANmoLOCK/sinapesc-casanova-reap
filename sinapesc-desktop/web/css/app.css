@@ -712,6 +712,12 @@ body { overflow: hidden; }
 #planilha-atualizar:disabled { opacity: .55; cursor: default; }
 .footer.sem-login :is(.footer-av, .footer-quem, .footer-conexao, .footer-planilha) { display: none; }
 
+/* ---- «Sem lote» (js/sem_lote.js) ---- */
+.sl-p { margin: 0 0 14px; line-height: 1.55; }
+.sl-onde { display: grid; gap: 8px; }
+.sl-onde label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 15px; cursor: pointer; }
+.sl-onde input { width: 17px; height: 17px; margin: 0; }
+
 /* ---- Aparência (Configurações) ---- */
 .temas { max-width: 720px; margin: 10px auto 14px; padding: 12px 14px; background: #fff; border: 1px solid var(--border); }
 .temas h2 { margin: 0; font-size: 15px; }

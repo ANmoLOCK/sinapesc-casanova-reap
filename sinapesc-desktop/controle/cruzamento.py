@@ -52,6 +52,8 @@ def resumo_rgp(registros: Iterable[Any]) -> Dict[str, Any]:
     itens: Dict[str, Dict[str, str]] = {}
     nao_consultados = 0
     for r in registros:
+        if getattr(r, "sem_lote", False):
+            continue
         sit = normalize_situacao(r.situacao_rgp)
         if sit == SITUACAO_NAO_CONSULTADO:
             nao_consultados += 1

@@ -11,7 +11,7 @@ import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from controle.cruzamento import chave_cpf
 from controle.defeso import entrada_confirmada_flag
@@ -70,6 +70,7 @@ def montar_indice(
     recadastramentos: Optional[Dict[str, Any]] = None,
     assinaturas: Optional[Iterable[str]] = None,
     datas_rgp: Optional[Dict[str, str]] = None,
+    sem_lote: Optional[Set[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Uma linha por CPF com o que cada módulo sabe. ``None`` = módulo não lido."""
     por: Dict[str, Dict[str, Any]] = {}
@@ -108,6 +109,7 @@ def montar_indice(
         x["defeso"] = {"entrada": entrada_confirmada_flag(f)}
     assinaram = set(assinaturas or ())
     for k, x in por.items():
+        x["sem_lote"] = k in (sem_lote or ())
         x["assinatura"] = k in assinaram if assinaturas is not None else None
         x["recad"] = situacao_recad(recadastramentos.get(k), data_rgp=(datas_rgp or {}).get(k, "")) if recadastramentos is not None else None
     return sorted(por.values(), key=lambda x: x["nome"].casefold())

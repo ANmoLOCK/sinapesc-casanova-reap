@@ -14,6 +14,7 @@ from controle.consulta_rgp import CONSULTA_RGP_TAB
 from controle.cruzamento import chave_cpf
 from controle.defeso import DEFESO_TAB
 from controle.informe_mensal import INFORME_TAB
+from controle.lotes import SEM_LOTE_TAB
 from controle.pedidos import PEDIDOS_TAB
 from controle.recadastramento import RECADASTRAMENTO_TAB
 
@@ -39,6 +40,7 @@ ABAS = (
     Aba("rgp", CONSULTA_RGP_TAB, "D", "Consulta RGP e histórico", cpf=3, registro=0, quem=2),
     Aba("reap", INFORME_TAB, "D", "Meses do Informe Mensal", cpf=2, pessoa=1, quem=3),
     Aba("reap", PEDIDOS_TAB, "E", "Pedidos da diretoria", cpf=4, pessoa=2, quem=3),
+    Aba("reap", SEM_LOTE_TAB, "D", "Marca de «sem lote»", cpf=0, quem=3),
     Aba("reap", "Reap", "C", "Anos do REAP", pessoa=1),
     Aba("reap", "Pessoas", "C", "Cadastro do REAP", cpf=2, pessoa=0, quem=1),
 )

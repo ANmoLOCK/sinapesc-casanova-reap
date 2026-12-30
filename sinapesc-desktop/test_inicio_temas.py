@@ -44,8 +44,8 @@ class Api(Base):
         G.chamadas.clear()
         self.assertTrue(self.api.load_inicio()["ok"])
         self.assertEqual(self.ok(), {"feitos": 0, "vencendo": 1})
-        self.assertLessEqual(len(G.chamadas), 4)  # a primeira vez confere também quem existe em cada módulo
-        for esperado in (0, 1):  # logo depois, nenhuma; passada a lembrança, uma
+        self.assertLessEqual(len(G.chamadas), 5)  # a primeira vez confere também quem existe em cada módulo
+        for esperado in (0, 2):  # logo depois, nenhuma; passada a lembrança, uma de cada planilha (recadastramento e sem lote)
             G.chamadas.clear()
             self.api.load_inicio()
             self.assertEqual(self.ok(), {"feitos": 0, "vencendo": 1})

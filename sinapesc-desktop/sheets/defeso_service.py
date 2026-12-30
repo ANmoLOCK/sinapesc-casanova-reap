@@ -399,23 +399,40 @@ class DefesoService:
                 self._auditar(f, "defeso_lote", f"Colocou {f.nome} no {nome}")
         return total
 
-    def remover_do_lote(self, ficha_id: str, lote: str) -> int:
-        from controle.lotes import sem_lote
-
-        ficha = self.por_id(ficha_id)
-        if not ficha:
-            raise ValueError("Ficha Defeso não encontrada.")
-        total = self._gravar_lotes({ficha.id: sem_lote(ficha.lotes, lote)})
-        self._auditar(ficha, "defeso_lote", f"Tirou {ficha.nome} do {lote}")
+    def _mudar_lotes(self, escolher: Callable[[FichaDefeso], bool], novo: Callable[[str], str], texto: str) -> int:
+        """Uma leitura e uma gravação, para quantos forem. ``texto``: a Auditoria, com {nome}."""
+        fichas = [f for f in self.listar() if escolher(f) and novo(f.lotes) != f.lotes]
+        total = self._gravar_lotes({f.id: novo(f.lotes) for f in fichas})
+        with self.auditoria.agrupar():
+            for f in fichas:
+                self._auditar(f, "defeso_lote", texto.format(nome=f.nome))
         return total
+
+    def remover_do_lote(self, ficha_ids: Iterable[str], lote: str) -> int:
+        """Quem só estava neste fica «sem lote»."""
+        from controle.lotes import lotes_efetivos, sem_lote
+
+        ids, alvo = set(ficha_ids), lote.lower()
+        return self._mudar_lotes(lambda f: f.id in ids and alvo in {x.lower() for x in lotes_efetivos(f.lotes)},
+                                 lambda v: sem_lote(v, lote), "Tirou {nome} do " + lote.replace("{", "").replace("}", ""))
+
+    def tirar_dos_lotes(self, cpfs: Iterable[str], *, fora: bool) -> int:
+        """Sai das listas principais, ou volta para os lotes em que estava."""
+        from controle.lotes import esta_sem_lote, tirar_de_todos, voltar_aos_lotes
+
+        alvo = set(cpfs)
+        return self._mudar_lotes(lambda f: only_digits(f.cpf).zfill(11) in alvo and esta_sem_lote(f.lotes) != fora,
+                                 tirar_de_todos if fora else voltar_aos_lotes, "Deixou {nome} sem lote" if fora else "Voltou {nome} aos lotes")
 
     def criar_lote(self, nome: str, *, copiar_de: str = "") -> Dict[str, object]:
         """Cria o lote novo. Com ``copiar_de``, todos daquele lote entram no novo."""
-        from controle.lotes import lotes_efetivos, normalizar_nome_lote
+        from controle.lotes import esta_sem_lote, lotes_efetivos, normalizar_nome_lote
 
         novo = normalizar_nome_lote(nome)
         if not novo:
             raise ValueError("Informe o nome do lote (ex.: Defeso 2027).")
+        if esta_sem_lote(novo):
+            raise ValueError("«Sem lote» é o nome da lista de quem saiu. Escolha outro.")
         origem = normalizar_nome_lote(copiar_de).lower()
         ids = []
         if origem:
