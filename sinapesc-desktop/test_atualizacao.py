@@ -170,5 +170,13 @@ class Arranque(unittest.TestCase):
         self.assertIsNone(at.miolo_ativo(self.base, versao_exe="2.1.0.5"))
 
 
+class BotaoProcurar(unittest.TestCase):
+    def test_botao_no_rodape_de_todas_as_telas(self) -> None:
+        web = Path(__file__).resolve().parent / "web"
+        html = (web / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="at-procurar"', html.split('<footer class="footer">')[1].split("</footer>")[0])
+        self.assertIn('botao()?.addEventListener("click", procurar)', (web / "js/atualizacao.js").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

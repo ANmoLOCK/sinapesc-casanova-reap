@@ -6,6 +6,15 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.29] — 2026-12-30 — Botão de procurar atualização
+
+**Tag:** [`v2.1.0.29`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.29)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.29/SinapescREAP-Windows-v2.1.0.29.zip
+
+- **Procurar atualização**, botão no rodapé de todas as telas: acha a versão nova na hora, sem sair e entrar. Se houver, mostra o que muda e atualiza dali mesmo; se não, avisa que já está na mais nova
+
+---
+
 ## [v2.1.0.28] — 2026-12-30 — Cidade e data já escritas na declaração
 
 **Tag:** [`v2.1.0.28`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.28)  

@@ -2,7 +2,7 @@
    Mostra a faixa ao abrir, baixa só o miolo (telas/regras) e reinicia. */
 (function () {
   "use strict";
-  const S = { info: null, baixando: false, verificado: false };
+  const S = { info: null, baixando: false, verificado: false, pedido: false };
 
   function api(metodo, arg) {
     if (!window.pywebview || !window.pywebview.api) return Promise.reject(new Error("API indisponível"));
@@ -35,8 +35,44 @@
     api("verificar_atualizacao").catch(() => {});
   }
 
+  const botao = () => document.querySelector("#at-procurar");
+
+  function pintaBotao() {
+    const b = botao();
+    if (!b) return;
+    b.disabled = S.pedido;
+    b.classList.toggle("tem", !!S.info && !S.pedido);
+    b.textContent = S.pedido ? "Procurando…" : S.info ? `Atualizar para a ${S.info.versao}` : "Procurar atualização";
+  }
+
+  /** Botão do rodapé, em qualquer tela. Procura de novo mesmo já tendo achado: pode ter saído outra mais nova. */
+  function procurar() {
+    if (S.pedido || S.baixando) return;
+    S.pedido = S.verificado = true;
+    pintaBotao();
+    api("verificar_atualizacao").then((r) => { if (r && r.ok === false) respondeu(r); }, (e) => respondeu({ ok: false, error: String(e) }));
+  }
+
+  function respondeu(r) {
+    const pedido = S.pedido;
+    const d = (r && r.data) || {};
+    const falhou = !r || !r.ok || d.ok === false;
+    S.pedido = false;
+    if (!falhou) S.info = d.suportado && d.tem_nova ? d : null;
+    pintaBotao();
+    if (S.info && !falhou) {
+      mostraAviso(S.info);
+      // quem pediu já vê o que muda; se abriu outra janela enquanto procurava, fica só a faixa
+      if (pedido && !S.info.precisa_exe_completo && !modalRoot()?.children.length) mostraNovidades();
+      return;
+    }
+    if (!pedido) return;
+    if (falhou) toast("Não consegui procurar a atualização. Confira a internet e tente de novo.", 6000);
+    else if (!d.suportado) toast("A atualização só funciona no programa instalado.", 5000);
+    else toast(`Você já está na versão mais nova${d.versao ? `: ${d.versao}` : ""}.`, 5000);
+  }
+
   function mostraAviso(info) {
-    S.info = info;
     if (info.precisa_exe_completo) {
       poeFaixa("", `<div><strong>Versão ${esc(info.versao)} disponível</strong>` +
         `<span>Esta atualização precisa do programa completo (uma vez só). Baixe e troque o programa.</span></div>` +
@@ -146,10 +182,8 @@
 
   function liguei() {
     if (!window.AppEvents) return;
-    window.AppEvents.on("atualizacao_info", (r) => {
-      if (!r.ok || !r.data || !r.data.suportado || !r.data.tem_nova) return;
-      mostraAviso(r.data);
-    });
+    window.AppEvents.on("atualizacao_info", respondeu);
+    botao()?.addEventListener("click", procurar);
     window.AppEvents.on("atualizacao_progresso", (r) => { if (r && r.data) pintaProgresso(r.data); });
     window.AppEvents.on("atualizacao_baixada", (r) => {
       if (!r.ok) { S.baixando = false; mostraErro(r.error || "Falha ao baixar a atualização."); return; }

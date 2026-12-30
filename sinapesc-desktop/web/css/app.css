@@ -702,6 +702,11 @@ body { overflow: hidden; }
 .footer-conexao i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .footer-conexao.fora { color: var(--rodape-fora, var(--danger)); }
 .footer-right { font-family: var(--font-display); font-weight: 700; color: var(--rodape-forte, var(--primary)); text-align: right; }
+.footer-right button { margin-left: 8px; padding: 3px 11px; border: 1px solid currentColor; border-radius: 99px; background: none; color: inherit; font: 600 13px/1.4 var(--font); cursor: pointer; }
+.footer-right button:hover { text-decoration: underline; }
+.footer-right button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.footer-right button:disabled { opacity: .65; cursor: default; text-decoration: none; }
+.footer-right button.tem { border-color: var(--success); background: var(--success); color: #fff; }
 .footer-planilha { color: inherit; font-size: 13px; }
 #planilha-atualizar { padding: 2px 4px; border: 0; background: none; color: inherit; font: 600 13px var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 #planilha-atualizar:disabled { opacity: .55; cursor: default; }
@@ -851,7 +856,7 @@ body { overflow: hidden; }
 /* avisos empilhados: antes um cobria o outro e o erro se confundia com o anterior */
 #toast-root {
   position: fixed;
-  bottom: 42px;
+  bottom: 70px;
   right: 14px;
   z-index: 1100;
   display: flex;

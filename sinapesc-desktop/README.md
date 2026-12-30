@@ -15,9 +15,9 @@ A interface padrão é **HTML/CSS** dentro da janela (WebView2), idêntica ao mo
 
 ## Versão
 
-**v2.1.0.28** — Cidade e data já escritas, com letra de mão, no fim das declarações. Assessoria de Recursos: o que fazer com cada notificação do seguro-defeso, com acesso liberado pelo admin. Prazo do recadastramento corrigido, e só marca quem o admin autorizar. Declaração do Defeso já assinada, por procuração. A leitura do documento sempre abre a conferência. Recadastramento pela data do RGP, com vários de uma vez. Captura da assinatura refeita e cadastro no REAP já preenchido pela Ficha. A data do RGP vem junto na consulta do MPA. Cadastro na Consulta RGP já preenchido pela Ficha. Coluna «Última alteração» na aba Pessoas. Planilhas guardadas no computador até fechar: os módulos abrem na hora. Botões e linhas inflam com o mouse em cima. Consulta RGP com tela nova e fila bem mais rápida. A declaração aparece na tela enquanto você preenche, no Defeso Fácil e no EmitirDec. Visual novo dentro das ferramentas. Controle da assinatura da presidente. Preço novo só vale daí em diante no Informe Mensal. Assinaturas dos pescadores. Folha nova da Declaração de Filiação, só em Arial. Abre direto do ZIP baixado e lê a identidade nova (CIN) com um leitor por inteligência artificial, dentro do computador.
+**v2.1.0.29** — Botão «Procurar atualização» em todas as telas. Cidade e data já escritas, com letra de mão, no fim das declarações. Assessoria de Recursos: o que fazer com cada notificação do seguro-defeso, com acesso liberado pelo admin. Prazo do recadastramento corrigido, e só marca quem o admin autorizar. Declaração do Defeso já assinada, por procuração. A leitura do documento sempre abre a conferência. Recadastramento pela data do RGP, com vários de uma vez. Captura da assinatura refeita e cadastro no REAP já preenchido pela Ficha. A data do RGP vem junto na consulta do MPA. Cadastro na Consulta RGP já preenchido pela Ficha. Coluna «Última alteração» na aba Pessoas. Planilhas guardadas no computador até fechar: os módulos abrem na hora. Botões e linhas inflam com o mouse em cima. Consulta RGP com tela nova e fila bem mais rápida. A declaração aparece na tela enquanto você preenche, no Defeso Fácil e no EmitirDec. Visual novo dentro das ferramentas. Controle da assinatura da presidente. Preço novo só vale daí em diante no Informe Mensal. Assinaturas dos pescadores. Folha nova da Declaração de Filiação, só em Arial. Abre direto do ZIP baixado e lê a identidade nova (CIN) com um leitor por inteligência artificial, dentro do computador.
 
-**Download:** [SinapescREAP-Windows-v2.1.0.28.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.28/SinapescREAP-Windows-v2.1.0.28.zip)
+**Download:** [SinapescREAP-Windows-v2.1.0.29.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.29/SinapescREAP-Windows-v2.1.0.29.zip)
 
 Versões anteriores: [CHANGELOG](../CHANGELOG.md) e [histórico](../docs/HISTORICO-VERSOES.md).
 
@@ -70,7 +70,7 @@ Conferir as peças de um `.exe` pronto, sem abrir janela: `SinapescREAP.exe --au
 
 **Publicar uma versão:** mude `APP_VERSION` em `ui/theme.py`, escreva a seção no `CHANGELOG.md` e envie para a `main`. O [workflow](../.github/workflows/build-windows-exe.yml) roda os testes, gera o EXE, cria a tag e publica o ZIP. Se um teste falhar, nada é publicado.
 
-**Download pronto:** [SinapescREAP-Windows-v2.1.0.28.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.28/SinapescREAP-Windows-v2.1.0.28.zip)
+**Download pronto:** [SinapescREAP-Windows-v2.1.0.29.zip](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.29/SinapescREAP-Windows-v2.1.0.29.zip)
 
 ## Estrutura
 
