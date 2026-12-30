@@ -43,6 +43,8 @@ PERM_EXCLUIR_DIRETO = "excluir_direto"
 PERM_SOLICITAR = "solicitar"
 # Marcar o recadastramento e mudar o nascimento. Só quem o admin autorizar; desmarcar continua só com ele.
 PERM_RECADASTRAR = "recadastrar"
+# Abre todo o guia da Assessoria de Recursos sem pedir. Sem ela, cada problema é pedido ao admin.
+PERM_ASSESSORIA = "assessoria"
 # Mostra o botão «?» com os termos técnicos. Não dá acesso a nada.
 PERM_TERMOS = "termos"
 PERMISSOES_TODAS = (
@@ -52,6 +54,7 @@ PERMISSOES_TODAS = (
     PERM_EXCLUIR_DIRETO,
     PERM_SOLICITAR,
     PERM_RECADASTRAR,
+    PERM_ASSESSORIA,
     PERM_TERMOS,
 )
 PERMISSOES_PADRAO = {

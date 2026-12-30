@@ -88,7 +88,7 @@ class Temas(unittest.TestCase):
         """Secretaria | Defeso Fácil; embaixo, Consulta & QR | Módulo Consulta. Quem usa todo dia já vai com a mão certa."""
         js = ler("js/inicio.js")
         partes = [(int(n or 0), i, t) for i, (t, n) in enumerate(re.findall(r'\{ titulo: "([^"]+)", (?:lugar: (\d), )?texto:', js))]
-        self.assertEqual([t for _, _, t in sorted(partes)], ["Secretaria", "Defeso Fácil", "Consulta & QR", "Módulo Consulta", "Administração"])
+        self.assertEqual([t for _, _, t in sorted(partes)], ["Secretaria", "Defeso Fácil", "Consulta & QR", "Módulo Consulta", "Administração", "Assessoria de Recursos"])
         self.assertIn("order: var(--lugar)", ler("temas/padrao.css"))
 
     def test_tema_so_mexe_na_aparencia(self) -> None:

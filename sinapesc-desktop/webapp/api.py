@@ -267,6 +267,8 @@ class SinapescApi:
         self._cadastro: Dict[str, Any] = {}  # CPFs de quem existe (tela inicial)
         self._massa: Dict[str, Any] = {}  # geração em andamento do Defeso em Massa
         self._liberacao_service: Any = None
+        self._assessoria_service: Any = None
+        self._guia_aberto: Dict[str, Any] = {}  # o problema que este usuário abriu com o tempo liberado
         self._assin: Dict[str, Any] = {}  # folhas assinadas abertas
         self._sambura: Dict[str, Any] = {}  # pilha aberta: folhas lidas e itens por guardar
         self._meses_pend: Dict[tuple, bool] = {}  # cliques de mês ainda não gravados
@@ -532,6 +534,7 @@ class SinapescApi:
         return ok(**self._sessao_payload())
 
     def logout(self) -> Dict[str, Any]:
+        self._fechar_guia()
         if self._meses_pend:
             self._terminar_meses()
         cache_leitura.limpar()  # outro usuário pode não ver os mesmos módulos
@@ -5814,9 +5817,14 @@ class SinapescApi:
         def fazer():
             if not self._pode_admin_usuarios:
                 return {"ativa": False, "pendentes": []}
-            svc = self._liberacao()
-            linhas = svc.linhas()
-            return {"ativa": True, "pendentes": [self._liberacao_dict(x) for x in svc.pendentes(linhas)]}
+            svc, guia = self._liberacao(), self._assessoria()
+            svc._garantir()
+            guia._garantir()
+            assinaturas, acessos = svc.client.get_varias([svc.faixa, guia.faixa])  # os dois avisos em uma leitura só
+            return {
+                "ativa": True, "pendentes": [self._liberacao_dict(x) for x in svc.pendentes(svc.em_linhas(assinaturas))],
+                "guia": [self._acesso_dict(x) for x in guia.pendentes(guia.em_linhas(acessos))],
+            }
 
         return self._tentar(fazer)
 
@@ -5871,6 +5879,224 @@ class SinapescApi:
             else:
                 raise ValueError("Ação desconhecida.")
             self._auditar_modulo("defeso", registro, feito)
+            return {}
+
+        return self._tentar(fazer)
+
+    # ---- Assessoria de Recursos: a lista é de todos; cada solução, só com acesso ---------------
+
+    def _assessoria(self) -> Any:
+        from sheets.assessoria_service import AssessoriaService
+
+        client = self._ensure_defeso().client
+        if self._assessoria_service is None or self._assessoria_service.client is not client:
+            self._assessoria_service = AssessoriaService(client)
+        return self._assessoria_service
+
+    def _guia_livre(self) -> bool:
+        """Admin, ou quem ele deixou abrir tudo, em Usuários."""
+        return bool(self._logged_in and (self._pode_admin_usuarios or usuarios_mod.PERM_ASSESSORIA in self._permissoes))
+
+    def _fechar_guia(self) -> None:
+        aberto, self._guia_aberto = self._guia_aberto, {}
+        if aberto:
+            try:
+                self._assessoria().sair(aberto["acesso"].id)
+            except Exception as exc:  # noqa: BLE001 — sem internet: neste computador já fechou, e o tempo vence sozinho
+                _log_erro_silencioso("assessoria", exc)
+
+    def _problema(self, id_: Any, textos: Any) -> Dict[str, Any]:
+        from controle import assessoria as guia
+
+        p = next((p for p in guia.juntar(textos) if p["id"] == str(id_ or "")), None)
+        if p is None:
+            raise ValueError("Este problema não está mais no guia.")
+        return p
+
+    @staticmethod
+    def _acesso_dict(x: Any) -> Dict[str, Any]:
+        from sheets.liberacao_service import hora_local
+
+        return {"id": x.id, "usuario": x.usuario, "problema": x.nome, "estado": x.estado, "por": x.por, "minutos": x.codigo,
+                "pedido_em": hora_local(x.criado_em), "vale_ate": hora_local(x.vale_ate)}
+
+    def assessoria_lista(self) -> Dict[str, Any]:
+        """Nome e resumo de cada problema. A solução nunca vai junto."""
+        def fazer():
+            from controle import assessoria as guia
+
+            self._revalidar_sessao()
+            svc = self._assessoria()
+            textos, acessos = svc.tudo()
+            livre, eu, itens = self._guia_livre(), self._admin_user, []
+            for p in guia.juntar(textos):
+                fila = None if livre else svc.pedido_de(acessos, eu, p["id"])
+                estado = "livre" if livre else "liberado" if svc.autorizacao(acessos, eu, p["id"]) else "pendente" if fila else ""
+                itens.append({**{k: p[k] for k in ("id", "nome", "resumo", "assunto", "pronto", "avisos")}, "estado": estado, "pedido": fila.id if fila else ""})
+            return {"itens": itens, "admin": bool(self._pode_admin_usuarios), "livre": livre,
+                    "assuntos": list(dict.fromkeys([*guia.ASSUNTOS, *(p["assunto"] for p in itens)]))}
+
+        return self._tentar(fazer)
+
+    def assessoria_abrir(self, id_: str = "") -> Dict[str, Any]:
+        """{negado: true} para quem não tem acesso. Abrir gasta a liberação: o tempo começa agora."""
+        def fazer():
+            self._revalidar_sessao()
+            svc = self._assessoria()
+            textos, acessos = svc.tudo()
+            p = self._problema(id_, textos)
+            if self._guia_livre():
+                if not p["pronto"] and not self._pode_admin_usuarios:
+                    raise ValueError("Este problema ainda está em preparo.")
+                return {"problema": p, "admin": bool(self._pode_admin_usuarios), "livre": True}
+            if not p["pronto"]:
+                raise ValueError("Este problema ainda está em preparo.")
+            permissao = svc.autorizacao(acessos, self._admin_user, p["id"])
+            if permissao is None:
+                fila = svc.pedido_de(acessos, self._admin_user, p["id"])
+                return {"negado": True, "id": p["id"], "nome": p["nome"], "pedido": fila.id if fila else ""}
+            self._fechar_guia()
+            x = svc.abrir(permissao)
+            self._guia_aberto = {"id": p["id"], "acesso": x}
+            self._auditar_modulo("defeso", "assessoria", f"Abriu «{p['nome']}» na Assessoria de Recursos por {x.codigo} minutos")
+            return {"problema": p, "admin": False, "livre": False, "acesso": x.id, "segundos": svc.falta(x)}
+
+        return self._tentar(fazer)
+
+    def assessoria_sair(self) -> Dict[str, Any]:
+        self._fechar_guia()
+        return ok()
+
+    def assessoria_pedir(self, id_: str = "") -> Dict[str, Any]:
+        def fazer():
+            self._revalidar_sessao()
+            svc = self._assessoria()
+            p = self._problema(id_, svc.tudo()[0])
+            if not p["pronto"]:
+                raise ValueError("Este problema ainda está em preparo.")
+            x = svc.pedir_acesso(self._admin_user, p["id"], p["nome"])
+            if x.estado == "pendente":
+                self._auditar_modulo("defeso", "assessoria", f"Pediu acesso a «{p['nome']}» na Assessoria de Recursos")
+            return {"id": x.id, "estado": x.estado}
+
+        return self._tentar(fazer)
+
+    def assessoria_ver(self, pedido: str = "") -> Dict[str, Any]:
+        """Quem espera, ou está lendo, pergunta de tempos em tempos: uma leitura só."""
+        def fazer():
+            if not self._logged_in:
+                raise ValueError("Faça login.")
+            return {"estado": self._assessoria().ver(str(pedido), self._admin_user)}
+
+        return self._tentar(fazer)
+
+    def assessoria_cancelar(self, pedido: str = "") -> Dict[str, Any]:
+        def fazer():
+            self._revalidar_sessao()
+            self._assessoria().cancelar(str(pedido), self._admin_user)
+            return {}
+
+        return self._tentar(fazer)
+
+    def assessoria_pescadores(self, busca: str = "") -> Dict[str, Any]:
+        """Para o texto pronto: até 8 sócios. Só para quem está com uma solução aberta e já vê o cadastro."""
+        def fazer():
+            from controle import relatorio_opcoes as rel_op
+
+            aberto = self._guia_aberto and self._assessoria().falta(self._guia_aberto["acesso"])
+            if not (self._guia_livre() or aberto) or not self._pode_modulo("reap"):
+                return {"itens": []}
+            if len(str(busca or "").strip()) < 3:
+                return {"itens": []}
+            with cache_leitura.para_tela():
+                todos = self._ensure_service().get_all_pessoas()
+            achados = [p for p in todos if rel_op.combina_busca(busca, nome=p.nome, cpf=p.cpf)]
+            return {"itens": [{"nome": p.nome, "cpf": format_cpf(p.cpf)} for p in achados[:8]]}
+
+        return self._tentar(fazer)
+
+    def assessoria_imprimir(self, id_: str = "") -> Dict[str, Any]:
+        """O papel não vence: imprime só quem vê o guia sem prazo."""
+        def fazer():
+            from controle import assessoria as guia
+            from controle.relatorio import pasta_relatorios
+
+            self._revalidar_sessao()
+            if not self._guia_livre():
+                raise ValueError("Só imprime quem o admin deixou abrir todo o guia.")
+            p = self._problema(id_, self._assessoria().tudo()[0])
+            destino = pasta_relatorios() / f"assessoria-{datetime.now():%Y%m%d_%H%M%S}.html"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(guia.folha(p, ORG_FULL), encoding="utf-8")
+            _abrir_no_navegador(destino)
+            return {"path": str(destino)}
+
+        return self._tentar(fazer)
+
+    def assessoria_guardar(self, payload: Any = None) -> Dict[str, Any]:
+        """O problema inteiro, como o admin escreveu. Sem id, é um novo. {id, apagar: true} tira o que ele criou."""
+        data = _js_payload_to_dict(payload)
+
+        def fazer():
+            from controle import assessoria as guia
+
+            self._require_admin_usuarios()
+            svc, id_, visto = self._assessoria(), str(data.get("id") or ""), str(data.get("em") or "")
+            antigo = self._problema(id_, svc.tudo()[0]) if id_ else None
+            if data.get("apagar"):
+                if not antigo or not antigo["criado"]:
+                    raise ValueError("Este problema vem com o programa. Para esconder a solução, desmarque «Pronto».")
+                svc.guardar_texto(id_, {"apagado": True}, visto, self._admin_user)
+                self._auditar_modulo("defeso", "assessoria", f"Apagou «{antigo['nome']}» da Assessoria de Recursos")
+                return {}
+            novo = {**guia.limpar(data), "id": id_ or guia.id_novo()}
+            svc.guardar_texto(novo["id"], novo, visto, self._admin_user)
+            self._auditar_modulo("defeso", "assessoria", f"{'Mudou' if id_ else 'Criou'} «{novo['nome']}» na Assessoria de Recursos")
+            return {"id": novo["id"]}
+
+        return self._tentar(fazer)
+
+    def assessoria_painel(self) -> Dict[str, Any]:
+        def fazer():
+            from controle import assessoria as guia
+
+            self._require_admin_usuarios()
+            svc = self._assessoria()
+            textos, acessos = svc.tudo()
+            pend, uso = svc.pendentes(acessos), [x for x in acessos if svc.em_uso(x)]
+            fora = {x.id for x in pend + uso}
+            return {
+                "pendentes": [self._acesso_dict(x) for x in pend], "em_uso": [self._acesso_dict(x) for x in uso],
+                "historico": [self._acesso_dict(x) for x in reversed(acessos) if x.id not in fora][:15],
+                "problemas": [{"id": p["id"], "nome": p["nome"]} for p in guia.juntar(textos) if p["pronto"]],
+                "usuarios": [{"email": u.email, "nome": u.nome or u.email} for u in self._ensure_service().listar_usuarios()
+                             if u.ativo and not u.pode_admin_usuarios and usuarios_mod.PERM_ASSESSORIA not in u.permissoes],
+            }
+
+        return self._tentar(fazer)
+
+    def assessoria_decidir(self, payload: Any = None) -> Dict[str, Any]:
+        """{acao: liberar, id, minutos} | {acao: recusar | encerrar, id} | {acao: conceder, usuario, problema, minutos}."""
+        data = self._payload_dict(payload)
+
+        def fazer():
+            self._require_admin_usuarios()
+            svc, acao, id_, eu, minutos = self._assessoria(), str(data.get("acao") or ""), str(data.get("id") or ""), self._admin_user, int(data.get("minutos") or 0)
+            if acao == "liberar":
+                x, fez = svc.liberar_por(id_, minutos, eu), "Liberou"
+            elif acao == "conceder":
+                usuario = usuarios_mod.normalizar_email(data.get("usuario"))
+                if self._ensure_service().obter_usuario_email(usuario) is None:
+                    raise ValueError("Usuário não encontrado.")
+                p = self._problema(data.get("problema"), svc.tudo()[0])
+                x, fez = svc.conceder(usuario, p["id"], p["nome"], minutos, eu), "Liberou"
+            elif acao == "recusar":
+                x, fez = svc.recusar(id_, eu), "Recusou"
+            elif acao == "encerrar":
+                x, fez = svc.encerrar(id_, eu), "Encerrou"
+            else:
+                raise ValueError("Ação desconhecida.")
+            self._auditar_modulo("defeso", "assessoria", f"{fez} o acesso de {x.usuario} a «{x.nome}» na Assessoria de Recursos" + (f" por {x.codigo} minutos" if fez == "Liberou" else ""))
             return {}
 
         return self._tentar(fazer)

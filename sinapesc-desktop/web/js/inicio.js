@@ -22,6 +22,9 @@
         { id: "assinaturas", icone: "assinatura", nome: "Assinaturas", pode: (e) => e.editar, dica: "Tira a assinatura do pescador da folha escaneada e mostra quem falta" },
         { id: "massa", icone: "massa", nome: "Defeso em Massa", dica: "Gera a declaração e junta os documentos de muitos pescadores de uma vez" },
       ] },
+      { titulo: "Assessoria de Recursos", lugar: 4, texto: "O que fazer com cada notificação do seguro-defeso.", itens: [
+        { id: "assessoria", icone: "assessoria", antes: "Abrir ", nome: "Assessoria", dica: "O que fazer com cada notificação do seguro-defeso" },
+      ] },
     ] },
     { titulo: "Consulta", partes: [
       { titulo: "Módulo Consulta", lugar: 2, texto: "Situação do RGP no MPA e emissão das declarações.", itens: [

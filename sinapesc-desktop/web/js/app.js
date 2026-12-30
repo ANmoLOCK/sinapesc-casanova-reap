@@ -673,7 +673,7 @@
 
   function isSecretariaScreen(screen) {
     return ![
-      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas",
+      "home", "login", "settings", "defeso", "defeso_ficha", "consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas", "assessoria",
     ].includes(screen || "");
   }
 
@@ -713,6 +713,11 @@
         .then((sair) => { if (sair) navigate(screen, { push, tab, semPerguntar: true }); });
       return;
     }
+    if (state.loggedIn && !semPerguntar && screen !== "assessoria" && window.SinapescAssessoria?.temporario()) {
+      confirmModal(...window.SinapescAssessoria.AVISO_SAIR).then((sair) => { if (sair) navigate(screen, { push, tab, semPerguntar: true }); });
+      return;
+    }
+    if (state.screen === "assessoria" && screen !== "assessoria") window.SinapescAssessoria?.fechar();
     // Gate: módulos só depois do login único
     if (!state.loggedIn && !isPublicScreen(screen)) {
       state.afterLogin = screen === "home" ? "home" : screen;
@@ -834,7 +839,7 @@
       return;
     }
 
-    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas"].includes(state.screen)) {
+    if (["consulta_rgp", "informe_mensal", "tarrafa", "sambura", "massa", "assinaturas", "assessoria"].includes(state.screen)) {
       headerActions.appendChild(mkBtn("← Módulos", "btn-outline", () => navigate("home", { push: false })));
       if (state.loggedIn) {
         headerActions.appendChild(mkBtn("Sair", "btn-outline", doLogout));
@@ -885,6 +890,7 @@
     window.SinapescSambura?.esquecer();
     window.SinapescMassa?.esquecer();
     window.SinapescAssinaturas?.esquecer();
+    window.SinapescAssessoria?.esquecer();
     tarrafaRetorno(null);
     state.homeBusca = "";
     state.pedidos = [];
@@ -932,6 +938,7 @@
       sambura: () => window.SinapescSambura.render(),
       massa: () => window.SinapescMassa.render(),
       assinaturas: () => window.SinapescAssinaturas.render(),
+      assessoria: () => window.SinapescAssessoria.render(),
     };
     (fns[state.screen] || renderHome)();
   }
@@ -1008,6 +1015,7 @@
     sambura: abrir("defeso", "sambura"),
     massa: abrir("defeso", "massa"),
     assinaturas: abrir("defeso", "assinaturas"),
+    assessoria: () => { if (requireLogin("home")) navigate("assessoria"); }, // aberta a todos: o acesso é por problema
     "consulta-rgp": goConsultaRgp,
     emitirdec: goEmitirDec,
     lista: () => { if (requireLogin("lista")) navigate("lista"); },
@@ -2713,16 +2721,17 @@
       excluir_direto: "excluir sem aprovação",
       solicitar: "pedir REAP e entrada no seguro (Notificações)",
       recadastrar: "marcar recadastramento na Ficha",
+      assessoria: "abrir toda a Assessoria de Recursos sem pedir",
     };
     const termosOn = u.papel === "admin" || (u.permissoes || []).includes("termos");
     const permPadrao = {
-      admin: ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar"],
+      admin: ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar", "assessoria"],
       operador: ["cadastrar", "editar", "pedir_exclusao"],
       diretoria: ["cadastrar", "solicitar"],
       leitura: [],
     };
     const modsAll = state.bootstrap?.modulos_todos || ["reap", "defeso", "informe", "consulta_rgp", "lista"];
-    const permsAll = (state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar"]).filter((p) => p !== "termos");
+    const permsAll = (state.bootstrap?.permissoes_todas || ["cadastrar", "editar", "pedir_exclusao", "excluir_direto", "solicitar", "recadastrar", "assessoria"]).filter((p) => p !== "termos");
     const modsSel = new Set(u.modulos || []);
     const permsSel = new Set(u.permissoes || (u.papel === "leitura" ? [] : ["cadastrar", "editar", "pedir_exclusao"]));
     const backdrop = createModal(`

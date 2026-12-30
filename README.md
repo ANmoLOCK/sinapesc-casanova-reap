@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.26 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.26/SinapescREAP-Windows-v2.1.0.26.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.27 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.27/SinapescREAP-Windows-v2.1.0.27.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,12 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.27
+
+- **Assessoria de Recursos**, botão novo na tela inicial: o que fazer com cada notificação do seguro-defeso, com passo a passo, documentos, prazos, links e o texto pronto do recurso. O primeiro problema é a divergência de dados com a Receita Federal (RFB) e com o Ministério da Pesca (MPA). Os outros aparecem «Em preparo», e o admin escreve e corrige pela tela
+- Assessoria de Recursos: todos veem a lista, mas a solução só abre com acesso. Quem não tem pede ali mesmo, e o admin libera aquele problema por 15 ou 30 minutos, 1 ou 2 horas. Ao sair da solução ou acabar o tempo, é preciso pedir de novo
+- Usuários: permissão nova para abrir toda a Assessoria de Recursos sem pedir
 
 ## Novidades da v2.1.0.26
 

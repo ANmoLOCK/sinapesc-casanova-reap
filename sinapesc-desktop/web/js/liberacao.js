@@ -88,13 +88,25 @@
     const el = b.closest("[data-lb]");
     const acao = b.dataset.lbAcao;
     el.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+    if ("lbGuia" in el.dataset) {
+      decidindo = true;
+      await window.SinapescAssessoria.responder(el, acao);
+      decidindo = false;
+      depois();
+      return;
+    }
     await decidir({ acao, id: el.dataset.lb, usuario: el.dataset.lbDe, minutos: 60 }, { liberar: "Liberado. A impressão abre na tela do operador.", prazo: `${el.dataset.lbDe} pode imprimir por 1 hora.`, recusar: "Pedido recusado." }[acao]);
     depois();
   }
 
-  function pintarAvisos(lista) {
+  function pintarAvisos(lista, guia = []) {
     const c = caixa();
-    c.innerHTML = lista.slice(0, 3).map(pedidoHtml).join("") + (lista.length > 3 ? `<button type="button" class="btn btn-outline-dark btn-sm" id="lb-todos">Ver os ${lista.length} pedidos</button>` : "");
+    if (c.contains(document.activeElement) && document.activeElement.matches("select")) return; // escolhendo o tempo
+    const escolhido = Object.fromEntries([...c.querySelectorAll(".ar-min")].map((s) => [s.closest("[data-lb]").dataset.lb, s.value]));
+    c.innerHTML = guia.slice(0, 3).map(window.SinapescAssessoria.pedidoHtml).join("") + (guia.length > 3 ? `<button type="button" class="btn btn-outline-dark btn-sm" id="lb-guia">Ver os ${guia.length} pedidos da Assessoria</button>` : "")
+      + lista.slice(0, 3).map(pedidoHtml).join("") + (lista.length > 3 ? `<button type="button" class="btn btn-outline-dark btn-sm" id="lb-todos">Ver os ${lista.length} pedidos</button>` : "");
+    c.querySelectorAll(".ar-min").forEach((s) => { s.value = escolhido[s.closest("[data-lb]").dataset.lb] || s.value; });
+    c.querySelector("#lb-guia")?.addEventListener("click", window.SinapescAssessoria.painel);
     c.querySelector("#lb-todos")?.addEventListener("click", painel);
   }
 
@@ -105,7 +117,7 @@
     let depois = 20000;
     if (!decidindo) {
       const r = await api("liberacao_pendentes");
-      if (r.ok && !decidindo && window.sinapescIsAdmin()) pintarAvisos(r.data.pendentes);
+      if (r.ok && !decidindo && window.sinapescIsAdmin()) pintarAvisos(r.data.pendentes, r.data.guia);
     }
     clearTimeout(ligado);
     ligado = setTimeout(vigiar, depois);

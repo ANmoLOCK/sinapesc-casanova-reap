@@ -75,6 +75,8 @@ def hora_local(txt: str) -> str:
 
 
 class LiberacaoService:
+    aba = ABA
+
     def __init__(self, client: Any, agora: Optional[Callable[[], datetime]] = None) -> None:
         self.client = client
         self.agora = agora or Relogio()
@@ -83,37 +85,46 @@ class LiberacaoService:
     def _garantir(self) -> None:
         if self._pronta:
             return
-        if ABA not in self.client.get_sheet_ids_by_title():
+        if self.aba not in self.client.get_sheet_ids_by_title():
             try:
-                self.client.batch_update([{"addSheet": {"properties": {"title": ABA}}}])
+                self.client.batch_update([{"addSheet": {"properties": {"title": self.aba}}}])
             except Exception:
-                if ABA not in self.client.get_sheet_ids_by_title():  # outro computador pode ter criado agora
+                if self.aba not in self.client.get_sheet_ids_by_title():  # outro computador pode ter criado agora
                     raise
-            self.client.update_values(f"{ABA}!A1", [CABECALHO])
+            self.client.update_values(f"{self.aba}!A1", [CABECALHO])
         self._pronta = True
 
     def linhas(self) -> List[Linha]:
         """Na ordem da planilha: a posição é a linha dela, menos 2."""
         self._garantir()
+        return self.em_linhas(self.client.get_values(self.faixa))
+
+    @property
+    def faixa(self) -> str:
+        return f"{self.aba}!A2:L"
+
+    @staticmethod
+    def em_linhas(valores: Any) -> List[Linha]:
         n = len(CABECALHO)
-        return [Linha(*[str(c).strip() for c in (list(r) + [""] * n)[:n]]) for r in self.client.get_values(f"{ABA}!A2:L") or []]
+        return [Linha(*[str(c).strip() for c in (list(r) + [""] * n)[:n]]) for r in valores or []]
 
     def _gravar(self, i: int, x: Linha) -> None:
-        self.client.update_values(f"{ABA}!A{i + 2}", [list(astuple(x))])
+        self.client.update_values(f"{self.aba}!A{i + 2}", [list(astuple(x))])
 
     def _incluir(self, x: Linha) -> Linha:
         x.id, x.criado_em = uuid.uuid4().hex[:12], _texto(self.agora())
-        self.client.append_values(f"{ABA}!A2", [list(astuple(x))])
+        self.client.append_values(f"{self.aba}!A2", [list(astuple(x))])
         return x
 
-    def _mudar(self, id_: str, de: tuple, para: str, por: str, vale: str = "") -> Linha:
+    def _mudar(self, id_: str, de: tuple, para: str, por: str, vale: str = "", codigo: str = "") -> Linha:
         """Relê na hora: dois administradores podem clicar juntos."""
         for i, x in enumerate(self.linhas()):
             if x.id == id_:
                 if x.estado not in de:
                     raise ValueError({"liberado": "Já foi liberado.", "recusado": "Já foi recusado.", "cancelado": "O operador cancelou o pedido.",
-                                      "usado": "Já foi usado.", "encerrado": "Já foi encerrado."}.get(x.estado, "Este pedido mudou."))
+                                      "usado": "Já foi usado.", "encerrado": "Já foi encerrado.", "aberto": "Já está aberto."}.get(x.estado, "Este pedido mudou."))
                 x.estado, x.por, x.decidido_em, x.vale_ate = para, por or x.por, _texto(self.agora()), vale or x.vale_ate
+                x.codigo = codigo or x.codigo
                 self._gravar(i, x)
                 return x
         raise ValueError("Pedido não encontrado.")
