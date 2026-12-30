@@ -59,7 +59,7 @@ def _por_imagem(doc: Any, caminho: Path) -> None:
     pag.insert_image(pymupdf.Rect(24, 24, 571, 818), stream=buf.getvalue(), keep_proportion=True)
 
 
-def montar_um(ficha: FichaDefeso, itens: Sequence[str], fonte: str, cfg: Dict[str, Any], tmp: Path) -> tuple[Any, List[str]]:
+def montar_um(ficha: FichaDefeso, itens: Sequence[str], fonte: str, cfg: Dict[str, Any], tmp: Path, data: str = "") -> tuple[Any, List[str]]:
     """(documento, o que ficou faltando). Anexo que não abre levanta erro."""
     import pymupdf
 
@@ -67,7 +67,7 @@ def montar_um(ficha: FichaDefeso, itens: Sequence[str], fonte: str, cfg: Dict[st
     faltou: List[str] = []
     for item in [i for i in ITENS if i in itens]:
         if item == "declaracao":
-            decl = preencher_pdf(ficha, fonte_id=fonte, destino=tmp)
+            decl = preencher_pdf(ficha, fonte_id=fonte, destino=tmp, data=data)
             with pymupdf.open(decl) as d:
                 doc.insert_pdf(d)
             continue
@@ -137,6 +137,7 @@ def gerar(
     cfg: Dict[str, Any],
     org: str,
     frente_verso: bool = False,
+    data: str = "",
     andar: Callable[[int, int, str], None] = lambda *_: None,
     parar: Callable[[], bool] = lambda: False,
 ) -> Dict[str, Any]:
@@ -161,7 +162,7 @@ def gerar(
         nome = display_nome(f.nome)
         andar(n, len(ordem), nome)
         try:
-            doc, faltou = montar_um(f, itens, fonte, cfg, tmp)
+            doc, faltou = montar_um(f, itens, fonte, cfg, tmp, data)
         except Exception as exc:  # noqa: BLE001 — um documento ruim não para os outros
             falhas.append({"nome": nome, "cpf": f.cpf, "motivo": str(exc)[:140]})
             continue

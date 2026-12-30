@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from controle.defeso import pasta_declaracoes
 from controle.defeso_declaracao import MIN_CORPO, PEN_BLUE, _encaixe
+from controle.letra_de_mao import escrever_linha
 from ui.formatters import format_cpf, only_digits
 
 MESES = (
@@ -36,7 +37,7 @@ TAMANHOS = (10, 11, 12, 13, 14, 15, 16)
 TAMANHO_PADRAO = 13
 
 # (x0, palpite da linha, x1). A base é ajustada no traço real.
-# Local, dia, mês e ano ficam em branco para preencher à mão.
+# Local, dia, mês e ano do fim estão em controle/letra_de_mao.py.
 CAMPOS_ENDERECO: Dict[str, Tuple[float, float, float]] = {
     "nome": (80.0, 146.4, 538.0),
     "nacionalidade": (170.0, 170.4, 308.0),
@@ -189,6 +190,7 @@ def valores_de_payload(payload: Dict[str, Any]) -> Dict[str, str]:
         "dia": dia,
         "mes": mes,
         "ano": ano,
+        "data": _limpar(data.get("data")),  # vazia: a linha do fim fica em branco
     }
 
 
@@ -305,6 +307,7 @@ def montar_folha(chave: str, valores: Dict[str, str], tamanho: int, codigo: str 
     else:
         doc = fitz.open(caminho)
     _preencher(doc[0], fitz, campos, valores, float(tamanho))
+    escrever_linha(doc[0], chave, valores.get("local"), valores.get("data"), only_digits(valores.get("cpf")))
     return doc
 
 

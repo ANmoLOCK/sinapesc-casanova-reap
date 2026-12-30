@@ -9,7 +9,7 @@
   const DOC = { identidade: "identidade", pesca: "carteira de pesca", caf: "CAF" };
   const MONTES = { completo: ["Completos", "ok"], documento: ["Falta documento", "aviso"], dado: ["Falta dado na ficha", "ruim"], todos: ["Todos do lote", ""] };
   const NOVO = () => ({ carregada: false, erro: "", itens: [], lotes: [], lote: "", porParte: 50, monte: "completo", busca: "", cidade: "", soNovos: false, soMarcados: false,
-    pacote: new Set(ITENS.map((i) => i[0])), frenteVerso: false, marcados: new Set(), fase: "escolha", feito: 0, total: 0, nome: "", resultado: null });
+    pacote: new Set(ITENS.map((i) => i[0])), frenteVerso: false, data: null, marcados: new Set(), fase: "escolha", feito: 0, total: 0, nome: "", resultado: null });
   let S = NOVO();
   const br = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 
@@ -143,6 +143,7 @@
       <div class="ms-pacote"><label class="ms-lote">Lote <select id="ms-lote">${S.lotes.map((l) => op(l.nome, `${l.nome} (${l.total})`, S.lote)).join("")}</select></label>
         <fieldset><legend>Vai no pacote:</legend>${ITENS.map(([id, t]) => `<label class="ms-check"><input type="checkbox" data-ms-item="${id}" ${S.pacote.has(id) ? "checked" : ""} /> ${t}</label>`).join("")}</fieldset>
         <label class="ms-check" title="Põe uma folha em branco quando precisa, para um pescador não sair no verso do outro"><input type="checkbox" id="ms-fv" ${S.frenteVerso ? "checked" : ""} /> Vou imprimir frente e verso</label>
+        <label class="ms-check" title="Sai com letra de mão no fim da declaração, com a cidade de cada pescador. Apague para deixar em branco">Data da declaração <input type="date" id="ms-data" value="${esc(S.data ?? window.SinapescFolha.hoje())}" /></label>
         <button type="button" class="tf-link" id="ms-letra">Letra da declaração</button></div>
       <div class="ms-filtros"><input type="search" id="ms-busca" placeholder="Pesquisar por nome, CPF, telefone ou município" value="${esc(S.busca)}" aria-label="Pesquisar" />
         <select id="ms-cidade" aria-label="Município">${op("", "Todos os municípios", S.cidade)}${cidades.map((c) => op(c, c, S.cidade)).join("")}</select>
@@ -154,6 +155,7 @@
     $("#ms-lote").addEventListener("change", (e) => { S.lote = e.target.value; S.cidade = ""; pintar(); });
     document.querySelectorAll("[data-ms-item]").forEach((c) => c.addEventListener("change", () => { if (c.checked) S.pacote.add(c.dataset.msItem); else S.pacote.delete(c.dataset.msItem); pintarLista(); }));
     $("#ms-fv").addEventListener("change", (e) => { S.frenteVerso = e.target.checked; });
+    $("#ms-data").addEventListener("change", (e) => { S.data = e.target.value; });
     $("#ms-letra").addEventListener("click", () => window.sinapescLetraDeclaracao());
     $("#ms-busca").addEventListener("input", (e) => { S.busca = e.target.value; pintarLista(); });
     $("#ms-cidade").addEventListener("change", (e) => { S.cidade = e.target.value; pintarLista(); });
@@ -193,7 +195,7 @@
     if (!(await window.sinapescConfirm(`Gerar ${sel.length} pacote(s) do ${S.lote}?`, avisos))) return;
     Object.assign(S, { fase: "gerando", feito: 0, total: sel.length, nome: "" });
     pintar();
-    const r = await api("defeso_massa_gerar", JSON.stringify({ ids: sel.map((x) => x.id), itens: [...S.pacote], lote: S.lote, frente_verso: S.frenteVerso }));
+    const r = await api("defeso_massa_gerar", JSON.stringify({ ids: sel.map((x) => x.id), itens: [...S.pacote], lote: S.lote, frente_verso: S.frenteVerso, data: S.data ?? window.SinapescFolha.hoje() }));
     if (r && r.ok === false) { S.fase = "escolha"; toast(r.error, 7000); pintar(); }
   }
 

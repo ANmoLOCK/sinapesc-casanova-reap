@@ -44,7 +44,9 @@
       raiz.classList.toggle("fl-em-cima", emCima);
       camera.textContent = emCima ? "Folha ao lado" : "Folha em cima";
       if (!folha) return;
-      const [y0, y1] = emCima ? folha.faixa : [0, 1];
+      let [y0, y1] = emCima ? folha.faixa : [0, 1];
+      const desce = (folha.campos[campo] || [0, 0, 0, 0])[1] + 0.045 - y1; // a cidade e a data ficam no pé da folha
+      if (emCima && desce > 0) { y0 += desce; y1 += desce; }
       const alto = (y1 - y0) * folha.proporcao; // altura da parte visível, para largura 1
       const largura = emCima ? Math.min(lado.clientWidth, 900, (innerHeight * ALTURA_EM_CIMA) / alto) : lado.clientWidth;
       papel.style.width = `${largura}px`;
@@ -104,5 +106,18 @@
     return atualizar;
   }
 
-  window.SinapescFolha = { ligar };
+  /** O dia de hoje no relógio do computador, como o campo de data quer. */
+  function hoje() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  /** Cidade e data do fim da folha, que saem com letra de mão. A filiação já traz a cidade impressa. */
+  function linhaDaData(id, comCidade = true) {
+    const cidade = `<div style="--s:6"><label for="${id}-local">Cidade no fim da folha</label><input id="${id}-local" placeholder="A do município acima" /></div>`;
+    return `<div class="fl-linha" style="--c:${comCidade ? "1.3fr 1fr" : "1fr 1fr"}">${comCidade ? cidade : ""}
+      <div style="--s:4"><label for="${id}-data">Data no fim da folha</label><input type="date" id="${id}-data" value="${hoje()}" title="Apague a data para deixar cidade e data em branco" /></div></div>`;
+  }
+
+  window.SinapescFolha = { ligar, linhaDaData, hoje };
 })();

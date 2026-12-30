@@ -12,7 +12,7 @@
 .fl-linha { display: grid; grid-template-columns: var(--c, 1fr 1fr); gap: 13px 15px; margin-bottom: 13px; }
 .fl-linha > div { min-width: 0; }
 .fl-campos label { display: block; margin: 0 0 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
-.fl-campos :is(input:not([type]), input[inputmode], select, textarea) { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid #D3DFE6; border-radius: 12px; background: #fff; color: #17344C; font: 500 15px/1.4 var(--font); }
+.fl-campos :is(input:not([type]), input[inputmode], input[type="date"], select, textarea) { width: 100%; min-height: 42px; padding: 9px 13px; border: 1px solid #D3DFE6; border-radius: 12px; background: #fff; color: #17344C; font: 500 15px/1.4 var(--font); }
 .fl-campos :is(input, select, textarea):focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29, 106, 159, .16); }
 .fl-acesa .fl-campos .fl-campo:focus { background: #FFF8E1; border-color: #D9A92E; box-shadow: 0 0 0 3px rgba(255, 217, 107, .45); }
 .fl-campos ::placeholder { color: #7C909F; font-weight: 400; opacity: 1; }

@@ -4127,6 +4127,7 @@
             <div class="fl-linha" style="--c:3fr 1fr"><div style="--s:8"><label for="df-end">Endereço / rua</label><input id="df-end" /></div><div style="--s:3"><label for="df-num">Número</label><input id="df-num" /></div></div>
             <div class="fl-linha" style="--c:1.2fr 1.2fr .5fr"><div style="--s:4"><label for="df-bairro">Bairro</label><input id="df-bairro" /></div><div style="--s:6"><label for="df-mun">Município</label><input id="df-mun" /></div><div style="--s:2"><label for="df-uf">UF</label><input id="df-uf" maxlength="2" placeholder="BA" /></div></div>
             <div class="fl-linha" style="--c:1fr 1.3fr"><div style="--s:6"><label for="df-tel">Telefone (declaração)</label><input id="df-tel" /></div><div style="--s:10"><label for="df-email">E-mail</label><input id="df-email" /></div></div>
+            ${window.SinapescFolha.linhaDaData("dl")}
             </div>
             <div class="fl-atalhos" id="df-atalhos-usar"></div>
             <details id="df-atalhos">
@@ -4250,6 +4251,7 @@
       campos: {
         "df-nome": "nome", "df-cpf": "cpf", "df-rg": "rg", "df-nac": "nacionalidade", "df-prof": "profissao", "df-cep": "cep", "df-end": "endereco",
         "df-num": "numero", "df-bairro": "bairro", "df-mun": "municipio", "df-uf": "uf", "df-tel": "telefone", "df-email": "email",
+        "dl-local": "local", "dl-data": "data",
       },
       pedir: () => ({ ...collectDefesoPayload(), folha: "defeso", fonte: state.bootstrap?.defeso_declaracao_fonte || "allura" }),
     });
@@ -4462,6 +4464,9 @@
       entrada_confirmada: !!($("#df-entrada") && $("#df-entrada").checked),
       observacao: ($("#df-obs")?.value || "").trim(),
       status: "salvo",
+      // só para a folha: não ficam guardados na ficha
+      local: ($("#dl-local")?.value || "").trim(),
+      data: $("#dl-data")?.value || "",
     };
   }
 

@@ -118,7 +118,7 @@ def _declaracoes() -> str:
 
     from controle.emitir_dec import assets_dir, gerar_pdf
 
-    caminho = gerar_pdf({"nome": "Pessoa de Exemplo", "cpf": "11144477735", "quais": ["endereco", "filiacao"]})
+    caminho = gerar_pdf({"nome": "Pessoa de Exemplo", "cpf": "11144477735", "data": "2027-01-04", "quais": ["endereco", "filiacao"]})
     with pymupdf.open(caminho) as doc:
         paginas = [("Pessoa de Exemplo" in p.get_text()) for p in doc]
     caminho.unlink()

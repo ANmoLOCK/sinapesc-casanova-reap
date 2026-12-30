@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from controle.defeso import FichaDefeso, pasta_declaracoes
+from controle.letra_de_mao import escrever_linha
 from ui.formatters import display_nome, format_cpf, only_digits
 
 
@@ -76,7 +77,7 @@ DEFAULT_FONTE = "allura"
 # Azul caneta (~#0d38ad) — igual aos PDFs de preview do chat
 PEN_BLUE = (0.051, 0.220, 0.678)
 
-# Espaços do PDF oficial (x0, y_underline, x1) — sem data/município embaixo
+# Espaços do PDF oficial (x0, y_underline, x1). A cidade e a data do fim estão em controle/letra_de_mao.py
 FIELDS = {
     "nome": (86.0, 166.0, 492.0),
     "nacionalidade": (160.0, 184.85, 312.0),
@@ -329,8 +330,11 @@ def limpar_declaracoes_anteriores(
     return removidos
 
 
-def montar_pdf(ficha: FichaDefeso, *, fonte_id: str = "allura", size: float = 0.0) -> Any:
-    """Folha oficial preenchida com texto azul (letra de mão quando aplicável), aberta na memória."""
+def montar_pdf(ficha: FichaDefeso, *, fonte_id: str = "allura", size: float = 0.0, local: str = "", data: str = "") -> Any:
+    """Folha oficial preenchida com texto azul (letra de mão quando aplicável), aberta na memória.
+
+    ``data``: escreve a linha «cidade, dia de mês de ano» do fim. ``local`` vazio: a cidade é a do pescador.
+    """
     try:
         import pymupdf as fitz
     except ImportError as exc:  # pragma: no cover
@@ -388,6 +392,7 @@ def montar_pdf(ficha: FichaDefeso, *, fonte_id: str = "allura", size: float = 0.
                 center=center,
             )
 
+    escrever_linha(page, "defeso", local or ficha.municipio, data, only_digits(ficha.cpf))
     return doc
 
 
@@ -421,13 +426,15 @@ def preencher_pdf(
     size: float = 0.0,
     destino: Optional[Path] = None,
     assinatura: Optional[Tuple[bytes, str]] = None,
+    local: str = "",
+    data: str = "",
 ) -> Path:
     """Grava a folha preenchida. ``destino``: grava ali e não mexe nas declarações já geradas do pescador.
 
-    ``assinatura``: (imagem colhida, data da procuração).
+    ``assinatura``: (imagem colhida, data da procuração). ``local`` e ``data``: a linha do fim (``montar_pdf``).
     """
     fonte_id = normalize_fonte(fonte_id)
-    doc = montar_pdf(ficha, fonte_id=fonte_id, size=size)
+    doc = montar_pdf(ficha, fonte_id=fonte_id, size=size, local=local, data=data)
     if assinatura:
         assinar_por_procuracao(doc, *assinatura)
     if destino is not None:

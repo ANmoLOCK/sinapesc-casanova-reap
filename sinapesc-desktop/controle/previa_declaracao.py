@@ -13,6 +13,7 @@ from typing import Any, Dict, Tuple
 from controle import emitir_dec
 from controle.defeso import FichaDefeso
 from controle.defeso_declaracao import FIELDS, montar_pdf
+from controle.letra_de_mao import campos_na_tela
 
 DPI = 130
 ALTURA_LETRA = 17.0  # do traço para cima, em pontos
@@ -26,7 +27,8 @@ def _folha(dados: Dict[str, Any]) -> Tuple[Any, Dict[str, Tuple[float, float, fl
     folha = str(dados.get("folha") or "")
     if folha == "defeso":
         ficha = FichaDefeso(**{k: str(v or "") for k, v in dados.items() if k in _CAMPOS_FICHA})
-        return montar_pdf(ficha, fonte_id=str(dados.get("fonte") or "")), FIELDS
+        linha = {"local": str(dados.get("local") or ""), "data": str(dados.get("data") or "")}
+        return montar_pdf(ficha, fonte_id=str(dados.get("fonte") or ""), **linha), FIELDS
     if folha not in emitir_dec.MODELOS:
         raise ValueError("Declaração desconhecida.")
     valores = emitir_dec.valores_de_payload(dados)
@@ -48,7 +50,7 @@ def gerar(dados: Dict[str, Any]) -> Dict[str, Any]:
         "proporcao": altura / largura,
         "campos": {
             k: [(x0 - 3) / largura, (y - ALTURA_LETRA) / altura, (x1 - x0 + 3) / largura, (ALTURA_LETRA + 2) / altura]
-            for k, (x0, y, x1) in campos.items()
+            for k, (x0, y, x1) in {**campos, **campos_na_tela(dados["folha"])}.items()
         },
         "faixa": [INICIO[dados["folha"]] / altura, (max(y for _, y, _ in campos.values()) + SOBRA) / altura],
     }

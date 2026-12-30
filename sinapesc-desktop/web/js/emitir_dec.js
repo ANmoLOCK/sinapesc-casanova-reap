@@ -12,11 +12,11 @@
   const TIPOS = {
     endereco: {
       titulo: "Declaração de Residência",
-      dica: "Preenche a parte de cima. Local, data, assinatura e testemunhas ficam em branco para a caneta.",
+      dica: "Preenche os dados, a cidade e a data. Assinatura e testemunhas ficam em branco para a caneta.",
     },
     filiacao: {
       titulo: "Declaração de Filiação",
-      dica: "Preenche nome, CPF, RG, residência e data de filiação. Local, data e a assinatura do pescador ficam em branco para a caneta.",
+      dica: "Preenche nome, CPF, RG, residência, data de filiação e a data do fim. A assinatura do pescador fica em branco para a caneta.",
     },
   };
 
@@ -119,13 +119,15 @@
       + linha("1.7fr 1fr", campo("ed-prof", "Profissão", "Pescador profissional"), campo("ed-cep", "CEP", ""))
       + linha("3fr 1fr", campo("ed-end-rua", "Endereço", ""), campo("ed-num", "Número", ""))
       + linha("1.2fr 1.2fr .5fr", campo("ed-bairro", "Bairro", ""), campo("ed-mun", "Município", r.municipio), campo("ed-uf", "UF", "BA", 'maxlength="2"'))
-      + linha("1fr 1.3fr", campo("ed-tel", "Telefone", r.telefone), campo("ed-email", "E-mail", ""));
+      + linha("1fr 1.3fr", campo("ed-tel", "Telefone", r.telefone), campo("ed-email", "E-mail", ""))
+      + window.SinapescFolha.linhaDaData("ed");
   }
 
   function camposFiliacao(r) {
     return linha("2fr 1fr", campo("ed-nome", "Nome completo", r.nome), campo("ed-cpf", "CPF", r.cpf, 'inputmode="numeric"'))
       + linha("1fr 2.4fr", campo("ed-rg", "RG", ""), campo("ed-residente", "Residente em", "", 'placeholder="Rua, número, bairro, Casa Nova-BA"'))
-      + linha("1fr", campo("ed-filiacao", "Data de filiação", "", 'placeholder="Ex.: 15 de março de 2019"'));
+      + linha("1fr", campo("ed-filiacao", "Data de filiação", "", 'placeholder="Ex.: 15 de março de 2019"'))
+      + window.SinapescFolha.linhaDaData("ed", false);
   }
 
   // campo da tela -> campo da folha (os mesmos nomes que vão para o Python)
@@ -133,6 +135,7 @@
     "ed-nome": "nome", "ed-cpf": "cpf", "ed-rg": "rg", "ed-nac": "nacionalidade", "ed-civil": "estado_civil", "ed-prof": "profissao",
     "ed-end-rua": "endereco", "ed-num": "numero", "ed-bairro": "bairro", "ed-mun": "municipio", "ed-uf": "uf", "ed-cep": "cep",
     "ed-tel": "telefone", "ed-email": "email", "ed-residente": "residente", "ed-filiacao": "data_filiacao",
+    "ed-local": "local", "ed-data": "data",
   };
 
   /** O que está preenchido, com os nomes da folha. */

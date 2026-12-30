@@ -38,6 +38,7 @@ from controle.defeso_declaracao import (
     preencher_pdf,
 )
 from controle.defeso_pacote import listar_opcoes_pacote, montar_pacote_pdf, normalize_selecao
+from controle.letra_de_mao import ler_data
 from controle.pendencias import classificar
 from controle.sync_planilhas import sync_municipios_bidirecional
 from controle.consulta_rgp import (
@@ -3355,7 +3356,9 @@ class SinapescApi:
         fonte_arg = str(fonte_id or "").strip()
         pedido = self._payload_dict(assinada) if assinada else None
 
+        local_dec, data_dec = str(data.pop("local", "") or ""), str(data.pop("data", "") or "")
         def work():
+            ler_data(data_dec)  # data errada avisa antes de salvar a ficha
             if pedido is not None:
                 self._revalidar_sessao()
             defeso = self._ensure_defeso()
@@ -3376,7 +3379,7 @@ class SinapescApi:
             if pedido is not None:
                 png, procuracao, permissao = self._autorizar_do_pescador(ficha.cpf, pedido.get("procuracao"))
                 colhida = (png, procuracao)
-            path = preencher_pdf(ficha, fonte_id=fonte, size=0.0, assinatura=colhida)
+            path = preencher_pdf(ficha, fonte_id=fonte, size=0.0, assinatura=colhida, local=local_dec, data=data_dec)
             if permissao:
                 try:
                     self._liberacao().usar(permissao)
@@ -3419,7 +3422,9 @@ class SinapescApi:
         else:
             raw_itens = normalize_selecao(None)
 
+        local_dec, data_dec = str(data.pop("local", "") or ""), str(data.pop("data", "") or "")
         def work():
+            ler_data(data_dec)  # data errada avisa antes de salvar a ficha
             defeso = self._ensure_defeso()
             if data and self._pode_escrever:
                 local = dict(data)
@@ -3434,7 +3439,7 @@ class SinapescApi:
             cfg = load_config()
             fonte = fonte_arg or str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)
             result = montar_pacote_pdf(
-                ficha, itens=raw_itens, fonte_id=fonte, cfg=cfg
+                ficha, itens=raw_itens, fonte_id=fonte, cfg=cfg, local=local_dec, data=data_dec
             )
             path = Path(result["path"])
             try:
@@ -3769,6 +3774,11 @@ class SinapescApi:
             return err("Selecione pelo menos um pescador.")
         if not itens:
             return err("Marque o que vai no pacote.")
+        data_dec = str(data.get("data") or "")
+        try:
+            ler_data(data_dec)
+        except ValueError as exc:
+            return err(str(exc))
         if self._massa.get("ocupada"):
             return err("Já há uma geração em andamento.")
         trabalho: Dict[str, Any] = {"ocupada": True, "parar": False}
@@ -3783,7 +3793,7 @@ class SinapescApi:
                     raise ValueError("As fichas escolhidas não existem mais. Clique em Atualizar.")
                 r = dm.gerar(
                     fichas, itens=itens, lote=lote, fonte=normalize_fonte(str(cfg.get("defeso_declaracao_fonte") or DEFAULT_FONTE)),
-                    cfg=cfg, org=ORG_FULL, frente_verso=bool(data.get("frente_verso")),
+                    cfg=cfg, org=ORG_FULL, frente_verso=bool(data.get("frente_verso")), data=data_dec,
                     andar=lambda n, t, nome: self._massa is trabalho and self._dispatch("massa_andando", ok({"feito": n, "total": t, "nome": nome})),
                     parar=lambda: trabalho["parar"] or self._fechando_agora(),
                 )

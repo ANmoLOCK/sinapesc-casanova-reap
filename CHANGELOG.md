@@ -6,6 +6,17 @@ Formato: mais recente primeiro.
 
 ---
 
+## [v2.1.0.28] — 2026-12-30 — Cidade e data já escritas na declaração
+
+**Tag:** [`v2.1.0.28`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.28)  
+**Download:** https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.28/SinapescREAP-Windows-v2.1.0.28.zip
+
+- **Declarações com cidade e data já escritas**, com letra de mão, em caneta azul: na declaração do Defeso, na de residência e na de filiação. Vale também no «Juntar PDF» e no Defeso em Massa
+- A cidade é a do município do pescador e a data é a de hoje. As duas podem ser trocadas antes de gerar. Sem data, a linha sai em branco, como antes
+- Casa Nova, Sento Sé, Remanso, Juazeiro, Petrolina e Lagoa Grande saem na letra da secretaria. As outras cidades saem na letra manuscrita do programa
+
+---
+
 ## [v2.1.0.27] — 2026-12-30 — Assessoria de Recursos
 
 **Tag:** [`v2.1.0.27`](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/tag/v2.1.0.27)  

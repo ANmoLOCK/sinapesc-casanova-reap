@@ -178,6 +178,7 @@
 .ms-pacote select, .ms-filtros select { padding: 8px 9px; border: 1px solid var(--border); border-radius: 5px; background: #fff; font: inherit; }
 .ms-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; white-space: nowrap; cursor: pointer; }
 .ms-check input { width: 16px; height: 16px; margin: 0; }
+.ms-check input[type="date"] { width: auto; height: 34px; padding: 4px 9px; border: 1px solid #D3DFE6; border-radius: 10px; font: inherit; }
 .ms-filtros input[type="search"] { flex: 1 1 320px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 5px; font: inherit; }
 .ms-fixo { position: sticky; top: 0; z-index: 5; background: #E7F0F7; padding: 10px 0 8px; }
 .ms-m { position: static; margin: 0 0 8px; }

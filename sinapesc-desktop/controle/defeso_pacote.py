@@ -127,6 +127,8 @@ def montar_pacote_pdf(
     itens: Optional[Sequence[str]] = None,
     fonte_id: str = "",
     cfg: Optional[dict] = None,
+    local: str = "",
+    data: str = "",
 ) -> Dict[str, Any]:
     """
     Gera um PDF único com os itens marcados.
@@ -154,7 +156,7 @@ def montar_pacote_pdf(
     try:
         for item in selecao:
             if item == "declaracao":
-                decl = preencher_pdf(ficha, fonte_id=fonte)
+                decl = preencher_pdf(ficha, fonte_id=fonte, local=local, data=data)
                 pages = _append_pdf(merged, decl)
                 incluidos.append(
                     {"id": "declaracao", "label": "Declaração", "path": str(decl), "pages": pages}

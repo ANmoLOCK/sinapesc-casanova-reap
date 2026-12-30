@@ -6,7 +6,7 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 
 ## Baixar o programa
 
-### [⬇ Baixar Sinapesc REAP v2.1.0.27 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.27/SinapescREAP-Windows-v2.1.0.27.zip)
+### [⬇ Baixar Sinapesc REAP v2.1.0.28 (ZIP)](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases/download/v2.1.0.28/SinapescREAP-Windows-v2.1.0.28.zip)
 
 **Já usa o programa?** Feche-o e extraia o ZIP **na mesma pasta dele**, aceitando substituir. As configurações continuam.
 
@@ -21,6 +21,11 @@ Programa para Windows usado pela secretaria do sindicato: REAP, Defeso, Consulta
 3. Abra `SinapescREAP.exe` e use **Configurações → Testar conexão**.
 
 Passo a passo completo: [tutorial](./TUTORIAL_IMPLEMENTACAO.md). Outras versões: [página de downloads](https://github.com/ANmoLOCK/sinapesc-casanova-reap/releases).
+
+## Novidades da v2.1.0.28
+
+- **Declarações com cidade e data já escritas**, com letra de mão, em caneta azul: na declaração do Defeso, na de residência e na de filiação. Vale também no «Juntar PDF» e no Defeso em Massa
+- A cidade é a do município do pescador e a data é a de hoje. As duas podem ser trocadas antes de gerar. Sem data, a linha sai em branco, como antes
 
 ## Novidades da v2.1.0.27
 

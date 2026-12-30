@@ -95,7 +95,7 @@ class EmitirDecTest(unittest.TestCase):
         self.assertIn(nome, doc[0].get_text("text"))
         self.assertIn(nome, doc[1].get_text("text"))
         self.assertIn("15 de março de 2019", doc[1].get_text("text"))
-        # local, dia, mês e ano ficam em branco nas duas folhas
+        # cidade e data são desenho de letra de mão (test_letra_de_mao.py), não texto digitado
         self.assertNotIn("novembro", doc[0].get_text("text"))
         self.assertNotIn("novembro", doc[1].get_text("text"))
         self._cabe(doc[0], CAMPOS_ENDERECO)
@@ -213,7 +213,8 @@ class EmitirDecTest(unittest.TestCase):
             self.assertEqual(base64.b64decode(r["imagem"].split(",", 1)[1]), igual, k)
             y0, y1 = r["faixa"]
             for nome, (x, y, larg, alt) in r["campos"].items():
-                self.assertTrue(0 <= x and x + larg <= 1 and y0 <= y and y + alt <= y1, (k, nome))
+                no_pe = nome in ("local", "data")  # a linha do fim fica fora da faixa de cima; a tela desce até ela
+                self.assertTrue(0 <= x and x + larg <= 1 and y0 <= y and y + alt <= (1 if no_pe else y1), (k, nome))
         # campo vazio não atrapalha: a folha aparece desde o começo
         self.assertTrue(previa_declaracao.gerar({"folha": "endereco"})["imagem"])
         with self.assertRaises(ValueError):
