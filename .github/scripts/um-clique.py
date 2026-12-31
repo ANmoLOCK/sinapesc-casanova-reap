@@ -66,6 +66,8 @@ try:
     with sync_playwright() as pw:
         pg = janela(pw, lambda u: "atualizacao/app/" not in u)
         print("abriu o programa instalado:", pg.url[-60:], flush=True)
+        # o aviso só chega com a tela pronta; antes disso, a primeira tela entra por cima e apaga a faixa
+        pg.wait_for_selector("#content > *", state="attached", timeout=60000)
         if real:
             pg.wait_for_function("window.pywebview?.api?.verificar_atualizacao", timeout=20000)
             pg.evaluate("window.pywebview.api.verificar_atualizacao()")
